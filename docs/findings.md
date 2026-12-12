@@ -281,6 +281,12 @@ upstream after 1.2 with a camera that stops at the walls and taken out before 1.
 - The level is a grid of 256-pixel screens ($1D00 table, 16 x 16 pages); the background map
   is 512 x 512 (MWR $50). The scroll code streams 32-pixel columns 64 px past the edge it moves
   toward, reading that distance from a small table also used for vertical streaming.
+- A screen is 8 x 8 blocks of 32 pixels: 64 block numbers at 6F:A9EC + screen x 64, and a ninth
+  bit for each (a byte a row of blocks, bit 0 the left one) in a table after the screens, whose
+  address changes with the area (`$AFEC` in `$10`, `$AB2C` in `$34`: the operands at 6F:A81D and
+  6F:A823). A block is 4 x 4 map entries, 32 bytes at block x 32 in bank $73, or $74 with the
+  ninth bit. All of an area is in memory, drawn or not: `level_entry` (`tools/frontend/wide.c`)
+  reads the room next door there.
 - Objects: 88 slots in parallel arrays at $2A10-$3A38 (+$2000 in CPU space); positions are in
   screen coordinates and are shifted by the camera every frame. Objects spawn from a per-room
   list sorted by world X when within 64 px of the screen, are removed beyond 128 px, and (for
