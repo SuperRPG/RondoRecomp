@@ -149,6 +149,7 @@ static const Item AUDIO_ITEMS[] = {
     CHOICE("Volume", volume, VOLUMES, 0, MENU_SETTINGS_CHANGED),
     TOGGLE("Custom music", custom_music, MENU_SETTINGS_CHANGED),
     {IT_ACTION, "Open music folder", MENU_OPEN_MUSIC, 0, NULL, 0, 0, 0},
+    TOGGLE("Subtitles", subtitles, MENU_SETTINGS_CHANGED),
     {IT_BACK, "Back", 0, 0, NULL, 0, 0, 0},
 };
 static const Item CHEAT_ITEMS[] = {
@@ -282,6 +283,7 @@ static const struct { const char *label, *help; } HELP[] = {
     {"Rewind", "Hold the Rewind control (LT / R unless changed) to play the game backwards."},
     {"Reset controls", "Every button and key back to its default."},
     {"Volume", "Sound volume."},
+    {"Subtitles", "English subtitles for the Japanese voices: Language, Japanese. The English disc is dubbed."},
     {"Custom music", "Your own recordings for the CD music: track07.ogg (.mp3, .flac, .wav) in the music folder."},
     {"Open music folder", "Open the folder custom music goes in: trackNN.ogg, .mp3, .flac or .wav, NN the disc track."},
     {"Start screen at launch", "Off: " GAME_PROGRAM " goes straight into the game."},

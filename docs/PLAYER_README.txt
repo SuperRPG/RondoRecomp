@@ -288,6 +288,10 @@ Audio      Volume: 0 to 10
            music, where you have put files for it (see Custom music below); off, every
            track plays from the disc
            Open music folder: opens the folder those files go in, in your file manager
+           Subtitles (on by default): English subtitles for the Japanese voices. Play
+           the Japanese disc (Language) for the original voices with subtitles; the
+           English disc has English voices, so there only the few lines it leaves in
+           Japanese get them
 Gameplay   Skip cinematics: Press START, Automatically, or Never. During the logo and
            the intro (the story narration and opening before the title screen), START, A
            or X goes straight to the title screen, the way the game itself allows once it

@@ -6,14 +6,14 @@
  * by candles, a castle on a hill behind, under a pale moon whose beams slant down onto it.
  * Red is kept to small rubies. Text is drawn with stb_truetype in fonts built into
  * rondo.exe (ui_fonts.c, SIL OFL): Cinzel for menu text, Cinzel Decorative for capitals,
- * UnifrakturMaguntia (blackletter) for titles; Windows' fonts, then SDL's debug font, if
+ * UnifrakturMaguntia (blackletter) for titles, Alegreya Bold for subtitles; Windows' fonts, then SDL's debug font, if
  * one cannot be read. Everything draws in render-output pixels. */
 #pragma once
 
 #include <SDL3/SDL.h>
 #include <stdbool.h>
 
-enum { TH_FONT_UI, TH_FONT_TITLE, TH_FONT_CAPS, TH_FONT_COUNT };
+enum { TH_FONT_UI, TH_FONT_TITLE, TH_FONT_CAPS, TH_FONT_SUBS, TH_FONT_COUNT };
 
 #define TH_GOLD ((SDL_Color){230, 184, 92, 255})
 #define TH_RUBY ((SDL_Color){190, 38, 52, 255})       /* small jewels only */

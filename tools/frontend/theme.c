@@ -82,7 +82,8 @@ static bool load_font(int font)
 {
     if (font_state[font]) return font_state[font] > 0;
     /* built in */
-    const unsigned char *built = font == TH_FONT_TITLE ? th_font_title : font == TH_FONT_CAPS ? th_font_caps : th_font_text;
+    const unsigned char *built = font == TH_FONT_TITLE ? th_font_title : font == TH_FONT_CAPS ? th_font_caps
+                                 : font == TH_FONT_SUBS ? th_font_subs : th_font_text;
     int off0 = stbtt_GetFontOffsetForIndex(built, 0);
     if (off0 >= 0 && stbtt_InitFont(&font_info[font], built, off0)) {
         font_data[font] = built;
