@@ -24,6 +24,7 @@ cp -r build/zig "$OUT/zig"
 [ "$("$OUT/zig/zig.exe" version)" = "$ZIGV" ] || { echo "zig/ is not $ZIGV (RONDO_ZIG_VERSION in programs.h)"; exit 1; }
 cp docs/PLAYER_README.txt "$OUT/README.txt"
 cp LICENSE "$OUT/LICENSE.txt"
+cp recomplauncher.json "$OUT/"   # how RecompLauncher sets the game up and starts it
 
 {
     echo "Third-party software included with RondoRecomp"

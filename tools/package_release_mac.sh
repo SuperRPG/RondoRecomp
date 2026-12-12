@@ -165,6 +165,8 @@ codesign --verify --deep --strict "$APP"
 mkdir -p dist
 ZIP=dist/RondoRecomp-$VER-macos-arm64.zip
 rm -f dist/RondoRecomp-*-macos-arm64.zip
-ditto -c -k --keepParent "$APP" "$ZIP"
+# the app, and beside it how RecompLauncher sets the game up and starts it
+mkdir "$P/zip" && ditto "$APP" "$P/zip/RondoRecomp.app" && cp recomplauncher.json "$P/zip/"
+ditto -c -k "$P/zip" "$ZIP"
 echo "release: $ZIP ($(du -sh "$ZIP" | cut -f1); the app $(du -sh "$APP" | cut -f1))"
 rm -rf "$P"

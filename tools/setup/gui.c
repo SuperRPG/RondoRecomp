@@ -362,6 +362,13 @@ static void mac_app_start(int argc, char **argv, bool *rebuild)
 
 int main(int argc, char **argv)
 {
+    if (argc > 1 && !strcmp(argv[1], "--prepare")) {   /* RecompLauncher's setup step: no window (main.c) */
+        setvbuf(stdout, NULL, _IONBF, 0);
+#ifdef __APPLE__
+        rondo_mac_app();
+#endif
+        return setup_main(argc, argv);
+    }
     /* --rebuild: start rebuilding at once (the AppImage, when it is newer than the game) */
     bool auto_rebuild = false;
     /* --autotest-play (the game's --autotest-setup): note this process next to the game, then
@@ -384,7 +391,7 @@ int main(int argc, char **argv)
     mtx = SDL_CreateMutex();
     setup_line_hook = gui_line;
     setup_progress_hook = gui_progress;
-    update_check_start();   /* a newer version on GitHub? (answered in the loop: http_poll) */
+    if (!rondo_launcher()) update_check_start();   /* a newer version on GitHub? (answered in the loop: http_poll) */
 
     /* the layout: --4:3 / --wide, else the checkbox's last choice, else 4:3 on a 4:3 or 5:4
      * screen */

@@ -571,6 +571,10 @@ static bool update_tick(Menu *m)
         return false;
     }
     snprintf(m->upd[0], sizeof m->upd[0], "This is Rondo Recomp %s.", update_current_version());
+    if (rondo_launcher()) {
+        snprintf(m->upd[1], sizeof m->upd[1], "RecompLauncher installs new versions.");
+        return false;
+    }
     switch (st) {
     case UPD_IDLE: snprintf(m->upd[1], sizeof m->upd[1], "Check now asks GitHub for a newer version."); break;
     case UPD_CHECKING: snprintf(m->upd[1], sizeof m->upd[1], "Asking GitHub for the latest version..."); break;
@@ -590,6 +594,10 @@ static bool update_tick(Menu *m)
 
 static void update_install(Menu *m)
 {
+    if (rondo_launcher()) {
+        snprintf(m->status, sizeof m->status, "RecompLauncher installs new versions: see the game's page there.");
+        return;
+    }
     const UpdateInfo *info;
     UpdateState st = update_state(&info, NULL);
     if (!menu_on_start_screen(m)) {
@@ -927,7 +935,7 @@ int main(int argc, char **argv)
         start_screen_info(&menu, &ss, &set, disc_path);
     }
     update_leftovers();
-    if ((set.check_updates && !test_mode) || update_dir) update_check_start();
+    if ((set.check_updates && !test_mode && !rondo_launcher()) || update_dir) update_check_start();
     bool discord_on = !test_mode && !showcase;   /* (test runs leave the player's Discord alone) */
     if (discord_on) discord_start();
     bool restart = false, told_update = false;
@@ -1271,7 +1279,7 @@ int main(int argc, char **argv)
                     if (!test_mode) settings_save(&set, settings_path);
                     break;
                 case MENU_UPDATE_CHECK:
-                    update_check_start();
+                    if (!rondo_launcher()) update_check_start();
                     menu.status[0] = 0;
                     break;
                 case MENU_UPDATE_INSTALL:
