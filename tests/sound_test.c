@@ -2,7 +2,8 @@
  *
  *   sound_test               LFO: channel 1 modulates channel 0's pitch between two rates;
  *                            band-limiting: a note has no tones besides its harmonics;
- *                            pitch: lines that run over their time do not sharpen a note
+ *                            pitch: lines that run over their time do not sharpen a note;
+ *                            noise: its rate; the fader: how long a fade takes
  *   sound_test <game.cue>    also: AD_CPLAY streaming from the CD produces exactly the same
  *                            output as AD_PLAY of the same data from ADPCM RAM
  */
@@ -190,6 +191,36 @@ static int test_pitch(int over)
     return 0;
 }
 
+/* noise at a rate: the bit comes out the same as before half the time, so the output crosses the
+ * middle half as often as the shift register steps */
+static int test_noise(uint8_t rate, double steps_hz)
+{
+    static Sound s;
+    static uint8_t ram[0x10000];
+    static int16_t pcm[SND_RATE * 2 * 10];
+    sound_reset(&s, ram, NULL);
+    uint64_t t = 0;
+    sound_psg_write(&s, 0, 1, 0xFF);
+    sound_psg_write(&s, 0, 0, 4);
+    sound_psg_write(&s, 0, 5, 0xFF);
+    sound_psg_write(&s, 0, 7, (uint8_t)(0x80 | rate));
+    sound_psg_write(&s, 0, 4, 0x9F);
+    int got = render(&s, &t, pcm, SND_RATE * 10);
+    double hz = crossings(pcm, got) * 2.0 / 10.0;
+    printf("noise at rate %d: %.0f steps a second (%.0f on the hardware)\n", rate, hz, steps_hz);
+    if (fabs(hz / steps_hz - 1) > 0.02) { printf("FAIL: the wrong rate\n"); return 1; }
+    return 0;
+}
+
+static int test_fade(int step, double want)
+{
+    int volume = 256, fade = fade_begin(step), n = 0;
+    while (fade && n < SND_RATE * 20) { fade_sample(&fade, &volume); n++; }
+    printf("fade: %.2f s (%.1f on the hardware)\n", (double)n / SND_RATE, want);
+    if (volume != 0 || fabs((double)n / SND_RATE - want) > 0.02) { printf("FAIL: the wrong length\n"); return 1; }
+    return 0;
+}
+
 static int test_stream(const char *cue)
 {
     static Pce p;
@@ -220,6 +251,8 @@ int main(int argc, char **argv)
     int fail = test_lfo();
     fail |= test_alias();
     fail |= test_pitch(0) | test_pitch(7) | test_pitch(60);
+    fail |= test_noise(0, 3579545.0 / (31 * 64)) | test_noise(16, 3579545.0 / (15 * 64));
+    fail |= test_fade(FADE_SHORT, 2.5) | test_fade(FADE_LONG, 6.0);
     if (argc > 1) fail |= test_stream(argv[1]);
     printf(fail ? "sound tests FAILED\n" : "sound tests passed\n");
     return fail;

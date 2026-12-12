@@ -257,6 +257,7 @@ static void run_frame_as(bool live)
 {
     /* (the easter egg needs widescreen: its fight is made for the wider picture) */
     if (live) secret_frame(&pce, !ach_hardcore() && wide.want > 0);
+    game_fixes(&pce);
     wide_frame(&wide, &pce);
     subpix_frame(&pce, smooth_on);
     prompt_before_frame(&prompt, &pce);

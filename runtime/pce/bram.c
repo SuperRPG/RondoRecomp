@@ -7,7 +7,10 @@
  *   +16 files, back to back:
  *        +0 size of the whole entry (header + data), +2 checksum,
  *        +4 name (12 bytes), +16 data
- * The checksum makes the sum of a file's data bytes and the checksum word zero.
+ * The checksum makes the sum of a file's name and data bytes and the checksum word zero. Up to
+ * 1.5.1 this left the name out, so the System Card (an emulator's, say) took our saves for
+ * damaged, and we took its saves for that. Saves made so are still read; the game writes its
+ * file anew each time it saves, with the System Card's checksum.
  */
 #include <string.h>
 
@@ -56,6 +59,9 @@ static uint16_t checksum(const uint8_t *data, int n)
     return (uint16_t)(0x10000u - (sum & 0xFFFF));
 }
 
+/* the checksum of the entry at `e`, `size` bytes of data */
+static uint16_t entry_checksum(const Pce *p, int e, int size) { return checksum(p->bram + e + 4, HDR - 4 + size); }
+
 int bram_free(const Pce *p)
 {
     int free_bytes = (rd16(p->bram, 4) - rd16(p->bram, 6)) - 18;
@@ -69,13 +75,13 @@ int bram_read(Pce *p, const uint8_t name[12], uint8_t *out, int len, int offset,
     int e = find(p, name);
     if (e < 0) return 1;
     int size = rd16(p->bram, e) - HDR;
-    if (offset >= size) return 2;
+    if (offset >= size) return 0;                    /* (nothing read, and no error) */
     const uint8_t *data = p->bram + e + HDR;
-    if (checksum(data, size) != rd16(p->bram, e + 2)) return 2;
+    uint16_t sum = rd16(p->bram, e + 2);
     int n = len < size - offset ? len : size - offset;
-    memcpy(out, data + offset, (size_t)n);
+    memcpy(out, data + offset, (size_t)n);           /* (with a bad checksum too) */
     *done = n;
-    return 0;
+    return sum == entry_checksum(p, e, size) || sum == checksum(data, size) ? 0 : 2;
 }
 
 int bram_delete(Pce *p, const uint8_t name[12])
@@ -97,7 +103,7 @@ int bram_write(Pce *p, const uint8_t name[12], const uint8_t *in, int len, int o
     int e = find(p, name);
     if (e < 0) {                                     /* create the file */
         int size = HDR + offset + len, end = used_end(p);
-        if (end + size + 2 > rd16(p->bram, 4) - BASE) return 4;
+        if (end + size + 2 > rd16(p->bram, 4) - BASE) return 1;
         e = end;
         memset(p->bram + e, 0, (size_t)size);
         wr16(p->bram, e, (uint16_t)size);
@@ -108,7 +114,7 @@ int bram_write(Pce *p, const uint8_t name[12], const uint8_t *in, int len, int o
     if (offset + len > size) return 2;
     uint8_t *data = p->bram + e + HDR;
     memcpy(data + offset, in, (size_t)len);
-    wr16(p->bram, e + 2, checksum(data, size));
+    wr16(p->bram, e + 2, entry_checksum(p, e, size));
     p->bram_dirty = true;
     return 0;
 }

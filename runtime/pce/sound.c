@@ -150,6 +150,11 @@ void sound_psg_write(Sound *s, uint64_t now, uint8_t reg, uint8_t v)
     case 4:
         if (!c) break;
         if ((v & 0xC0) == 0x40) c->wave_index = 0;       /* off + DDA: reset the wave write index */
+        /* DDA off again (the game's driver does this as it loads a waveform): the wave plays from
+         * its first step, and from the next one as the channel goes on. So two channels that
+         * play the same notes slightly apart start in step, as on the hardware. */
+        if ((c->control & 0x40) && !(v & 0x40)) c->phase = 0;
+        if (!(c->control & 0x80) && (v & 0xC0) == 0x80) c->phase = (double)(((int)c->phase + 1) & 31);
         c->control = v;
         update_amp(s, c);
         break;
@@ -173,6 +178,27 @@ void sound_psg_write(Sound *s, uint64_t now, uint8_t reg, uint8_t v)
     }
 }
 
+/* A noise channel's output sample: the shift register's bit, averaged over the sample (its
+ * fastest rates change it more than once a sample). A step takes 64 PSG clocks for each the
+ * rate is below 31, and 32 at 31. (Up to 1.5.1 one step more was counted: every noise half a
+ * semitone low or more, an octave at the two highest rates.) */
+static float noise_sample(PsgChannel *c)
+{
+    int below = (c->noise & 0x1F) ^ 0x1F;
+    double period = below ? below * 64.0 : 32.0, left = PSG_PER_SAMPLE, high = 0;
+    while (c->noise_clock + left >= period) {
+        double use = period > c->noise_clock ? period - c->noise_clock : 0;
+        if (c->lfsr & 1) high += use;
+        left -= use;
+        c->noise_clock = 0;
+        uint32_t bit = ((c->lfsr >> 0) ^ (c->lfsr >> 1) ^ (c->lfsr >> 11) ^ (c->lfsr >> 12) ^ (c->lfsr >> 17)) & 1;
+        c->lfsr = (c->lfsr >> 1) | bit << 17;
+    }
+    if (c->lfsr & 1) high += left;
+    c->noise_clock += left;
+    return (float)(31.0 * high / PSG_PER_SAMPLE - 16.0);
+}
+
 static float psg_channel(PsgChannel *c, int index, double period_override)
 {
     if (!(c->control & 0x80)) return 0.0f;
@@ -180,14 +206,7 @@ static float psg_channel(PsgChannel *c, int index, double period_override)
     if (c->control & 0x40) {
         sample = c->dda;
     } else if (index >= 4 && (c->noise & 0x80)) {
-        double period = (double)(((c->noise & 0x1F) ^ 0x1F) + 1) * 64.0;
-        c->noise_clock += PSG_PER_SAMPLE;
-        while (c->noise_clock >= period) {
-            c->noise_clock -= period;
-            uint32_t bit = ((c->lfsr >> 0) ^ (c->lfsr >> 1) ^ (c->lfsr >> 11) ^ (c->lfsr >> 12) ^ (c->lfsr >> 17)) & 1;
-            c->lfsr = (c->lfsr >> 1) | bit << 17;
-        }
-        sample = (c->lfsr & 1) ? 0x1F : 0x00;
+        return noise_sample(c);
     } else {
         double period = period_override > 0 ? period_override : (c->freq ? c->freq : 4096);
         if (period < 8) return 0.0f;                     /* above audible range: silent */
@@ -298,10 +317,10 @@ void sound_adpcm_stream(Sound *s, uint64_t now, int lba, uint32_t bytes, uint8_t
     s->ad_playing = bytes > 0;
 }
 
-void sound_adpcm_fade(Sound *s, int step)
+void sound_adpcm_fade(Sound *s, int samples)
 {
-    s->ad_fade_step = step;
-    if (!step) s->ad_volume = 256;
+    s->ad_fade = samples ? fade_begin(samples) : 0;
+    if (!samples) s->ad_volume = 256;
 }
 
 static int adpcm_sample(Sound *s)
@@ -429,10 +448,7 @@ void sound_advance(Sound *s, uint64_t now)
         ad += extra_sample() * ADPCM_GAIN;
         if (l != 0 || r != 0) s->psg_samples++;
         if (s->ad_playing) s->adpcm_samples++;
-        if (s->ad_fade_step && (i & 63) == 0) {
-            s->ad_volume += s->ad_fade_step;
-            if (s->ad_volume <= 0) { s->ad_volume = 0; s->ad_fade_step = 0; }
-        }
+        fade_sample(&s->ad_fade, &s->ad_volume);
         uint32_t at = (s->head + s->count) % SND_RING;
         if (s->count == SND_RING) {                  /* nobody is reading: drop the oldest */
             s->head = (s->head + 1) % SND_RING;
