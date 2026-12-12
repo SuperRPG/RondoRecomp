@@ -65,6 +65,13 @@ typedef struct Sound {
 void sound_reset(Sound *s, const uint8_t *adpcm_ram, const struct Disc *disc);
 /* Render output up to master clock `now`. */
 void sound_advance(Sound *s, uint64_t now);
+/* Let the master clock go on by `master` cycles that make no sound. A line of the emulation ends
+ * after the code that crosses its end, and the next one starts from there, so the lines of a
+ * frame run 0.5 - 4.5% over the hardware's, more in busy scenes. The output plays a frame in a
+ * frame's time, so sound made for the overrun too came out that much sharp: 13 to 77 cents,
+ * changing from scene to scene (issues #8 and #20). With each line's overrun held, a frame makes
+ * a frame's worth of sound at the right pitch. */
+void sound_hold(Sound *s, uint64_t master);
 /* PSG register write at master clock `now` (reg = address & 15). */
 void sound_psg_write(Sound *s, uint64_t now, uint8_t reg, uint8_t v);
 /* ADPCM playback from ADPCM RAM (AD_PLAY): rate 0..15 = 32 kHz / (16 - rate). */
@@ -87,11 +94,10 @@ void sound_extra_stop(void);
 int sound_take(Sound *s, int16_t *out, int n);
 /* Drop all but the newest `keep` frames left in the buffer. */
 void sound_trim(Sound *s, uint32_t keep);
-/* Take everything waiting (a frame's output) as exactly n frames, stretched or squeezed to
- * fit (linear interpolation; adds to out). A frame of the emulation runs a little longer than
- * the nominal 263 x 1365 master cycles (a line ends after the instruction that crosses it,
- * about 0.4% over a frame), so it makes a few more frames of sound than a frame's worth of
- * output: taken n at a time, the rest built up as delay (to the buffer's 0.37 s) and was then
- * dropped every frame. Fitted, nothing waits (pitch 0.4% up, inaudible). More than n * 5/4
- * waiting is a backlog (frames run with no output taken): the older part is dropped first. */
+/* Take a frame's output as exactly n frames (adds to out). A frame makes what the output takes,
+ * to a sample either way (sound_hold), so it is taken as it is, and up to SND_SPARE samples wait
+ * for the next. With fewer than n or more than that waiting, all of it is stretched or squeezed
+ * to fit (linear interpolation), so no delay builds up. More than n * 5/4 waiting is a backlog
+ * (frames run with no output taken): the older part is dropped first. */
+#define SND_SPARE 8
 int sound_take_fit(Sound *s, int16_t *out, int n);
