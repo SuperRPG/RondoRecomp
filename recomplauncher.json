@@ -1,0 +1,56 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Rondo Recomp",
+  "repo": "gminustwo/RondoRecomp",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your copy of Rondo of Blood (PC Engine CD), Japanese or with the English patch: a .cue with its track files beside it, a .chd, or the disc image's .zip",
+      "role": "game",
+      "formats": [{ "type": "file", "extensions": ["cue", "chd", "zip"] }]
+    }
+  ],
+  "prepare": {
+    "program": ["rondo_setup.exe", "RondoRecomp.app", "RondoRecomp.AppImage"],
+    "args": ["--prepare", "--game={input:game}", "--done={data}/rondo.prepared"],
+    "label": "Building the game from your disc (about a minute)",
+    "done": ["{data}/rondo.prepared"],
+    "keeps_copy": true
+  },
+  "start": {
+    "program": ["rondo.exe", "RondoRecomp.app", "RondoRecomp.AppImage"],
+    "args": ["--play"]
+  },
+  "saves": [
+    "{install}/user/bram.bin",
+    "{install}/user/states",
+    "{config}/RondoRecomp/RondoRecomp/bram.bin",
+    "{config}/RondoRecomp/RondoRecomp/states",
+    "{local}/RondoRecomp/RondoRecomp/bram.bin",
+    "{local}/RondoRecomp/RondoRecomp/states",
+    "{home}/Library/Application Support/RondoRecomp/RondoRecomp/bram.bin",
+    "{home}/Library/Application Support/RondoRecomp/RondoRecomp/states"
+  ],
+  "folders": {
+    "game": [
+      { "path": "{install}/game", "if": "{install}/rondo_setup.exe" },
+      { "path": "{home}/Library/Application Support/RondoRecomp/install/game", "if": "{home}/Library/Application Support" },
+      { "path": "{local}/RondoRecomp/install/game" }
+    ],
+    "profile": [
+      { "path": "{install}/user", "if": "{install}/user" },
+      { "path": "{config}/RondoRecomp/RondoRecomp", "if": "{install}/rondo_setup.exe" },
+      { "path": "{home}/Library/Application Support/RondoRecomp/RondoRecomp", "if": "{home}/Library/Application Support" },
+      { "path": "{local}/RondoRecomp/RondoRecomp" }
+    ]
+  },
+  "actions": [
+    {
+      "id": "profile",
+      "label": "Saves and Settings",
+      "help": "The game's save (bram.bin), save states, settings and the folder for custom music.",
+      "open": "profile"
+    }
+  ]
+}

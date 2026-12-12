@@ -10,6 +10,7 @@
 #                                                   was built by another version (it rebuilds)
 #   RondoRecomp-<v>-x86_64.AppImage --setup         Setup's window
 #   RondoRecomp-<v>-x86_64.AppImage --setup-cli ... rondo_setup (--rebuild, --update, a disc zip)
+#   RondoRecomp-<v>-x86_64.AppImage --prepare ...   rondo_setup --prepare: RecompLauncher's setup step
 HERE=$(dirname "$(readlink -f "$0")")
 DIR=${RONDO_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/RondoRecomp/install}
 DIR=${DIR%/}
@@ -22,6 +23,7 @@ export RONDO_APPDIR RONDO_HOME RONDO_APPIMAGE
 case "${1:-}" in
 --setup) shift; exec "$HERE/RondoRecomp Setup" "$@" ;;
 --setup-cli) shift; exec "$HERE/rondo_setup" "$@" ;;
+--prepare) exec "$HERE/rondo_setup" "$@" ;;
 esac
 
 if [ -x "$DIR/rondo" ]; then

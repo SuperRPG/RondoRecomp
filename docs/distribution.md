@@ -458,6 +458,27 @@ before the AppImage. `tools/updtest/appimage.sh` tests the AppImage, in WSL too:
 - The game updates itself from a local server offering the same AppImage, and restarts
   through the new one.
 
+## RecompLauncher
+
+RecompLauncher (recomplauncher.com) installs the releases and starts the game. Up to 1.5.1 the
+Windows release told it nothing: before Setup has run the only program in it that is not a
+setup is `zig/zig.exe`, which then got started instead of a game (issue #29: zig's help text
+and "closed with code 1 after 0 s"). `recomplauncher.json`, at the top of the Windows zip, in
+the AppImage and next to the app in the macOS zip, now says how to set the game up and what to
+start (the format: github.com/elripalda/RecompLauncher-SDK, `docs/guide.md`):
+
+- It asks for the disc (`.cue`, `.chd` or `.zip`) and runs `rondo_setup --prepare --game=DISC
+  --done=FILE` (`prepare` in `tools/setup/main.c`; AppRun and the macOS app pass `--prepare` on
+  to it). That prints `progress 0.42 Building` lines, says `wrong-input game <why>` for a disc
+  it refuses, and leaves FILE in the launcher's data folder when the game is ready.
+- The launcher runs the step again after each new release. A disc installed already is not read
+  again (`build/disc.txt`: which file it came from), so the step rebuilds from `game/`, without
+  the player's copy too (`keeps_copy`); a game this version built is left as it is.
+- It starts `rondo.exe --play` (on Linux and macOS the AppImage or the app with `--play`).
+- Started by it (`RECOMPLAUNCHER` set), the game and Setup do not look for updates: it installs
+  them (`rondo_launcher`, `tools/frontend/programs.h`).
+- `saves` and `folders` name the profile folder's places on each system.
+
 ## Work plan
 
 1. ~~Setup core: zip import, identification, extraction.~~ Done.

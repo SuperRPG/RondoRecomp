@@ -100,6 +100,10 @@ static inline const char *rondo_appimage(void)
 #endif
 }
 
+/* Started by RecompLauncher, which installs new releases itself (and runs recomplauncher.json's
+ * setup step again): the game and Setup then do not look for updates */
+static inline bool rondo_launcher(void) { return rondo_env_dir("RECOMPLAUNCHER") != NULL; }
+
 /* One of Setup's programs (SETUP_PROGRAM, SETUP_CLI_PROGRAM): in the tools folder, but in the
  * macOS app, where they are in Contents/MacOS next to Contents/Resources. */
 static inline void rondo_program(char *out, size_t n, const char *name)

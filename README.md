@@ -216,6 +216,9 @@ folder it is unzipped in) or Virtual Console release, then click Play. On the St
 non-Steam game. See [docs/PLAYER_README.txt](docs/PLAYER_README.txt) and
 [docs/distribution.md](docs/distribution.md).
 
+In RecompLauncher, install the game, pick your disc image (`.cue`, `.chd` or zip) when it asks,
+and press Play: it runs Setup for you, and again after each update.
+
 ## Layout
 
 - `runtime/cpu/` HuC6280 interpreter and shared instruction semantics

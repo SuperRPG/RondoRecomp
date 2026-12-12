@@ -5,6 +5,7 @@
  *                    [--keys FILE] [--out DIR] [--sdk DIR] [--zig ZIG] [--allow-unknown] [--no-build]
  *        rondo_setup --rebuild [--out DIR] ...   (reuse DIR/game, add DIR/misses.txt, rebuild)
  *        rondo_setup --update [--check]          (the latest release from GitHub: install.c)
+ *        rondo_setup --prepare [--game=DISC] [--done=FILE]   (RecompLauncher's setup step: prepare)
  *
  *   1. import    read the zip (or a .cue, or a folder with the unzipped image: its .cue files,
  *                subfolders too), find a CUE sheet whose files are all present; or a .chd,
@@ -764,14 +765,114 @@ static bool virtual_console(const char *input)
     return !cue && vc_detect(input);
 }
 
+static const char *failed_step;   /* what the last failure was doing (prepare) */
+
 static int fail(const char *step)
 {
+    failed_step = step;
     say("\nSetup failed while %s:\n  %s\n", step, g_err);
     return 1;
 }
 
+/* ---- RecompLauncher's setup step ------------------------------------------------- */
+
+/* Its lines (github.com/elripalda/RecompLauncher-SDK, docs/guide.md): "progress 0.42 Building",
+ * over the whole setup */
+static void prepare_progress(const char *what, int pct)
+{
+    static int last = -1;
+    int from = 0, to = 15;                       /* the disc: unpacked, checked, copied */
+    if (!strcmp(what, "Recompiling")) { from = 15; to = 30; }
+    else if (!strcmp(what, "Building")) { from = 30; to = 99; }
+    else what = "Copying your disc";             /* (named for each of its files) */
+    int whole = from + (to - from) * (pct < 0 ? 0 : pct > 100 ? 100 : pct) / 100;
+    if (whole <= last) return;
+    last = whole;
+    printf("progress %.2f %s\n", whole / 100.0, what);
+    fflush(stdout);
+}
+
+int setup_main(int argc, char **argv);
+
+static bool same_file_text(const char *path, const char *text)
+{
+    char *t = SDL_LoadFile(path, NULL);
+    bool same = t && !strcmp(t, text);
+    SDL_free(t);
+    return same;
+}
+
+/* --prepare [--game=DISC] [--done=FILE], which recomplauncher.json gives RecompLauncher to run
+ * before the game's first start and after each new release: nothing is asked, and how far it is
+ * goes to stdout. A disc installed already is not read again (build/disc.txt: which file it
+ * came from), and a game this version built is left as it is. Without --game the disc
+ * installed earlier is used. FILE is made once the game is ready, and is gone until then. */
+static int prepare(char *program, const char *disc, const char *done)
+{
+    char home[1024], path[1100], mine_path[1100], from_path[1100], from[1400] = "", cue[1200];
+    snprintf(home, sizeof home, "%s", rondo_home_dir());
+    absolute(home, sizeof home);
+    if (done) SDL_RemovePath(done);
+    setup_progress_hook = prepare_progress;
+
+    char game[1100];
+    join(game, sizeof game, home, "game");
+    bool installed = code_disc(game, cue, sizeof cue);
+    join(from_path, sizeof from_path, home, "build/disc.txt");
+    if (disc) {
+        SDL_PathInfo info;
+        if (!SDL_GetPathInfo(disc, &info)) {
+            printf("wrong-input game It isn't there any more: %s\n", disc);
+            return 1;
+        }
+        snprintf(from, sizeof from, "%s\n%llu %lld\n", disc, (unsigned long long)info.size, (long long)info.modify_time);
+        if (installed && !same_file_text(from_path, from)) installed = false;   /* another disc */
+    } else if (!installed) {
+        printf("wrong-input game Pick your copy of the game: none is set up yet.\n");
+        return 1;
+    }
+
+    /* the version that built the game (setup_main's stamp) */
+    join(mine_path, sizeof mine_path, rondo_tools_dir(), "version.txt");
+    char *mine = SDL_LoadFile(mine_path, NULL);
+    join(path, sizeof path, home, "build/version.txt");
+    bool built = installed && same_file_text(path, mine ? mine : RONDO_VERSION "\n");
+    SDL_free(mine);
+    join(path, sizeof path, home, GAME_PROGRAM);
+    built = built && SDL_GetPathInfo(path, NULL);
+    if (built) {
+        printf("progress 1 Already built\n");
+    } else {
+        join(path, sizeof path, home, "build/version.txt");
+        SDL_RemovePath(path);                    /* (a build cut short is not this version's) */
+        char *args[] = {program, installed ? "--rebuild" : (char *)disc, NULL};
+        int r = setup_main(2, args);
+        if (r != 0) {
+            const char *s = failed_step ? failed_step : "";
+            if (!installed && (!strcmp(s, "importing") || !strcmp(s, "opening the zip") || !strcmp(s, "checking the disc")))
+                printf("wrong-input game %s\n", g_err);
+            return r;
+        }
+        if (disc) SDL_SaveFile(from_path, from, strlen(from));
+        printf("progress 1 Ready\n");
+    }
+    if (done && (!make_dirs_for(done) || !SDL_SaveFile(done, RONDO_VERSION "\n", strlen(RONDO_VERSION "\n")))) {
+        fprintf(stderr, "cannot write %s\n", done);
+        return 1;
+    }
+    return 0;
+}
+
 int setup_main(int argc, char **argv)
 {
+    if (argc > 1 && !strcmp(argv[1], "--prepare")) {
+        const char *disc = NULL, *done = NULL;
+        for (int i = 2; i < argc; i++) {
+            if (!strncmp(argv[i], "--game=", 7)) disc = argv[i] + 7;
+            else if (!strncmp(argv[i], "--done=", 7)) done = argv[i] + 7;
+        }
+        return prepare(argv[0], disc, done);
+    }
     const char *input = NULL, *out_arg = NULL, *sdk_arg = NULL, *zig_arg = NULL, *portable_arg = NULL;
     bool allow_unknown = false, do_build = true, rebuild = false, update = false, check = false;
     for (int i = 1; i < argc; i++) {
@@ -803,7 +904,8 @@ int setup_main(int argc, char **argv)
     if (!input && !rebuild) {
         fprintf(stderr, "usage: rondo_setup <disc.zip | disc.7z | disc.cue | disc.chd | folder | game.wad | WUP folder> [--keys FILE]\n"
                         "                   [--out DIR] [--sdk DIR] [--zig ZIG] [--allow-unknown] [--no-build]\n       rondo_setup --rebuild [--out DIR] [--sdk DIR] [--zig ZIG]\n"
-                        "       rondo_setup --update [--check] [--out DIR]\n       rondo_setup --portable on|off\n");
+                        "       rondo_setup --update [--check] [--out DIR]\n       rondo_setup --portable on|off\n"
+                        "       rondo_setup --prepare [--game=DISC] [--done=FILE]\n");
         return 2;
     }
     /* the game is built in home; sdk/ and zig/ are next to Setup (programs.h: both are this
