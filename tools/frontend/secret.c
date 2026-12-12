@@ -2735,7 +2735,7 @@ static void music_fade_out(Pce *p)
         fs.music_repeat = p->cdda.repeat, fs.music_playing = p->cdda.playing;
         fs.music_ours = true;
     }
-    p->cdda.fade_step = -3;   /* (as the game's CD_FADE $0C: about 2.5 s) */
+    p->cdda.fade = fade_begin(FADE_SHORT);   /* (as the game's CD_FADE $0C: 2.5 s) */
 }
 static void music_track(Pce *p, int track)
 {
@@ -2747,7 +2747,7 @@ static void music_track(Pce *p, int track)
     p->cdda.repeat = true;
     p->cdda.playing = true;
     p->cdda.volume = 256;
-    p->cdda.fade_step = 0;
+    p->cdda.fade = 0;
 }
 static void music_fight(Pce *p) { music_track(p, FIGHT_TRACK); }
 static void music_back(Pce *p)
@@ -2756,7 +2756,7 @@ static void music_back(Pce *p)
     p->cdda.start_lba = fs.music_start, p->cdda.end_lba = fs.music_end, p->cdda.pos = fs.music_pos;
     p->cdda.repeat = fs.music_repeat, p->cdda.playing = fs.music_playing;
     p->cdda.volume = 256;
-    p->cdda.fade_step = 0;
+    p->cdda.fade = 0;
     fs.music_ours = false;
 }
 static void fight_reset(void)

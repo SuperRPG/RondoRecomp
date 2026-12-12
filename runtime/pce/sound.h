@@ -15,6 +15,25 @@ struct Disc;
 #define SND_RATE 44100
 #define SND_RING 16384                 /* stereo frames */
 
+/* The CD unit's fader (CD_FADE): a volume goes down from 256 to 0, one step each FADE_SHORT or
+ * FADE_LONG output samples. A fade under way is an int, as the save states hold it: the samples
+ * a step takes, and above them those left of this one; 0 = none. */
+#define FADE_SHORT 431                 /* 2.5 s in all */
+#define FADE_LONG 1034                 /* 6 s */
+static inline int fade_begin(int samples) { return samples << 16 | samples; }
+/* one output sample of it */
+static inline void fade_sample(int *fade, int *volume)
+{
+    if (!*fade) return;
+    if (*fade < 0) *fade = fade_begin(FADE_SHORT);   /* (in a state saved by 1.5.1 or older) */
+    if ((*fade >> 16) > 1) {
+        *fade -= 1 << 16;
+        return;
+    }
+    *fade = fade_begin(*fade & 0xFFFF);
+    if (--*volume <= 0) *volume = *fade = 0;
+}
+
 typedef struct PsgChannel {
     uint16_t freq;                     /* 12-bit period; 0 = 4096 */
     uint8_t control;                   /* bit 7 on, bit 6 DDA, bits 0-4 volume */
@@ -49,7 +68,7 @@ typedef struct Sound {
     int ad_signal, ad_index;
     int ad_prev, ad_cur;               /* last two decoded samples (12-bit) */
     double ad_phase;
-    int ad_volume, ad_fade_step;       /* 0..256 */
+    int ad_volume, ad_fade;            /* 0..256; fade_sample */
 
     /* diagnostics */
     bool lfo_used;
@@ -79,8 +98,8 @@ void sound_adpcm_play(Sound *s, uint64_t now, uint16_t start, uint32_t len, uint
 void sound_adpcm_stop(Sound *s, uint64_t now);
 /* AD_CPLAY: stream `bytes` of ADPCM straight from the CD starting at absolute `lba`. */
 void sound_adpcm_stream(Sound *s, uint64_t now, int lba, uint32_t bytes, uint8_t rate);
-/* Fade the ADPCM volume out (step per output block; 0 = cancel and restore). */
-void sound_adpcm_fade(Sound *s, int step);
+/* Fade the ADPCM volume out (FADE_SHORT or FADE_LONG; 0 = cancel and restore). */
+void sound_adpcm_fade(Sound *s, int samples);
 /* A host voice (the frontend's own sounds, e.g. secret.c's door): `len` bytes of ADPCM in
  * the game's format (high nibble first) at `rate` (as AD_PLAY's), from `data` (the caller's,
  * kept until it ends or is stopped), mixed over the game's sound at the ADPCM's level. Not

@@ -494,6 +494,7 @@ int main(int argc, char **argv)
         if (prompt_dev >= 0) prompt_before_frame(&tp, &pce);
         if (secret_on) secret_frame(&pce, wide > 0);   /* (it needs widescreen, as in the game) */
         if (wide_off_at && f == wide_off_at) { wd.want = 0; wide_off(&wd, &pce); }
+        game_fixes(&pce);
         wide_frame(&wd, &pce);
         subpix_frame(&pce, smooth_k > 0);
         if (wide_edges && wd.shift != last_shift) {   /* --wide-edges: where the picture moves over */

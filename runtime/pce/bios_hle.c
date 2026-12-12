@@ -221,12 +221,13 @@ static int cd_play(Pce *p)
     p->cdda.repeat = (DH(p) & 0x07) == 1;
     p->cdda.playing = true;
     p->cdda.volume = 256;
-    p->cdda.fade_step = 0;
+    p->cdda.fade = 0;
     p->cpu.a = 0;
     return 2000;
 }
 
-/* CD_SEARCH: seek to _al/_ah/_bl (type _bh); _dh low bits: 0 pause there, else play to track end. */
+/* CD_SEARCH: seek to _al/_ah/_bl (type _bh; its bit 1: play from there to the track's end, else
+ * stay there, silent). */
 static int cd_search(Pce *p)
 {
     int start = cd_position(p, AL(p), AH(p), BL(p), BH(p));
@@ -235,24 +236,25 @@ static int cd_search(Pce *p)
         p->cdda.start_lba = start;
         p->cdda.end_lba = t->lba + t->sectors;
         p->cdda.pos = (int64_t)start * 588;
-        p->cdda.repeat = (DH(p) & 0x07) == 1;
-        p->cdda.playing = (DH(p) & 0x07) != 0;
+        p->cdda.repeat = false;
+        p->cdda.playing = (BH(p) & 0x02) != 0;
         p->cdda.volume = 256;
-        p->cdda.fade_step = 0;
+        p->cdda.fade = 0;
     }
     p->cpu.a = 0;
     return 2000;
 }
 
-/* CD_FADE: A = 0 cancel (full volume); 8/C fade out CD audio over about 6 s / 2.5 s. */
+/* CD_FADE: A goes to the CD unit's fader. Bit 3 clear: none, full volume again; set: a fade out,
+ * of the ADPCM (bit 1) or the CD audio, over 2.5 s (bit 2) or 6 s. */
 static int cd_fade(Pce *p)
 {
     switch (p->cpu.a & 0x0F) {
-    case 0x00: p->cdda.volume = 256; p->cdda.fade_step = 0; sound_adpcm_fade(&p->snd, 0); break;
-    case 0x08: p->cdda.fade_step = -1; break;                /* CD audio, ~6 s */
-    case 0x0C: p->cdda.fade_step = -3; break;                /* CD audio, ~2.5 s */
-    case 0x0A: sound_adpcm_fade(&p->snd, -1); break;         /* ADPCM, ~6 s */
-    case 0x0E: sound_adpcm_fade(&p->snd, -3); break;         /* ADPCM, ~2.5 s */
+    case 0x00: p->cdda.volume = 256; p->cdda.fade = 0; sound_adpcm_fade(&p->snd, 0); break;
+    case 0x08: case 0x09: p->cdda.fade = fade_begin(FADE_LONG); break;
+    case 0x0C: case 0x0D: p->cdda.fade = fade_begin(FADE_SHORT); break;
+    case 0x0A: case 0x0B: sound_adpcm_fade(&p->snd, FADE_LONG); break;
+    case 0x0E: case 0x0F: sound_adpcm_fade(&p->snd, FADE_SHORT); break;
     default: break;
     }
     p->cpu.a = 0;
@@ -260,8 +262,8 @@ static int cd_fade(Pce *p)
 }
 
 /* BM_READ / BM_WRITE / BM_DELETE: _ax = address of the 12-byte file name, _bx = buffer,
- * _cx = byte count, _dx = offset in the file. A = 0 on success, 1 not found, 2 bad
- * offset/size or checksum, 4 no space, $FF not formatted. BM_READ returns the count read in _cx. */
+ * _cx = byte count, _dx = offset in the file. A = 0 on success, 1 not found or (BM_WRITE) no
+ * room, 2 bad checksum, $FF not formatted. BM_READ returns the count read in _cx. */
 static int bm_file_op(Pce *p, int idx)
 {
     uint8_t name[12];

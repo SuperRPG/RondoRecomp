@@ -115,6 +115,9 @@ bool game_stage(const Pce *p, char *out, int cap);
  * written back through the System Card's file routines), without the continue it counts.
  * NULL when saved, else why not (not in a stage, no save file in use, no file). */
 const char *game_save_progress(Pce *p);
+/* Before each frame: a bug of the original game's that stops it for good, put right in the code
+ * as it is loaded (game.c). */
+void game_fixes(Pce *p);
 
 void game_watch_reset(GameWatch *w, const Pce *p);
 /* Call after every emulated frame. */

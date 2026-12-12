@@ -401,11 +401,7 @@ static void cdda_mix(Pce *p, int16_t *out, int frames)
             out[i * 2] = (int16_t)(l * p->cdda.volume / 256);
             out[i * 2 + 1] = (int16_t)(r * p->cdda.volume / 256);
             p->cdda.pos++;
-            if (p->cdda.fade_step && (i & 63) == 0) {
-                p->cdda.volume += p->cdda.fade_step;
-                if (p->cdda.volume <= 0) { p->cdda.volume = 0; p->cdda.fade_step = 0; }
-                if (p->cdda.volume >= 256) { p->cdda.volume = 256; p->cdda.fade_step = 0; }
-            }
+            fade_sample(&p->cdda.fade, &p->cdda.volume);
         }
     }
 }

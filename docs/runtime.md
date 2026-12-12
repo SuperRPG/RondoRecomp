@@ -66,7 +66,9 @@ System Card functions implemented: CD_BASE, CD_READ (all modes), CD_STAT, CD_PLA
 CD_PAUSE, CD_FADE, AD_TRANS, EX_GETVER, EX_SETVEC, EX_JOYSNS, EX_SCRMOD, EX_SCRSIZ, EX_DOTMOD,
 EX_MEMOPEN, MA_MUL8U/8S/16U, MA_DIV16U/16S.
 BM_FORMAT/FREE/READ/WRITE/DELETE/FILES: backup RAM in the System Card's file format (`bram.c`),
-saved by the frontend in the user's pref folder.
+saved by the frontend in the user's pref folder. A file's checksum covers its name and data; up
+to 1.5.1 ours left the name out, so emulators took our saves for damaged and we took theirs for
+that (saves written so are still read).
 AD_PLAY/STOP/STAT/READ/WRITE/RESET drive the ADPCM player in `sound.c`.
 AD_CPLAY streams ADPCM straight from the CD. Stubbed (return success): EX_SATCLR.
 EX_GETFNT (font glyphs for a Shift-JIS code; 16x16, or 12x12 in the top-left of the same
@@ -95,6 +97,12 @@ Japanese disc draws its attract-mode story with it (12x12), the English translat
   effects only) are averaged over their output sample instead, to bound the cost: about
   0.1-0.15 ms a frame for six channels of music, 0.4 ms at most. The tone channels come out
   0.27 ms late; noise and DDA are as before.
+- **Noise** steps its shift register every 64 x (31 - rate) PSG clocks, 32 at rate 31, averaged
+  over each output sample. Up to 1.5.1 one step too many was counted, so the 48 of the game's 97
+  sounds that use noise were 0.5 to 12 semitones low.
+- A waveform plays from its first step after it is loaded (the DDA bit going off), and from the
+  next one as its channel goes on, so the game's paired channels, a few cents apart, start in
+  step with each other as on the hardware.
 - **ADPCM** (voices): OKI MSM5205-style 4-bit ADPCM from the 64 KiB ADPCM RAM at
   32 kHz / (16 - rate), **each byte's high nibble first**, as the hardware plays them (MAME's
   PC Engine CD does the same). Low nibble first (before 0.11.1) turned the voices into a slow
@@ -119,12 +127,19 @@ Japanese disc draws its attract-mode story with it (12x12), the English translat
 - The game's own sound driver was checked against an independent C version of it
   (github.com/jeff-strutb/rondoofblood, a decompilation of the Japanese disc): all 84 effects
   and 13 songs, 600 and 6,000 frames each, give the same registers on every frame.
+- The whole port was checked against the same project's recording of the original played from
+  power-on to the ending as Richter (on an emulator with the real System Card): its pads fed in
+  by logic frame, all 993 values it records of each of 159,703 frames (game state, random
+  numbers, score, camera, 88 objects) are the same, and so is the save after each stage. Sound
+  effects end a few game frames later in places: the original loses more frames to slowdown.
 - `rondo_headless --wav FILE [--mute-cd]` records the output; the summary reports PSG writes and
   how long PSG and ADPCM were audible.
 
 CD audio: CD_PLAY/CD_SEARCH positions are BCD MSF (`$40`), LBA (`$00`) or track number (`$80`);
 the low bits of the end-type byte select repeat (1) or play once. `pce_audio_render()` streams the
-WAV/BIN audio tracks at 44.1 kHz with fades.
+WAV/BIN audio tracks at 44.1 kHz with fades: CD_FADE takes 2.5 s (A bit 2) or 6 s from full
+volume to none (`fade_sample`, `sound.h`). The game fades its music out so at each stage's end
+and before some bosses; up to 1.5.1 that took about 0.15 s.
 
 Custom music (`tools/frontend/music.c`, Audio > Custom music): `pce_set_cdda_source` lets the
 host supply a play's samples (track, the play's start and end, repeat, the offset asked for);
@@ -452,6 +467,10 @@ and Start, Jump or Attack (or Play on the start screen, or Automatically) makes 
 for the game every 8 frames where it looks (`game_power_on_skippable`) until the title screen
 is up: about 0.3 s from power-on. The title screen is silent either way; the game starts its
 attract sequence about 14 s later.
+
+One bug of the original is put right as its code is loaded (`game_fixes`, `game.c`): Maria,
+thrown by a hit that holds her onto a floor marked as a ledge, froze the game (a routine that
+calls itself instead of playing her landing's sound).
 
 Cheats (`game.c`): health losses are undone while playing (state `$05`) and hearts are kept at
 99 while playing, unless either drops more than 12 times a second: that is the stage's end

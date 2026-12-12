@@ -55,7 +55,7 @@ typedef struct Pce {
         int start_lba, end_lba; /* end exclusive */
         int64_t pos;            /* current position in stereo samples from LBA 0 */
         int volume;             /* 0..256 */
-        int fade_step;          /* volume change per output sample block, 0 = none */
+        int fade;               /* a fade under way (sound.h: fade_sample), 0 = none */
     } cdda;
     bool mute_cdda;             /* diagnostics: leave CD audio out of the mix */
     uint16_t ad_last_start;     /* AD_PLAY parameters, reused when replaying */
