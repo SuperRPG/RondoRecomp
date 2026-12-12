@@ -117,7 +117,7 @@ if(SDL3_INCLUDE_DIR AND SDL3_LIBRARY)
     add_executable(rondo WIN32 tools/frontend/main.c tools/frontend/locate.c tools/frontend/game.c tools/frontend/pausemenu.c tools/frontend/prompt.c tools/frontend/moves.c
       tools/frontend/secret.c tools/frontend/torchglow.c tools/frontend/wide.c tools/frontend/titleart.c tools/frontend/subpix.c tools/frontend/input.c tools/frontend/binds.c tools/frontend/menu.c tools/frontend/settings.c tools/frontend/video.c tools/frontend/theme.c tools/frontend/ui_fonts.c
       tools/frontend/http.c tools/frontend/achievements.c tools/frontend/update.c tools/frontend/child.c
-      tools/frontend/showcase.c tools/frontend/discord.c ${MUSIC_SOURCES} runtime/recomp/recomp_none.c)
+      tools/frontend/showcase.c tools/frontend/discord.c tools/frontend/subtitles.c tools/frontend/subdraw.c ${MUSIC_SOURCES} runtime/recomp/recomp_none.c)
     target_include_directories(rondo PRIVATE ${SDL3_INCLUDE_DIR} tools/recomp ${MUSIC_INCLUDES})
     target_link_libraries(rondo PRIVATE pce rcheevos recomp_saves ${SDL3_LIBRARY})
     if(WIN32)
@@ -222,6 +222,11 @@ add_executable(cheat_test tests/cheat_test.c tools/frontend/game.c)
 target_include_directories(cheat_test PRIVATE tools/frontend)
 target_link_libraries(cheat_test PRIVATE pce)
 add_test(NAME cheats COMMAND cheat_test)
+
+add_executable(subtitle_test tests/subtitle_test.c tools/frontend/subtitles.c runtime/recomp/recomp_none.c)
+target_include_directories(subtitle_test PRIVATE tools/frontend)
+target_link_libraries(subtitle_test PRIVATE pce)
+add_test(NAME subtitles COMMAND subtitle_test)
 
 # needs the disc as a .chd and as a cue sheet: build/chd_test <disc.chd> <disc.cue>
 add_executable(chd_test tests/chd_test.c)

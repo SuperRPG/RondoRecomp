@@ -8,3 +8,5 @@ extern const unsigned char th_font_caps[];    /* Cinzel Decorative Bold: capital
 extern const unsigned int th_font_caps_size;
 extern const unsigned char th_font_title[];   /* UnifrakturMaguntia: titles (blackletter) */
 extern const unsigned int th_font_title_size;
+extern const unsigned char th_font_subs[];    /* Alegreya Bold: subtitles */
+extern const unsigned int th_font_subs_size;

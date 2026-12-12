@@ -112,7 +112,7 @@ RondoRecomp works with four releases of *Rondo of Blood*:
 
 PC Engine disc images (a .cue file plus its track files: .bin, .img, .iso and/or .wav; zipped, 7z'd or in a folder), or a .chd made with chdman
 - The original Japanese release, Akumajou Dracula X: Chi no Rondo, for the PC Engine Super CD-ROM².
-- The English fan translation of that disc. Both the 2012 version and the 2024 redump-style version work.
+- The English fan translation of that disc, which has English voices. Both the 2012 version and the 2024 redump-style version work. For the Japanese voices with English subtitles, play the Japanese disc.
 
 Virtual Console releases (you supply the console key, which the game doesn't include)
 - The Wii .wad, either the USA or the European release. It's the untranslated Japanese game, so it installs as the Japanese disc. If you've already installed it in Dolphin, no key is needed.
@@ -140,6 +140,7 @@ ISO/WAV/BIN tracks); everything derived from it goes to `work/`, which is git-ig
 - Night sky (Video > Graphic enhancements, off by default): the stars over Stage 5's docks twinkle faintly, and about once a minute a small shooting star crosses the sky (only the picture changes)
 - 16:9 widescreen, with level ends and menus filled in rather than black, and your own art beside the title and stage map
 - Smooth scrolling (Video page, off by default): the scenery scrolls by fractions of a pixel, so it glides evenly when Richter walks instead of stepping 1, 1, 2 pixels (the PC Engine can only scroll by whole pixels). Richter, the HUD and the game itself are unchanged; only the picture changes
+- English subtitles for the original Japanese voices (Audio page, on by default): play the Japanese disc and the opening, the voiced story scenes, both endings and the bosses' lines are subtitled. The English patch is dubbed, so there only the few lines it leaves in Japanese are
 - Custom music: your own recordings (Ogg, MP3, FLAC or WAV) in place of the CD music, track by track (see [Custom music](#custom-music))
 - Save stating
 - Cheats

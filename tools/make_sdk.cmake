@@ -44,6 +44,8 @@ set(FRONTEND_SOURCES
   tools/frontend/wide.c
   tools/frontend/titleart.c
   tools/frontend/subpix.c
+  tools/frontend/subtitles.c
+  tools/frontend/subdraw.c
   tools/frontend/input.c
   tools/frontend/binds.c
   tools/frontend/menu.c

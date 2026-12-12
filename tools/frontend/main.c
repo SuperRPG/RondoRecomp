@@ -51,6 +51,8 @@
 #include "title_art_data.h"
 #include "secret.h"
 #include "subpix.h"
+#include "subdraw.h"
+#include "subtitles.h"
 
 #define FRAME_RATE (7159090.0 / (455.0 * 263.0))   /* 59.826 Hz */
 #define AUDIO_RATE 44100
@@ -76,6 +78,8 @@ static void show_osd(const char *fmt, ...)
 static PauseMenu pause_menu;
 static bool pause_font_ok = true;
 
+static bool subtitled;   /* a scene with subtitles is on: a notice at the bottom goes over their place */
+
 static void draw_banner(SDL_Renderer *ren, const char *text, bool bottom_right)
 {
     int ww, wh;
@@ -83,6 +87,7 @@ static void draw_banner(SDL_Renderer *ren, const char *text, bool bottom_right)
     float u = th_unit(ww, wh), px = 14 * u, track = 1.0f * u, h = 30 * u, m = 14 * u;
     float w = th_measure(ren, TH_FONT_UI, px, text, track) + h + 28 * u;
     float x = bottom_right ? (float)ww - w - m : ((float)ww - w) * 0.5f, y = bottom_right ? (float)wh - h - m : m;
+    if (bottom_right && subtitled) y -= (float)wh * 0.14f;
     th_plaque(ren, x, y, x + w, y + h, u, 1.0f);
     th_text(ren, TH_FONT_UI, px, x + w * 0.5f, y + h * 0.5f, TH_TEXT, text, 0.5f, 0.5f, track, TH_NONE);
 }
@@ -1931,7 +1936,18 @@ int main(int argc, char **argv)
             if (cursor_shown) SDL_ShowCursor();
             else SDL_HideCursor();
         }
-        if (!menu_on_start_screen(&menu)) video_draw(&video, &set);   /* the start screen draws it all */
+        subtitled = set.subtitles && ss.language == LANG_JA && game_state(&pce) == RONDO_SCENE;
+        if (!menu_on_start_screen(&menu)) {   /* the start screen draws it all */
+            SDL_FRect pic = video_draw(&video, &set);
+            if (set.subtitles && !skipping && !test_mode) {   /* Audio > Subtitles */
+                bool above;
+                float fade;
+                const char *line = subtitles_line(&pce, ss.language == LANG_JA, &above, &fade);
+                const DiscTrack *t = line && pce.cdda.playing ? disc_track_at(&pce.disc, pce.cdda.start_lba) : NULL;
+                /* (not for a track the player's own recording plays in place of) */
+                if (line && !(t && !pce.snd.ad_playing && music_replaces(t->number))) subtitle_draw(ren, pic, line, above, fade);
+            }
+        }
         if (skipping) {
             draw_banner(ren, skip_intro ? "Skipping the intro..." : "Skipping cinematic...", false);
         } else if (rewinding) {

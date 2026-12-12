@@ -141,6 +141,21 @@ WAV/BIN audio tracks at 44.1 kHz with fades: CD_FADE takes 2.5 s (A bit 2) or 6 
 volume to none (`fade_sample`, `sound.h`). The game fades its music out so at each stage's end
 and before some bosses; up to 1.5.1 that took about 0.15 s.
 
+Subtitles (`tools/frontend/subtitles.c`, Audio > Subtitles, on by default): English lines for
+what is spoken on the Japanese disc, which shows no text in its voiced scenes. The opening (CD
+audio track 3, in German, with Japanese captions: the English goes above them), Dracula and
+Annette (track 19), the endings (tracks 20 Richter, 21 Maria), and the seven rescues, voices
+streamed from the disc (first sectors `$2257` Maria; `$24BE` / `$2402` Tera by Richter / Maria;
+`$215A` / `$20C8` Iris; `$1F51` / `$1E71` Annette), plus the boss lines in the stages (ADPCM clips,
+known by a checksum of their bytes). A line is found by the sound playing and how far into it
+it is, so pauses, rewind, save states and Fast-forward keep it in step. The English patch is
+dubbed: every stream and those CD tracks differ, as do Death's lines in the Prologue, but not his
+later one or Dracula's two, which are in Japanese there and get their subtitles on that disc
+too. The text was translated for this port from transcriptions of the voices, not from a release's
+script; a few shouts in the boss rush could not be made out and have none. `subtitle_test --list`
+prints every line with how long it is up. `subdraw.c` draws them (Alegreya Bold,
+`tools/fonts`).
+
 Custom music (`tools/frontend/music.c`, Audio > Custom music): `pce_set_cdda_source` lets the
 host supply a play's samples (track, the play's start and end, repeat, the offset asked for);
 the machine's own play (position, end, repeats, fades) runs as ever, so game timing, save

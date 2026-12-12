@@ -22,5 +22,7 @@
 int music_init(const char *dir);
 /* On (the default) or off: off, every track plays from the disc. */
 void music_enable(bool on);
+/* The player's file plays for the track (one was found, and custom music is on). */
+bool music_replaces(int track);
 /* How many tracks had a file when music_init last looked. */
 int music_count(void);

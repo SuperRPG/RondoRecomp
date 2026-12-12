@@ -487,3 +487,5 @@ void music_enable(bool on)
 }
 
 int music_count(void) { return M.count; }
+
+bool music_replaces(int track) { return M.enabled && track >= 1 && track <= MAX_TRACK && M.has[track]; }
