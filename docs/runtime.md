@@ -86,7 +86,7 @@ Japanese disc draws its attract-mode story with it (12x12), the English translat
   filters: only the note's harmonics are heard. Up to 1.2 each output sample took the step
   under it at 44.1 kHz, which folded everything above 22 kHz back as tones that are not the
   note's: 11-27 dB under the notes on the game's waveforms, which made the chip music sound
-  sour and out of tune (issue #8; its pitch, tempo and waveforms were right). Each output
+  sour and out of tune (issue #8; it was also sharp, below). Each output
   sample is now the stepped wave through a windowed sinc (cutoff 20 kHz, Kaiser beta 8, 24
   output samples: flat to 15 kHz, -1 dB at 18 kHz, -80 dB from 26 kHz), worked out from the
   channel's phase and period alone, so the Sound struct and save states are unchanged. What is
@@ -105,13 +105,20 @@ Japanese disc draws its attract-mode story with it (12x12), the English translat
   plays; the game waits on that, so it affects game timing.
 - PSG writes and ADPCM starts are time-stamped with the master clock: the sound module renders
   up to that moment before applying them. CD audio is mixed in at output (`pce_audio_render`).
-- A frame of the emulation runs about 0.4% over the nominal 263 x 1365 master cycles (a line
-  ends after the instruction that crosses it; `rondo_headless` prints the average), so it
-  makes about 740 samples of PSG + ADPCM where the output takes 737. Before 0.11.1 the rest
-  waited in the buffer: sound effects and voices fell behind the picture and the CD music
-  until, after about 90 s, they were 0.37 s late and samples were dropped every frame.
-  `sound_take_fit` now fits each frame's sound to the frame's output (pitch 0.4% up), so
-  nothing waits; a backlog (frames run without output, e.g. a test) is dropped.
+- **Pitch.** A line of the emulation ends after the code that crosses its end and the next
+  line starts from there, so a frame runs over the nominal 263 x 1365 master cycles
+  (`rondo_headless` prints the average): 0.5% on the interpreter, 0.7-4.5% with recompiled
+  code, whose regions run on further, most in busy scenes. Sound made for all of it was
+  squeezed into the frame's output (0.11.1 to 1.5.1), so the chip music, the sound effects
+  and the voices came out 13-77 cents sharp, by a different amount from scene to scene
+  (issues #8 and #20). `pce_run_frame` now holds the sound clock for each line's overrun
+  (`sound_hold`), so a frame makes a frame's worth of sound, at the note the game wrote. The
+  CPU gets the time it always did; voices now last their full length, which the game waits
+  on (AD_STAT). `sound_take_fit` takes it as it is, and only fits what is a sample short or
+  a backlog (frames run without output, e.g. a test), so nothing builds up as delay.
+- The game's own sound driver was checked against an independent C version of it
+  (github.com/jeff-strutb/rondoofblood, a decompilation of the Japanese disc): all 84 effects
+  and 13 songs, 600 and 6,000 frames each, give the same registers on every frame.
 - `rondo_headless --wav FILE [--mute-cd]` records the output; the summary reports PSG writes and
   how long PSG and ADPCM were audible.
 

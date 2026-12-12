@@ -445,6 +445,8 @@ void sound_advance(Sound *s, uint64_t now)
     }
 }
 
+void sound_hold(Sound *s, uint64_t master) { s->last_master += master; }
+
 void sound_trim(Sound *s, uint32_t keep)
 {
     if (s->count <= keep) return;
@@ -457,6 +459,7 @@ int sound_take_fit(Sound *s, int16_t *out, int n)
     if (n <= 0) return 0;
     if (s->count > (uint32_t)(n + n / 4)) sound_trim(s, (uint32_t)n);
     uint32_t m = s->count;
+    if (m >= (uint32_t)n && m <= (uint32_t)n + SND_SPARE) return sound_take(s, out, n);
     if (m < (uint32_t)n / 2) return sound_take(s, out, n);   /* too little to stretch: as it is */
     for (int i = 0; i < n; i++) {
         double pos = (double)i * m / n;

@@ -415,7 +415,7 @@ void pce_audio_render(Pce *p, int16_t *out, int frames)
     memset(out, 0, (size_t)frames * 2 * sizeof *out);
     if (!p->mute_cdda) cdda_mix(p, out, frames);
     sound_advance(&p->snd, p->master);
-    sound_take_fit(&p->snd, out, frames);   /* what the frame made, as `frames`: no delay builds up */
+    sound_take_fit(&p->snd, out, frames);   /* no delay builds up */
 }
 
 /* Reduce slowdown (host setting, outside the machine state): CPU time given to the game just
@@ -465,6 +465,7 @@ void pce_run_frame(Pce *p)
             vdc_vblank(&p->vdc);
         }
         run_until(p, end);
+        if (p->master > end) sound_hold(&p->snd, p->master - end);   /* the line's overrun: no sound time */
         vdc_line_end(&p->vdc, &p->vce, line);
     }
     p->frame++;

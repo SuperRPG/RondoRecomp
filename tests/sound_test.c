@@ -1,7 +1,8 @@
 /* Sound tests.
  *
  *   sound_test               LFO: channel 1 modulates channel 0's pitch between two rates;
- *                            band-limiting: a note has no tones besides its harmonics
+ *                            band-limiting: a note has no tones besides its harmonics;
+ *                            pitch: lines that run over their time do not sharpen a note
  *   sound_test <game.cue>    also: AD_CPLAY streaming from the CD produces exactly the same
  *                            output as AD_PLAY of the same data from ADPCM RAM
  */
@@ -150,6 +151,45 @@ static int test_alias(void)
     return fail;
 }
 
+/* A = 440 Hz through 10 s of frames whose lines each run `over` cycles long, as pce_run_frame
+ * makes them, taken a frame at a time as the frontend does */
+static int test_pitch(int over)
+{
+    static Sound s;
+    static uint8_t ram[0x10000];
+    static int16_t pcm[SND_RATE * 2 * 11];
+    sound_reset(&s, ram, NULL);
+    sound_psg_write(&s, 0, 1, 0xFF);
+    sound_psg_write(&s, 0, 0, 0);
+    for (int i = 0; i < 32; i++) sound_psg_write(&s, 0, 6, i < 16 ? 0x1F : 0x00);
+    sound_psg_write(&s, 0, 2, 0xFE);                      /* period 254: 440.4 Hz */
+    sound_psg_write(&s, 0, 3, 0);
+    sound_psg_write(&s, 0, 5, 0xFF);
+    sound_psg_write(&s, 0, 4, 0x9F);
+    uint64_t master = 0;
+    double frac = 0;
+    int got = 0, frames = 600;
+    uint32_t most = 0;
+    memset(pcm, 0, sizeof pcm);
+    for (int f = 0; f < frames; f++) {
+        for (int line = 0; line < PCE_LINES_PER_FRAME; line++) {
+            master += (uint64_t)(PCE_MASTER_PER_LINE + over);
+            sound_hold(&s, (uint64_t)over);
+        }
+        frac += PCE_MASTER_PER_LINE * PCE_LINES_PER_FRAME / MASTER_PER_SAMPLE;
+        int n = (int)frac;
+        frac -= n;
+        sound_advance(&s, master);
+        got += sound_take_fit(&s, pcm + got * 2, n);
+        if (s.count > most) most = s.count;
+    }
+    double hz = crossings(pcm, got) / 2.0 / got * SND_RATE, want = MASTER_PER_SAMPLE * SND_RATE / 6 / 32 / 254;
+    double cents = 1200.0 * log2(hz / want);
+    printf("pitch with lines %d cycles over: %.2f Hz, %+.2f cents; at most %u samples waiting\n", over, hz, cents, most);
+    if (fabs(cents) > 1.0 || most > SND_SPARE) { printf("FAIL: not the note's pitch, or sound falls behind\n"); return 1; }
+    return 0;
+}
+
 static int test_stream(const char *cue)
 {
     static Pce p;
@@ -179,6 +219,7 @@ int main(int argc, char **argv)
 {
     int fail = test_lfo();
     fail |= test_alias();
+    fail |= test_pitch(0) | test_pitch(7) | test_pitch(60);
     if (argc > 1) fail |= test_stream(argv[1]);
     printf(fail ? "sound tests FAILED\n" : "sound tests passed\n");
     return fail;
