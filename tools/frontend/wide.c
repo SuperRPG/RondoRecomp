@@ -2255,46 +2255,38 @@ static int side_recipe(const uint8_t *wr, uint64_t wr_frame, const Vdc *d, int m
     return sides;
 }
 
-/* Laid-out sides: Stage 3's chalice hall (area $34 room 1, one screen, kept 4:3). Left: the
+/* The level's own map entry for tile column `col`, row `row` (0-31) of its 256-pixel screen at
+ * grid place gx, gy, as the game's column routine (6F:A7A5, 6F:A000) works it out when it draws
+ * the map: the grid ($1D00, 16 x 16) names the screen, the screen (64 bytes) its 8 x 8 blocks,
+ * one more bit a block in a table of its own, and the block (32 bytes, banks $73-$74) its 4 x 4
+ * entries. The two tables stand where the area's code has them (the second one's place changes
+ * with the area). It reads what the player's disc loaded, drawn yet or not. False: no screen
+ * there, or the code is not the one known. */
+static bool level_entry(const Pce *p, int gx, int gy, int col, int row, uint16_t *entry)
+{
+    const uint8_t *b = p->page[0x6F];
+    /* (ADC #: the low and high bytes of the two tables' addresses, 6F:A81C-A839) */
+    if (!b || b[0x081C] != 0x69 || b[0x0822] != 0x69 || b[0x0832] != 0x69 || b[0x0838] != 0x69) return false;
+    int screen = p->wram[0x1D00 + (gy & 15) * 16 + (gx & 15)];
+    if (!screen) return false;
+    int bx = col >> 2, by = row >> 2;
+    int blocks = (b[0x0833] | b[0x0839] << 8) - 0xA000 + screen * 64 + by * 8 + bx;
+    int bits = (b[0x081D] | b[0x0823] << 8) - 0xA000 + screen * 8 + by;
+    if (blocks < 0 || blocks >= 0x2000 || bits < 0 || bits >= 0x2000) return false;
+    const uint8_t *t = p->page[0x73 + (b[bits] >> bx & 1)];
+    if (!t) return false;
+    t += b[blocks] * 32 + (row & 3) * 8 + (col & 3) * 2;
+    *entry = (uint16_t)(t[0] | t[1] << 8);
+    return true;
+}
+
+/* Laid-out sides: Stage 7's chalice hall (area $34 room 1, one screen, kept 4:3). Left: the
  * hall going on, overgrown, from its own map: its ledge stack and pillar stubs against the
  * sky, the mossy band, its brick, and the vine-cracked floor run on out (patches of it on the
  * wall's foot), each tile drawn flipped (laid out from the room's left edge going in, as a
- * mirror). Right: the statue room the right door leads to, as its own map draws it there
- * (stone, brick, a cross window, the statue's edge, the grey floor, its door; the hall's
- * own doorways left as the game has them). The statue room's entries are
- * kept here (the map holds them past the hall only when come in from there); its tiles are
- * the area's, loaded with the hall. */
-static const uint16_t HALL_RIGHT[29][VDC_SIDE_TILES] = {
-    {0x112A, 0x112B, 0x112A, 0x112B, 0x112A, 0x112B, 0x112A, 0x112B, 0x112A, 0x112B, 0x112A, 0x112B},
-    {0x113A, 0x113B, 0x113A, 0x113B, 0x113A, 0x113B, 0x113A, 0x113B, 0x113A, 0x113B, 0x113A, 0x113B},
-    {0x112A, 0x112B, 0xD187, 0xD186, 0xD187, 0xD186, 0xD187, 0xD186, 0xD187, 0xD186, 0xD187, 0xD186},
-    {0x113A, 0x113B, 0xD186, 0xC187, 0xC186, 0xC187, 0xC186, 0xC187, 0xC186, 0xC187, 0xC186, 0xC187},
-    {0x112A, 0x112B, 0xD187, 0xC186, 0xC187, 0xC186, 0xC187, 0xC186, 0xC187, 0xC186, 0xC187, 0xC186},
-    {0x113A, 0x113B, 0xD186, 0xC187, 0xC186, 0xC18A, 0x0110, 0xC18A, 0xC186, 0xC187, 0xC186, 0xC187},
-    {0x112A, 0x112B, 0xD187, 0xC186, 0xC187, 0xC18A, 0x0110, 0xC18A, 0xC187, 0xC186, 0xC187, 0xC186},
-    {0x113A, 0x113B, 0xD186, 0xC187, 0xC18A, 0x0110, 0x0110, 0x0110, 0xC186, 0xC187, 0xC186, 0xC187},
-    {0x112A, 0x112B, 0xD187, 0xC186, 0xC187, 0xC18A, 0x0110, 0xC18A, 0xC1F5, 0xC1F6, 0xC187, 0xC186},
-    {0x113A, 0x113B, 0xD186, 0xC187, 0xC186, 0xC18A, 0x0110, 0xC18A, 0xC1F7, 0xC1F8, 0xC220, 0xC221},
-    {0x112A, 0x112B, 0xD187, 0xC186, 0xC187, 0xC18A, 0x0110, 0xC18A, 0xC1FA, 0xC1FB, 0xC222, 0xC186},
-    {0x113A, 0x113B, 0xD186, 0xC187, 0xC186, 0xC187, 0xC186, 0xC187, 0xC1FD, 0xC1FE, 0xC223, 0xC187},
-    {0x112A, 0x112B, 0xD187, 0xC186, 0xC187, 0xC186, 0xC187, 0xC186, 0xC201, 0xC202, 0xC187, 0xC186},
-    {0x113A, 0x113B, 0xD186, 0xC187, 0xC186, 0xC187, 0xC186, 0xC187, 0xC205, 0xC206, 0xC186, 0xC187},
-    {0x112A, 0x112B, 0xD187, 0xC186, 0xC187, 0xC186, 0xC187, 0xC186, 0xC207, 0xC208, 0xC187, 0xC186},
-    {0x113A, 0x113B, 0xD186, 0xC187, 0xC186, 0xC187, 0xC186, 0xC187, 0xC209, 0xC20A, 0xC20B, 0xC187},
-    {0x0111, 0x0111, 0xD187, 0xC186, 0xC187, 0xC186, 0xC187, 0xC186, 0x1165, 0x1166, 0x1165, 0x1166},
-    {0x0111, 0x0111, 0xD186, 0xC187, 0xC186, 0xC187, 0xC186, 0xC187, 0x1167, 0x1168, 0x1167, 0x1168},
-    {0x0111, 0x0111, 0xD187, 0xC186, 0xC187, 0xC186, 0xC187, 0xC186, 0xD187, 0xD186, 0xD187, 0xD186},
-    {0x0111, 0x0111, 0xD186, 0xC187, 0xC186, 0xC187, 0xC186, 0xC187, 0xC186, 0xC187, 0xC186, 0xC187},
-    {0x0111, 0x0111, 0xD187, 0xC186, 0xC187, 0xC186, 0xC187, 0xC186, 0xC187, 0xC186, 0xC187, 0xC186},
-    {0x0111, 0x0111, 0xD186, 0xC187, 0xC186, 0xC187, 0xC186, 0xC187, 0xC186, 0xC187, 0xC186, 0xC187},
-    {0x0111, 0x0111, 0xD187, 0xC186, 0xC187, 0xC186, 0xC187, 0xC186, 0xC187, 0xC186, 0xC187, 0xC186},
-    {0x0111, 0x0111, 0xD186, 0xC187, 0xC186, 0xC187, 0xC186, 0xC187, 0xC186, 0xC187, 0xC186, 0xC187},
-    {0x112A, 0x112B, 0x112A, 0x112B, 0x112A, 0x112B, 0x112A, 0x112B, 0x112A, 0x112B, 0x112A, 0x112B},
-    {0x113A, 0x113B, 0x113A, 0x113B, 0x113A, 0x113B, 0x113A, 0x113B, 0x113A, 0x113B, 0x113A, 0x113B},
-    {0x112A, 0x112B, 0x112A, 0x112B, 0x112A, 0x112B, 0x112A, 0x112B, 0x112A, 0x112B, 0x112A, 0x112B},
-    {0x113A, 0x113B, 0x113A, 0x113B, 0x113A, 0x113B, 0x113A, 0x113B, 0x113A, 0x113B, 0x113A, 0x113B},
-    {0x0110, 0x0110, 0x0110, 0x0110, 0x0110, 0x0110, 0x0110, 0x0110, 0x0110, 0x0110, 0x0110, 0x0110},
-};
+ * mirror). Right: the statue room the right door leads to, the level's next screen, read from
+ * the level (level_entry: the map holds it past the hall only when come in from there); its
+ * tiles are the area's, loaded with the hall. */
 static int laid_flip;   /* sides laid out drawn flipped (VDC_SIDE_LEFT / RIGHT) */
 /* the hall's left side, k tiles out from its left wall (column c0 of the map), at row `rel`
  * from its top: an entry of the hall's own map (drawn flipped) */
@@ -2319,8 +2311,10 @@ static bool hall_at(const Vdc *d, int mw, int mh, int top, int c0)
 }
 static uint16_t throne_side(const Vdc *d, int mw, int mh, int top, int c0, int row, int col);
 static bool throne_room(const uint8_t *wr, const Vdc *d);
-static int laid_sides(const uint8_t *wr, const Vdc *d, int mw, int mh, int first)
+static int laid_sides(const Pce *p, int mw, int mh, int first)
 {
+    const uint8_t *wr = p->wram;
+    const Vdc *d = &p->vdc;
     if (throne_room(wr, d) && mw >= 64) {   /* (Dracula's throne room kept 4:3: throne_side) */
         const uint16_t *tmy = vdc_row_map_y();
         int ttop = (tmy[0] >> 3) & (mh - 1);
@@ -2335,16 +2329,19 @@ static int laid_sides(const uint8_t *wr, const Vdc *d, int mw, int mh, int first
     const uint16_t *my = vdc_row_map_y();
     int top = (my[0] >> 3) & (mh - 1);
     if (!hall_at(d, mw, mh, top, first)) return 0;
+    int gx = (wr[CAM_PAGE] & 15) + 1, gy = wr[CAM_Y_PAGE] & 15;   /* (the statue room's place in the level) */
+    uint16_t e;
+    bool next = level_entry(p, gx, gy, 0, 0, &e);
     for (int rel = 0; rel < 29 && rel < mh; rel++) {
         int r = (top + rel) & (mh - 1);
         uint16_t *l = &side_l[r * VDC_SIDE_TILES], *rt = &side_r[r * VDC_SIDE_TILES];
         for (int k = 0; k < VDC_SIDE_TILES; k++) {
-            rt[k] = HALL_RIGHT[rel][k];
+            if (next && level_entry(p, gx, gy, k, rel, &e)) rt[k] = e;
             l[k] = hall_left(d, mw, mh, top, first, rel, k);
         }
     }
     laid_flip = VDC_SIDE_LEFT;
-    return VDC_SIDE_LEFT | VDC_SIDE_RIGHT;
+    return next ? VDC_SIDE_LEFT | VDC_SIDE_RIGHT : VDC_SIDE_LEFT;
 }
 
 /* Scrolling into the hall through the statue room's door, the camera comes in from the right
@@ -2608,7 +2605,7 @@ static bool room_sides(Pce *p, int sky)
     room_patched = false;
     if (!sky) room_walled |= side_recipe(p->wram, p->frame, d, mw, mh, first, last);
     laid_flip = 0;
-    if (!sky) room_walled |= laid_sides(p->wram, d, mw, mh, first);
+    if (!sky) room_walled |= laid_sides(p, mw, mh, first);
     return true;
 }
 
