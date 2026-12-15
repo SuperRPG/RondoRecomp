@@ -740,6 +740,33 @@ static void count_end(Menu *m, Settings *s)
     menu_update(m, s);
 }
 
+/* Trimui Brick: quit back to NextUI with the Menu/Guide button, or Select+Start held for 1 second
+ * (an event watch, so it also works on the start screen and in the menus). */
+static bool brick_sel_down, brick_start_down;
+static Uint64 brick_combo_since;
+static bool SDLCALL brick_quit_watch(void *userdata, SDL_Event *e)
+{
+    (void)userdata;
+    if (e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || e->type == SDL_EVENT_GAMEPAD_BUTTON_UP) {
+        bool down = e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN;
+        if (down && e->gbutton.button == SDL_GAMEPAD_BUTTON_GUIDE) {
+            SDL_Event q; SDL_zero(q); q.type = SDL_EVENT_QUIT; SDL_PushEvent(&q);
+        }
+        if (e->gbutton.button == SDL_GAMEPAD_BUTTON_BACK) brick_sel_down = down;
+        if (e->gbutton.button == SDL_GAMEPAD_BUTTON_START) brick_start_down = down;
+        brick_combo_since = (brick_sel_down && brick_start_down) ? SDL_GetTicks() : 0;
+    }
+    return true;
+}
+static void brick_quit_watch_start(void) { SDL_AddEventWatch(brick_quit_watch, NULL); }
+static void brick_quit_combo_tick(void)
+{
+    if (brick_combo_since && SDL_GetTicks() - brick_combo_since >= 1000) {
+        brick_combo_since = 0;
+        SDL_Event q; SDL_zero(q); q.type = SDL_EVENT_QUIT; SDL_PushEvent(&q);
+    }
+}
+
 int main(int argc, char **argv)
 {
     /* the test runs (--autotest...) are silent: the sound is made as usual, for SDL's dummy
@@ -748,6 +775,7 @@ int main(int argc, char **argv)
         if ((!strncmp(argv[i], "--autotest", 10) || !strcmp(argv[i], "--test-achievements") ||
              !strcmp(argv[i], "--showcase-fast")) && !SDL_getenv("RONDO_TEST_AUDIO"))
             SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy");
+    brick_quit_watch_start();
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD)) {
         fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
         return 1;
@@ -1142,6 +1170,7 @@ int main(int argc, char **argv)
                 }
             }
         }
+        brick_quit_combo_tick();
         bool start_pressed = false, skip_pressed = false;
         SDL_Event ev;
         while (SDL_PollEvent(&ev)) {

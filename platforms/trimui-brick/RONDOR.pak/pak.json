@@ -1,0 +1,10 @@
+{
+  "name": "RONDOR",
+  "version": "1.6.0",
+  "type": "EMU",
+  "description": "Castlevania: Rondo of Blood (PC Engine CD) native recomp (gminustwo/RondoRecomp v1.6) for the Trimui Brick.",
+  "platforms": [
+    "tg5040"
+  ],
+  "launch": "launch.sh"
+}

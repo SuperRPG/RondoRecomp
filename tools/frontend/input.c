@@ -14,9 +14,30 @@ void input_use_keys(const bool *keys) { key_state = keys; }
 
 static const bool *keys_held(void) { return key_state ? key_state : SDL_GetKeyboardState(NULL); }
 
+/* Trimui Brick: a pad SDL has no mapping for (the Brick's built-in pad) gets a generic one in the
+ * usual order, as the Brick's SNES ports do, so it opens as a gamepad. */
+static void brick_map_unknown_pads(void)
+{
+    int n = 0;
+    SDL_JoystickID *ids = SDL_GetJoysticks(&n);
+    for (int i = 0; ids && i < n; i++) {
+        if (SDL_IsGamepad(ids[i])) continue;
+        char guid[40], buf[640];
+        SDL_GUIDToString(SDL_GetJoystickGUIDForID(ids[i]), guid, sizeof guid);
+        const char *name = SDL_GetJoystickNameForID(ids[i]);
+        snprintf(buf, sizeof buf, "%s,%s,a:b1,b:b2,x:b0,y:b3,leftshoulder:b4,rightshoulder:b5,lefttrigger:b6,righttrigger:b7,"
+                 "back:b8,start:b9,leftstick:b10,rightstick:b11,guide:b12,dpup:h0.1,dpright:h0.2,dpdown:h0.4,dpleft:h0.8,"
+                 "leftx:a0,lefty:a1,", guid, name ? name : "Pad");
+        if (SDL_AddGamepadMapping(buf) >= 0)
+            fprintf(stderr, "[brick] generic mapping for unknown controller '%s' (guid %s)\n", name ? name : "?", guid);
+    }
+    SDL_free(ids);
+}
+
 void input_init(Input *in)
 {
     memset(in, 0, sizeof *in);
+    brick_map_unknown_pads();
     int n = 0;
     SDL_JoystickID *ids = SDL_GetGamepads(&n);   /* controllers already connected */
     for (int i = 0; i < n && i < 8; i++) in->pads[i] = SDL_OpenGamepad(ids[i]);

@@ -22,3 +22,19 @@ __pycache__/
 
 # Release output
 dist/
+# Trimui Brick build output and libraries
+platforms/trimui-brick/build/
+platforms/trimui-brick/prefix/
+# never commit built programs, SDL, the disc, the ogg music or code generated from the disc
+platforms/trimui-brick/RONDOR.pak/bin/*
+!platforms/trimui-brick/RONDOR.pak/bin/.gitkeep
+platforms/trimui-brick/RONDOR.pak/lib/*
+!platforms/trimui-brick/RONDOR.pak/lib/.gitkeep
+platforms/trimui-brick/RONDOR.pak/data/*/*/*
+!platforms/trimui-brick/RONDOR.pak/data/*/*/.gitkeep
+platforms/trimui-brick/RONDOR.pak/defaults/music/*
+!platforms/trimui-brick/RONDOR.pak/defaults/music/.gitkeep
+*.len
+*.ogg
+*.mp3
+gen/

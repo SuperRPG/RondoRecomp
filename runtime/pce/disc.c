@@ -142,6 +142,24 @@ void disc_close(Disc *disc)
     for (int i = 0; i < disc->n_tracks; i++) disc->tracks[i].chd[0] = disc->tracks[i].chd[1] = 0;
 }
 
+/* Trimui Brick: see disc_open. Only for files whose tracks are all AUDIO. */
+static bool brick_audio_stub_size(const Disc *disc, int first, int end, const char *path, long *size)
+{
+    if (first >= end) return false;
+    for (int i = first; i < end; i++)
+        if (disc->tracks[i].data) return false;
+    char len_path[1100];
+    snprintf(len_path, sizeof len_path, "%s.len", path);
+    FILE *f = disc_fopen(len_path, "r");
+    if (!f) return false;
+    long long n = -1;
+    int got = fscanf(f, "%lld", &n);
+    fclose(f);
+    if (got != 1 || n <= 0) return false;
+    *size = (long)n;
+    return true;
+}
+
 bool disc_open(Disc *disc, const char *cue_path, char *err, int err_len)
 {
     memset(disc, 0, sizeof *disc);
@@ -211,6 +229,11 @@ bool disc_open(Disc *disc, const char *cue_path, char *err, int err_len)
             if (off < 0) { snprintf(err, (size_t)err_len, "bad WAV %s", files[fi]); return false; }
         } else {
             size = file_size(files[fi]);
+            /* Trimui Brick: an audio track file left out (its music plays from profile music/trackNN.ogg)
+             * still counts with its original size, read from "<file>.len" (decimal bytes) next to it,
+             * so the track layout and positions stay exactly as on the disc. */
+            if (size < 0 && !brick_audio_stub_size(disc, file_first[fi], fi + 1 < n_files ? file_first[fi + 1] : disc->n_tracks, files[fi], &size))
+                size = -1;
             if (size < 0) { snprintf(err, (size_t)err_len, "cannot open %s", files[fi]); return false; }
         }
         int first = file_first[fi];

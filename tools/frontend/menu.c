@@ -736,6 +736,10 @@ static Frame frame_for(const Menu *m, SDL_Renderer *ren)
     if (F.row_h > 30 * u) F.row_h = 30 * u;
     F.text_px = F.row_h * 0.62f;
     if (F.text_px > 18 * u) F.text_px = 18 * u;
+#ifdef RONDO_BRICK
+    /* Trimui Brick: 1024x768 on a 3.2" screen, the menu text (about 16 px) is tiny: use almost the row height */
+    F.text_px = F.row_h * 0.86f;
+#endif
     return F;
 }
 
@@ -961,7 +965,11 @@ static void draw_footer(SDL_Renderer *ren, const Frame *F, const Menu *m, float 
     th_rect_h(ren, mx, F->foot_y, F->x1 - 24 * u, F->foot_y + 1.0f, th_fade(th_alpha(TH_GOLD, 110), a), th_alpha(TH_GOLD, 0));
     const Item *it = &PAGES[m->page].items[m->sel[m->page]];
     const char *help = m->status[0] ? m->status : selectable(it) && !m->updating ? item_help(m->page, it) : "";
+#ifdef RONDO_BRICK
+    th_text(ren, TH_FONT_UI, th_fit(ren, TH_FONT_UI, 18.0f * u, help, w, 0), mx, F->foot_y + 18 * u,
+#else
     th_text(ren, TH_FONT_UI, th_fit(ren, TH_FONT_UI, 13.5f * u, help, w, 0), mx, F->foot_y + 18 * u,
+#endif
             th_fade(m->status[0] ? TH_ACTION : TH_TEXT, a), help, 0.5f, 0.5f, 0, TH_NONE);
     const char *hint = m->updating
                            ? "UPDATING  -  THE GAME RESTARTS WHEN IT IS DONE"
@@ -974,7 +982,11 @@ static void draw_footer(SDL_Renderer *ren, const Frame *F, const Menu *m, float 
                        : m->page == PAGE_MAIN
                            ? "UP / DOWN  CHOOSE     LEFT / RIGHT  CHANGE     A / ENTER  SELECT     B / ESC  RESUME"
                            : "UP / DOWN  CHOOSE     LEFT / RIGHT  CHANGE     A / ENTER  SELECT     B / ESC  BACK";
+#ifdef RONDO_BRICK
+    th_text(ren, TH_FONT_UI, th_fit(ren, TH_FONT_UI, 14.0f * u, hint, w, 1.2f * u), mx, F->foot_y + 38 * u,
+#else
     th_text(ren, TH_FONT_UI, th_fit(ren, TH_FONT_UI, 9.5f * u, hint, w, 1.2f * u), mx, F->foot_y + 38 * u,
+#endif
             th_fade(TH_TEXT_DIM, a), hint, 0.5f, 0.5f, 1.2f * u, TH_NONE);
 }
 
