@@ -1,0 +1,71 @@
+"""Reads what trace.c wrote (work/decomp/trace/<part>/)."""
+import mmap
+import os
+import struct
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+WORK = ROOT / "work" / "decomp"
+TRACE = WORK / "trace"
+INSN = struct.Struct("<HBB7sBII4xQ6H4x")   # trace.c's Insn
+CHUNK = 1024
+
+
+def parts():
+    return sorted(d for d in TRACE.iterdir() if (d / "insns.bin").exists() and d.name != "groups")
+
+
+def offsets():
+    out = {}
+    for line in (WORK / "offsets.txt").read_text().split("\n"):
+        if line.strip():
+            n, o, s = line.split()
+            out[n] = (int(o), int(s))
+    return out
+
+
+class Part:
+    def __init__(self, d):
+        self.dir = d
+        raw = (d / "insns.bin").read_bytes()
+        assert len(raw) % INSN.size == 0, (len(raw), INSN.size)
+        self.insns = []
+        for i in range(0, len(raw), INSN.size):
+            r = INSN.unpack_from(raw, i)
+            pc, bank, ln, b, n_mpr, image, called, count = r[:8]
+            self.insns.append((pc, bank, b[:ln], image, called, count, r[8:8 + n_mpr]))
+        m = (d / "mprs.bin").read_bytes()
+        self.mprs = [tuple(m[i:i + 8]) for i in range(0, len(m), 8)]
+        self._im = open(d / "images.bin", "rb")
+        e = (d / "edges.bin").read_bytes()
+        self.edges = [struct.unpack_from("<III", e, i) for i in range(0, len(e), 12)]
+
+    def image(self, i):
+        self._im.seek(i * 0x2000)
+        return self._im.read(0x2000)
+
+
+class States:
+    """Machine states at routines' entries: (instruction index, state)."""
+
+    def __init__(self, d, size):
+        self.n = (size + CHUNK - 1) // CHUNK
+        self.rec = 4 * (self.n + 1)
+        self.idx = open(d / "states.idx", "rb")
+        self.dat = open(d / "states.bin", "rb")
+        self.count = os.path.getsize(d / "states.idx") // self.rec
+
+    def insn(self, k):
+        self.idx.seek(k * self.rec)
+        return struct.unpack("<I", self.idx.read(4))[0]
+
+    def part(self, k, off, size):
+        """`size` bytes at `off` of state k"""
+        a, b = off // CHUNK, (off + size + CHUNK - 1) // CHUNK
+        self.idx.seek(k * self.rec + 4 + 4 * a)
+        ids = struct.unpack(f"<{b - a}I", self.idx.read(4 * (b - a)))
+        out = b""
+        for i in ids:
+            self.dat.seek(i * CHUNK)
+            out += self.dat.read(CHUNK)
+        return out[off - a * CHUNK:off - a * CHUNK + size]

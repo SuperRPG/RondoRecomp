@@ -1,0 +1,566 @@
+#!/usr/bin/env python3
+"""Finds the game's functions, from what trace.c recorded and a static walk.
+
+Each part of the trace gives contexts: whole machine states, one for each stage area and game mode
+it went through, so banks, mappings and jump tables can be followed as the game had them. The walk
+starts from every routine that ran and goes on through calls and tables. Code is then cut into
+functions: a routine is what is reached from its entry by branches, jumps and falling through; a
+stretch reached from more than one entry is a function of its own (a shared tail).
+
+A function is known by its address and its bytes: the same routine in several banks' images or
+stages is one function; different code at one address (overlays) is several.
+
+Writes work/decomp/map.pickle (for the other tools; derived from the disc, never committed).
+"""
+import hashlib
+import os
+import pickle
+import sys
+import time
+from collections import defaultdict
+from multiprocessing import Pool
+from pathlib import Path
+
+sys.path[:0] = [str(Path(__file__).parent), str(Path(__file__).resolve().parents[2] / "tools")]
+from pce.huc6280 import BRANCH, CALL, HALT, INDIRECT, JUMP, MODE_LEN, OPCODES, RET, decode  # noqa: E402
+from tracedata import WORK, Part, States, offsets, parts  # noqa: E402
+
+OFF = offsets()
+PREFIX = 24
+JOBS = int(os.environ.get("JOBS", "12"))
+CTX = WORK / "ctx"
+
+
+ENDS = [mn in ("RTS", "RTI", "BRK", "JMP", "JSR", "BSR", "BRA", "TII", "TDD", "TIN", "TIA", "TAI", "CLI", "SEI", "PLP", "CSL", "CSH", "TAM", "SET")
+        or md in ("rel", "zpr") for mn, md, _ in OPCODES]
+
+
+class Context:
+    """The banks as they were in one machine state."""
+
+    def __init__(self, part, st, k):
+        self.name = part.dir.name
+        w = st.part(k, *OFF["wram"])
+        self.zp = w[:0x100]
+        self.area = (w[0x30], w[0x81], w[0xA2], w[0x9F])
+        self.mpr = tuple(st.part(k, *OFF["mpr"]))
+        sr, cd = st.part(k, *OFF["superram"]), st.part(k, *OFF["cdram"])
+        self.bank = {0x68 + i: sr[i * 0x2000:(i + 1) * 0x2000] for i in range(24)}
+        self.bank.update({0x80 + i: cd[i * 0x2000:(i + 1) * 0x2000] for i in range(8)})
+        self.bank[0xF8] = w
+
+    def reader(self, mpr):
+        bank = self.bank
+
+        def rd(a):
+            b = bank.get(mpr[a >> 13])
+            return None if b is None else b[a & 0x1FFF]
+        return rd
+
+
+def pick_states(d, st):
+    """one state for each distinct (mode, step, area, character), from late in its stay"""
+    seen = {}
+    zo = OFF["wram"][0]
+    for k in range(st.count):
+        z = st.part(k, zo, 0x100)
+        seen[(z[0x30], z[0x81], z[0xA2], z[0x9F])] = k
+    return sorted(set(seen.values()))
+
+
+class Walk:
+    """Every instruction reached in one context: (bank, pc) -> (Instr, mpr tuples)."""
+
+    def __init__(self, ctx, part, starts, reject=frozenset(), extra=()):
+        self.ctx = ctx
+        self.reject = reject
+        self.ins = {}
+        self.recorded = defaultdict(set)  # (bank, pc) -> the mappings it really ran under
+        for pc, b, by, image, called, n, mprs in part.insns:
+            for m in mprs:
+                self.recorded[(b, pc)].add(part.mprs[m])
+        self.part_mprs = part.mprs
+        self.inside = defaultdict(set)    # bank -> bytes inside an instruction that ran (not its first)
+        self.first = defaultdict(set)     # bank -> first bytes of instructions that ran
+        for pc, b, by, image, called, n, mprs in part.insns:
+            im = ctx.bank.get(b)
+            if im is not None and im[pc & 0x1FFF:(pc & 0x1FFF) + len(by)] == by:
+                self.first[b].add(pc)
+                self.inside[b].update(range(pc + 1, pc + len(by)))
+        for b in self.first:
+            self.inside[b] -= self.first[b]
+        self.tried = {}
+        self.seen = set()
+        self.entries = {}                 # (bank, pc) -> kind
+        self.targets = {}                 # indirect jump site -> targets
+        self.calls = defaultdict(set)     # (bank, pc) of a call or jump -> (bank, pc) it reaches
+        self.bad = []
+        self.unknown = set()
+        self.work = []
+        bank = ctx.bank
+        for pc, b, by, image, mprs in starts:
+            im = bank.get(b)
+            if im is None:
+                continue
+            o = pc & 0x1FFF
+            if im[o:o + PREFIX] != part_image(part, image)[o:o + PREFIX]:
+                continue
+            for m in mprs:
+                self.entry(pc, part.mprs[m], "ran")
+        for b, pc in extra:
+            m = list(ctx.mpr)
+            m[2], m[3], m[7] = 0x69, 0x6A, 0
+            if m[pc >> 13] == b:
+                self.entry(pc, tuple(m), "ran")
+            else:
+                for r in part.mprs:
+                    if r[pc >> 13] == b and r[2] == 0x69 and r[7] == 0:
+                        self.entry(pc, r, "played")
+                        break
+        self.run()
+
+    def entry(self, pc, mpr, kind):
+        mpr = self.settle(pc, mpr)
+        b = mpr[pc >> 13]
+        if b not in self.ctx.bank or (b, pc) in self.reject or not self.sound(b, pc, mpr):
+            return False
+        self.entries.setdefault((b, pc), kind)
+        self.work.append((pc, mpr, None, (), ()))
+        return True
+
+    def run(self):
+        while self.work:
+            self.walk(*self.work.pop())
+
+    def settle(self, pc, mpr):
+        """windows whose bank is not known (None) taken from how the code there really ran"""
+        if None not in mpr:
+            return mpr
+        for b in {m[pc >> 13] for m in self.fits(mpr)} if mpr[pc >> 13] is None else {mpr[pc >> 13]}:
+            real = [m for m in self.recorded.get((b, pc), ()) if all(x is None or x == y for x, y in zip(mpr, m))]
+            if len(real) == 1:
+                return real[0]
+        return mpr
+
+    def sound(self, b, pc, mpr=None):
+        """Does what is at b:pc read as a routine? Every way on, inside its window, ends in a return or a
+        jump, without an undefined instruction, BRK, or a clash with code that ran or with itself."""
+        win = pc & 0xE000
+        after = mpr[(pc >> 13) + 1 & 7] if mpr else None     # code may run on into the next window
+        k = (b, pc, after)
+        if k in self.tried:
+            return self.tried[k]
+        im, im2 = self.ctx.bank[b], self.ctx.bank.get(after)
+        rd = lambda a: im[a & 0x1FFF] if a & 0xE000 == win else im2[a & 0x1FFF] if im2 and a & 0xE000 == win + 0x2000 else None
+        ok, todo, starts, mid = True, [pc], set(), set()
+        while todo and ok:
+            q = todo.pop()
+            while q not in starts:
+                if q in self.first[b] and q & 0xE000 == win:
+                    break                           # joins code that ran
+                i = decode(rd, q)
+                if i is None or not i.defined or i.mnemonic == "BRK" or q in mid or q in self.inside[b]:
+                    ok = False
+                    break
+                body = set(range(q + 1, q + i.length))
+                if body & starts or body & self.first[b]:
+                    ok = False
+                    break
+                starts.add(q)
+                mid |= body
+                if i.flow in (RET, INDIRECT):
+                    break
+                if i.flow == BRANCH:
+                    todo.append(i.target)
+                if i.flow == JUMP:
+                    if i.target & 0xE000 != win:
+                        ok = 0x4000 <= i.target
+                        break
+                    q = i.target
+                    continue
+                if i.flow == CALL and i.target < 0x4000:
+                    ok = False
+                    break
+                q = i.next_addr
+        self.tried[k] = ok
+        return ok
+
+    def fits(self, mpr):
+        return [m for m in self.part_mprs if all(x is None or x == y for x, y in zip(mpr, m))]
+
+    def walk(self, pc, mpr, a, hist, stack):
+        rd = self.ctx.reader(mpr)
+        zp = self.ctx.zp
+        carry = None
+        while True:
+            m = self.settle(pc, mpr)
+            if m != mpr:
+                mpr = m
+                rd = self.ctx.reader(mpr)
+            b = mpr[pc >> 13]
+            if b is None:
+                self.unknown.add(pc)
+                return
+            if (pc, mpr) in self.seen:
+                return
+            i = decode(rd, pc)
+            if i is None or not i.defined or i.mnemonic == "BRK":
+                self.bad.append((b, pc))
+                return
+            self.seen.add((pc, mpr))
+            self.ins.setdefault((b, pc), (i, set()))[1].add(mpr)
+            hist = (hist + (i,))[-14:]
+            mn = i.mnemonic
+            # the accumulator, for bank switches
+            if mn == "LDA":
+                o = i.operands[0]
+                a = o if i.mode == "imm" else zp[0xDB] if (i.mode == "zp" and o == 0xDB) or (i.mode == "abs" and o == 0x20DB) else None
+            elif mn == "CLA":
+                a = 0
+            elif mn in ("CLC", "SEC"):
+                carry = mn == "SEC"
+            elif mn == "ADC":
+                o = i.operands[0]
+                v = o if i.mode == "imm" else zp[0xDB] if i.mode == "zp" and o == 0xDB else None
+                a = None if None in (a, v, carry) else (a + v + carry) & 0xFF
+                carry = None if a is None else False
+            elif mn == "TAM":
+                m = list(mpr)
+                for k in range(8):
+                    if i.operands[0] >> k & 1:
+                        m[k] = a
+                mpr = tuple(m)
+                rd = self.ctx.reader(mpr)
+            elif mn == "TMA":
+                v = {mpr[k] for k in range(8) if i.operands[0] >> k & 1}
+                a = v.pop() if len(v) == 1 else None
+            elif mn == "PLA":
+                a, stack = (stack[-1], stack[:-1]) if stack else (None, ())
+            elif mn in ("PLX", "PLY", "PLP"):
+                stack = stack[:-1]
+            elif mn in ("TXA", "TYA", "SAX", "SAY", "AND", "ORA", "EOR", "SBC") or i.mode == "acc":
+                a = None
+            if mn in ("PHA", "PHX", "PHY", "PHP"):
+                stack = (stack + (a if mn == "PHA" else None,))[-12:]
+            f = i.flow
+            if f == CALL:
+                t = i.target
+                if t < 0xE000 or mpr[7]:
+                    if self.entry(t, mpr, "call"):
+                        self.calls[(b, pc)].add((self.settle(t, mpr)[t >> 13], t))
+                a = None
+            elif f == BRANCH:
+                self.work.append((i.target, mpr, a, hist, stack))
+            elif f == JUMP:
+                self.calls[(b, pc)].add((mpr[i.target >> 13], i.target))
+                if i.target >= 0xE000 and not mpr[7]:
+                    return
+                if i.target >> 13 != pc >> 13:
+                    self.entry(i.target, mpr, "jump")
+                    return
+                pc = i.target
+                continue
+            elif f == INDIRECT:
+                self.table(b, pc, i, mpr, rd, hist)
+                return
+            elif f in (RET, HALT):
+                return
+            pc = i.next_addr
+
+    def table(self, b, pc, i, mpr, rd, hist):
+        base = None
+        lo = hi = None
+        if i.mode == "iax":
+            base = i.operands[0]
+        else:
+            z = i.operands[0]
+            if z >> 8 == 0x20:
+                loads = {}
+                last = None
+                for h in hist:
+                    if h.mnemonic == "LDA" and h.mode in ("aby", "abx"):
+                        last = h.operands[0]
+                    elif h.mnemonic == "STA" and h.mode == "zp" and last is not None:
+                        loads[h.operands[0]] = last
+                        last = None
+                    elif h.mnemonic == "LDA":
+                        last = None
+                lo, hi = loads.get(z & 0xFF), loads.get(z + 1 & 0xFF)
+                if lo is not None and hi == lo + 1:
+                    base = lo
+        out = self.targets.setdefault((b, pc), {"table": base, "split": (lo, hi) if base is None else None, "to": []})
+        if base is None or out["to"]:
+            return
+        stop = 0x10000
+        for k in range(128):
+            at = base + 2 * k
+            x, y = rd(at), rd(at + 1)
+            if at >= stop or x is None or y is None:
+                break
+            t = x | y << 8
+            if t < 0x4000 or t >= 0xE000 or mpr[t >> 13] not in self.ctx.bank or at in self.first[b]:
+                break
+            if not self.sound(mpr[t >> 13], t, mpr):
+                break
+            if t > base:
+                stop = min(stop, t)
+            out["to"].append(t)
+            self.entry(t, mpr, "table")
+            self.calls[(b, pc)].add((mpr[t >> 13], t))
+
+
+_images = {}
+
+
+def part_image(part, i):
+    k = (part.dir.name, i)
+    if k not in _images:
+        _images[k] = part.image(i)
+    return _images[k]
+
+
+# places nothing calls: the boot program's start, the interrupt handlers (docs/findings.md)
+FIXED = [(0x69, 0x4000), (0x69, 0x4177), (0x69, 0x4297)]
+
+
+def block_hash(im, off):
+    """runtime/cpu/huc6280_info.c's hu_block_hash"""
+    h, n = 0x811C9DC5, 0
+    while n < 64 and off < 0x2000:
+        op = im[off]
+        ln = MODE_LEN[OPCODES[op][1]]
+        if off + ln > 0x2000:
+            break
+        for k in range(ln):
+            h = (h ^ im[off + k]) * 0x01000193 & 0xFFFFFFFF
+            n += 1
+        off += ln
+        if ENDS[op]:
+            break
+    return h
+
+
+def played(d):
+    """entry points rondo.exe wrote while the game was played (misses.txt: bank, address, block hash)"""
+    f = WORK / "misses.txt"
+    return [(int(b, 16), int(a, 16), int(h, 16)) for b, a, h in (x.split() for x in f.read_text().split("\n") if x.strip())] if f.exists() else []
+
+
+def clean_walk(c, part, starts, ran):
+    """The walk, again without the unproven entries whose code overlaps other code."""
+    reject = set()
+    extra = list(FIXED)
+    here = [(b, pc) for b, pc, h in PLAYED if b in c.bank and block_hash(c.bank[b], pc & 0x1FFF) == h]
+    w = Walk(c, part, starts, extra=extra)
+    left = [n for n in here if n not in w.ins and w.sound(*n)]
+    after = set()                         # reached from another of them without a call: inside its routine
+    for b, pc in left:
+        todo, got = [pc], set()
+        rd = lambda a: c.bank[b][a & 0x1FFF] if a & 0xE000 == pc & 0xE000 else None
+        while todo:
+            q = todo.pop()
+            i = decode(rd, q) if q not in got and q & 0xE000 == pc & 0xE000 else None
+            if i is None:
+                continue
+            got.add(q)
+            if i.flow in (BRANCH, JUMP):
+                todo.append(i.target)
+            if i.flow not in (RET, INDIRECT, JUMP, HALT):
+                todo.append(i.next_addr)
+        after |= {(b, q) for q in got if q != pc}
+    extra += [n for n in left if n not in after]
+    for _ in range(6):
+        w = Walk(c, part, starts, frozenset(reject), extra)
+        clash = set()
+        for (b, pc), (i, m) in w.ins.items():
+            for k in range(1, i.length):
+                if (b, pc + k) in w.ins:
+                    clash |= {(b, pc), (b, pc + k)}
+        if not clash:
+            return w, len(reject)
+        pack = pack_walk(w, c)
+        funcs, _ = cut_one(pack, set())
+        new = {e for e, ns in funcs.items() if e not in ran and any(n in clash for n in ns)}
+        if not new:
+            return w, len(reject)
+        reject |= new
+    return w, len(reject)
+
+
+def pack_walk(w, c):
+    return ({n: (i.raw, i.next_addr, i.target, i.flow, i.mnemonic, frozenset(m)) for n, (i, m) in w.ins.items()},
+            w.entries, w.targets, dict(w.calls),
+            {n: c.bank[n[0]][n[1] & 0x1FFF:(n[1] & 0x1FFF) + PREFIX] for n in w.ins})
+
+
+PLAYED = []
+
+
+def walk_part(d):
+    """all contexts of one part of the trace, walked; kept in work/decomp/ctx/"""
+    PLAYED[:] = played(d)
+    part = Part(d)
+    st = States(d, OFF["size"][0])
+    starts = [(pc, b, by, im, m) for pc, b, by, im, called, n, m in part.insns if called and 0x68 <= b <= 0x87]
+    ran = {(b, pc, by) for pc, b, by, im, called, n, m in part.insns}
+    ran_at = {(b, pc) for b, pc, _ in ran}
+    out, seen, stats, seen_k = [], set(), [], set()
+    picked = pick_states(d, st)
+    at = {}                               # routine -> a state taken as it was entered
+    for k in range(st.count):
+        at.setdefault(st.insn(k), k)
+    entered = [i for i, x in enumerate(part.insns) if x[4] and 0x68 <= x[1] <= 0x87]
+    done = set()                          # (bank, pc, bytes) reached in some context
+    while True:
+        if not picked:
+            # routines that ran in none of the contexts so far (their bank was replaced since)
+            left = [at[i] for i in entered if i in at and at[i] not in seen_k and
+                    (part.insns[i][1], part.insns[i][0], part.insns[i][2]) not in done]
+            if not left:
+                break
+            picked = [left[0]]
+        k = picked.pop(0)
+        seen_k.add(k)
+        c = Context(part, st, k)
+        w, rejected = clean_walk(c, part, starts, ran_at)
+        h = hash(frozenset((n, i.raw) for n, (i, m) in w.ins.items()))
+        if h in seen:
+            continue
+        seen.add(h)
+        done |= {(n[0], n[1], i.raw) for n, (i, m) in w.ins.items()}
+        out.append((d.name, c.area, k, pack_walk(w, c)))
+        stats.append((c.area, len(w.ins), rejected, len(w.bad), {(n, t["table"], repr(t["split"])) for n, t in w.targets.items()}))
+    with open(CTX / f"{d.name}.pickle", "wb") as f:
+        pickle.dump(out, f, protocol=5)
+    reached = {(n[0], n[1], v[0]) for c in out for n, v in c[3][0].items()}
+    return d.name, stats, {r for r in ran if r not in reached and 0x68 <= r[0] <= 0x87}, ran
+
+
+def cut_one(pack, known):
+    """one context's functions, given what is known to be an entry anywhere: (pc, prefix)"""
+    ins, entries, targets, calls, prefix = pack
+    ent = set(e for e in entries if e in ins)
+    ent |= {n for n in ins if (n[1], prefix[n]) in known}
+    while True:
+        owner = {}
+        fresh = set()
+        for e in sorted(ent):
+            todo = [e]
+            while todo:
+                n = todo.pop()
+                if n in owner:
+                    if owner[n] != e and n not in ent:
+                        fresh.add(n)
+                    continue
+                if n not in ins or (n in ent and n != e):
+                    continue
+                owner[n] = e
+                raw, nxt, tgt, flow, mn, m = ins[n]
+                nb = lambda t: next(iter(m))[t >> 13]
+                if flow in (0, "seq", "call", "branch"):
+                    todo.append((nb(nxt), nxt))
+                if flow in ("branch", "jump") and tgt is not None:
+                    todo.append((nb(tgt), tgt))
+        if not fresh:
+            break
+        ent |= fresh
+    funcs = defaultdict(list)
+    for n, e in owner.items():
+        funcs[e].append(n)
+    return funcs, {(n[1], prefix[n]) for n in ent}
+
+
+def cut_part(args):
+    name, known, final, ran = args
+    with open(CTX / f"{name}.pickle", "rb") as f:
+        ctxs = pickle.load(f)
+    ents, funcs = set(), {}
+    for part, area, k, pack in ctxs:
+        fs, e = cut_one(pack, known)
+        ents |= e
+        if not final:
+            continue
+        ins, entries, targets, calls, prefix = pack
+        for e, ns in fs.items():
+            ns = sorted(ns, key=lambda n: n[1])
+            key = (e[1], hashlib.sha1(b"".join(n[1].to_bytes(2, "little") + ins[n][0] for n in ns)).hexdigest()[:8])
+            f = funcs.setdefault(key, {"pc": e[1], "banks": set(), "ins": [(n[1], ins[n][0]) for n in ns], "calls": {}, "targets": {},
+                                       "contexts": [], "mprs": set(), "kinds": set(), "ran": False})
+            f["banks"].add(e[0])
+            f["contexts"].append((part, k, area))
+            f["kinds"].add(entries.get(e, "tail"))
+            f["mprs"] |= ins[e][5]
+            f["ran"] |= (e[0], e[1], ins[e][0]) in ran
+            for n in ns:
+                if n in calls:
+                    f["calls"].setdefault(n[1], set()).update(calls[n])
+                if n in targets:
+                    f["targets"][n[1]] = targets[n]
+    return ents - known, funcs
+
+
+def merge(into, funcs):
+    for k, f in funcs.items():
+        g = into.get(k)
+        if g is None:
+            into[k] = f
+            continue
+        g["banks"] |= f["banks"]
+        g["contexts"] += f["contexts"]
+        g["kinds"] |= f["kinds"]
+        g["mprs"] |= f["mprs"]
+        g["ran"] |= f["ran"]
+        for n, c in f["calls"].items():
+            g["calls"].setdefault(n, set()).update(c)
+        for n, t in f["targets"].items():
+            if len(t["to"]) > len(g["targets"].get(n, {"to": ()})["to"]):
+                g["targets"][n] = t
+
+
+def main():
+    CTX.mkdir(exist_ok=True)
+    t0 = time.time()
+    ds = parts()
+    with Pool(JOBS) as pool:
+        ran, miss, tables, n_ctx = {}, set(), set(), 0
+        for name, stats, m, r in pool.imap_unordered(walk_part, ds):
+            ran[name] = r
+            miss |= m
+            n_ctx += len(stats)
+            for area, n, rej, bad, un in stats:
+                tables |= un
+        everything = set().union(*ran.values())
+        miss = {x for x in miss}
+        print(f"walked {n_ctx} contexts in {time.time() - t0:.0f} s")
+        known, rounds = set(), 0
+        while True:
+            new = set().union(*(e for e, _ in pool.imap_unordered(cut_part, [(d.name, known, False, None) for d in ds])))
+            rounds += 1
+            if not new:
+                break
+            known |= new
+        funcs = {}
+        for _, fs in pool.imap_unordered(cut_part, [(d.name, known, True, ran[d.name]) for d in ds]):
+            merge(funcs, fs)
+        print(f"cut into functions in {rounds} rounds, {time.time() - t0:.0f} s")
+    ran_in = {(b, f["pc"] >> 13) for f in funcs.values() if f["ran"] or "played" in f["kinds"] for b in f["banks"]}
+    stray = [k for k, f in funcs.items() if not any((b, f["pc"] >> 13) in ran_in for b in f["banks"])]
+    print(f"dropped {len(stray)} unproven functions ({sum(len(funcs[k]['ins']) for k in stray)} instructions) in banks where nothing ran")
+    for k in stray:
+        del funcs[k]
+    size = sum(sum(len(b) for _, b in f["ins"]) for f in funcs.values())
+    code = {(pc, raw) for f in funcs.values() for pc, raw in f["ins"]}
+    got = {(b, pc, raw) for f in funcs.values() for pc, raw in f["ins"] for b in f["banks"]}
+    lost = {x for x in everything if x not in got and 0x68 <= x[0] <= 0x87}
+    print(f"{len(funcs)} functions, {size} bytes, {sum(len(f['ins']) for f in funcs.values())} instructions; {sum(f['ran'] for f in funcs.values())} of them ran")
+    print(f"distinct (address, instruction): {len(code)}, {sum(len(r) for _, r in code)} bytes")
+    print(f"ran but in no function: {len(lost)} of {len(everything)} instructions; e.g. {[f'{b:02X}:{p:04X}' for b, p, _ in sorted(lost)[:16]]}")
+    un = {(n, s) for n, t, s in tables if t is None}
+    print(f"jumps through a pointer whose table is not known: {len(un)}; {[f'{b:02X}:{p:04X} {s}' for (b, p), s in sorted(un)[:24]]}")
+    with open(WORK / "map.pickle", "wb") as f:
+        pickle.dump(funcs, f, protocol=5)
+    print(f"{time.time() - t0:.0f} s")
+
+
+if __name__ == "__main__":
+    main()
