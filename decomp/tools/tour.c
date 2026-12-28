@@ -4,6 +4,8 @@
  *
  * Prints how many of the pictures' lines came from each scroll layer, and from the map in VRAM. With LISTS set
  * in the environment, also every room's list of what appears in it; with STATE, where things are every second;
+ * with OBJECTS, what is in the room at each picture;
+ * with WARP=part:room,entrance,l or r the area's room of that number (hex) in place of the recorded part;
  * with KEYS, writes a key_NN.bin at the start of each room and every 1,500 frames into that folder, and a
  * door_NN.bin when it is left; with ALL, pictures of what isn't play too. */
 #include <stdio.h>
@@ -22,6 +24,18 @@ static uint16_t *pads;
 static uint32_t n_pads, logic;
 static bool open_frame;
 
+/* WARP=part:room,entrance[,l or r]: on into another room of the area, as that part of the stage has it, and
+ * through it to the left or right */
+static const char *warped;
+static uint32_t warped_at;
+static uint8_t walking(void)
+{
+    uint32_t t = logic - warped_at;
+    const char *way = strrchr(warped, ',');
+    uint8_t pad = t < 90 || !way ? 0 : way[1] == 'l' ? 0x80 : way[1] == 'r' ? 0x20 : 0;
+    return pad && t % 50 < 25 ? pad | 0x01 : pad;
+}
+
 /* pads by logic frame, and no damage where the recording has none (lockstep.c) */
 static void on_step(Pce *p, void *ctx)
 {
@@ -30,9 +44,9 @@ static void on_step(Pce *p, void *ctx)
     if (p->cpu.mpr[2] != 0x69) return;
     if (pc == 0x418B && w[0x33] == 0) {
         open_frame = true;
-        p->pad = (uint8_t)(logic < n_pads ? pads[logic] : 0);
+        p->pad = (uint8_t)(warped ? walking() : logic < n_pads ? pads[logic] : 0);
     } else if (pc == 0x41A1) {
-        if (open_frame && logic < n_pads && (pads[logic] & 0x8000)) w[0x13B0] = 0;
+        if (open_frame && (warped || (logic < n_pads && (pads[logic] & 0x8000)))) w[0x13B0] = 0;
     } else if (pc == 0x4279 && open_frame) {
         open_frame = false;
         logic++;
@@ -100,6 +114,23 @@ static void find_row(int scroll, int map_y)
     printf("    map y %03X: %d of 32 cells are the level's at %03X, %03X (%d the same)\n", map_y, best, bx * 8, by * 8, first);
 }
 
+/* the whole level as its data has it, 4,096 pixels wide, one page of screens high */
+static void draw_level(const char *path, int page)
+{
+    static uint32_t px[256 * 4096];
+    for (int y = 0; y < 256; y++) for (int x = 0; x < 4096; x++) {
+        uint16_t c = level_cell(&m, x >> 3, page * 32 + (y >> 3));
+        uint32_t v = 0xFFFF00FF;
+        if (c != VDC_SIDE_NONE) {
+            const uint16_t *t = &m.vdc.vram[(c & 0x7FF) * 16 + (y & 7)];
+            int b = 7 - (x & 7), i = (t[0] >> b & 1) | (t[0] >> (b + 8) & 1) << 1 | (t[8] >> b & 1) << 2 | (t[8] >> (b + 8) & 1) << 3;
+            v = m.vce.argb[i ? (c >> 12) * 16 + i : 0];
+        }
+        px[y * 4096 + x] = v;
+    }
+    png_write_argb(path, px, 4096, 256, 4096);
+}
+
 static uint32_t rd32(FILE *f)
 {
     uint8_t b[4] = {0};
@@ -135,13 +166,111 @@ int main(int argc, char **argv)
     pce_set_patch_hook(decomp_patched);
     static long lines[9];
     static int16_t out[4096];
-    for (int i = 0; i < frames && logic < n_pads; i++) {
+    const char *warp = getenv("WARP");
+    int to_step = -1, to_room = 0, to_way = 0;
+    if (warp) sscanf(warp, "%x:%x,%d", (unsigned *)&to_step, (unsigned *)&to_room, &to_way);
+    for (int i = 0; i < frames && (warped || logic < n_pads); i++) {
+        if (warp && !warped && m.wram[0x30] == 5 && m.wram[0x31] == 1 && i > 2) {
+            uint8_t *w = m.wram;
+            if (to_step >= 0) {
+                /* the stage's next part (6B:8654) */
+                const uint8_t *b = m.page[0x6B];
+                int q = 0;
+                while (q < 0x1FF0 && !(b[q] == 0xE6 && b[q + 1] == 0x82 && b[q + 2] == 0xA4 && b[q + 3] == 0x82 && b[q + 4] == 0xB9)) q++;
+                w[0x39] = 2;
+                w[0x1510] = w[0x0740] = w[0x1568] = w[0x84] = w[0x0A68] = 0;
+                w[0x82] = (uint8_t)to_step;
+                w[0x83] = q < 0x1FF0 ? b[(b[q + 5] | (b[q + 6] & 0x1F) << 8) + to_step] : 0;
+                to_step = -1;
+                if (w[0x83] == to_room) warped = warp, warped_at = logic;
+            } else {
+                /* what a door does (6B:8AB9) */
+                w[0x83] = (uint8_t)to_room;
+                w[0x87] = (uint8_t)to_way;
+                w[0x8C] = 0;
+                w[0x38] = 2;
+                w[0x0D80] = w[0x0DD8] = 0;
+                warped = warp;
+                warped_at = logic;
+            }
+        }
         view_frame(&m, &(ViewOptions){.side = side});
         pce_run_frame(&m);
         pce_audio_render(&m, out, 737);
         bool playing = m.wram[0x30] == 5 && (m.wram[0x31] == 1 || getenv("ALL"));
         if (getenv("KEYS")) write_key();
         if (playing && getenv("LISTS")) print_list(&m);
+        if (playing && getenv("JUMPS")) {
+            static int16_t at[0x58];
+            static uint8_t kinds[0x58];
+            const uint8_t *w = m.wram;
+            for (int k = 0x10; k < 0x54; k++) {
+                int x = (int16_t)(w[0x0B70 + k] << 8 | w[0x0BC8 + k]), d = x - at[k];
+                if (w[0x0750 + k] && w[0x0750 + k] == kinds[k] && (d >= 200 || d <= -200))
+                    printf("JUMP %02X_%02X kind %02X type %02X frame %02X param %02X flags %02X layer %d: %d\n", w[0xA2], w[0x83], w[0x0750 + k], w[0x0A10 + k], w[0x0A68 + k],
+                           w[0x1040 + k], w[0x10F0 + k], w[0x0F38 + k] & 0x7F, d < 0 ? -((-d + 8) & ~15) : (d + 8) & ~15);
+                at[k] = (int16_t)x;
+                kinds[k] = w[0x0750 + k];
+            }
+        }
+        if (playing && getenv("KINDS")) {
+            static uint8_t seen[1 << 16];
+            const uint8_t *w = m.wram, *b = m.page[0x70];
+            if (i == 0 || w[0xA2] != seen[65535]) memset(seen, 0, sizeof seen), seen[65535] = w[0xA2];
+            for (int k = 0x10; k < 0x54 && b; k++) {
+                int kind = w[0x0750 + k], at = kind << 8 | (w[0x0A10 + k] & 15) << 4;
+                if (!kind || seen[at]++) continue;
+                printf("KIND %02X_%02X kind %02X type %02X:", w[0xA2], w[0x83], kind, w[0x0A10 + k]);
+                for (int q = 0x0200; q < 0x0500; q++)        /* (its table's place is different in every area) */
+                    if (b[q] == 0xBD && b[q + 1] == 0x50 && b[q + 2] == 0x27) while (q < 0x0500) if (b[++q] == 0xB9) {
+                        int e = (b[q + 1] | (b[q + 2] & 0x1F) << 8) + (kind - 1) * 2;
+                        printf(" %02X%02X", b[e + 1], b[e]);
+                        break;
+                    }
+                printf("\n");
+            }
+        }
+        if (playing && getenv("MOVES")) {
+            static uint8_t was[8];
+            static int n, moved[8], room = -1;
+            const uint8_t *w = m.wram;
+            int now = w[0xA2] << 8 | w[0x83] | (w[0x1EBE] == w[0x1EC6] && !w[0x1EC7]) << 16;
+            if ((now != room || i + 1 == frames) && n > 60) {
+                printf("MOVES %02X_%02X %s %d frames:", room >> 8 & 255, room & 255, room >> 16 ? "one screen" : "wider", n);
+                for (int k = 0; k < 8; k++) printf(" %d", moved[k]);
+                printf("\n");
+            }
+            if (now != room) memset(moved, 0, sizeof moved), n = 0, room = now;
+            else for (int k = 0; k < 8; k++) moved[k] += w[0x1E08 + k] != was[k];
+            n++;
+            memcpy(was, w + 0x1E08, 8);
+        }
+        if (warp && getenv("FOUND") && i == 0) {
+            const uint8_t *b = m.page[0x6B];
+            for (int q = 0; b && q < 0x1FF0; q++) {
+                if (b[q] != 0xA5 || b[q + 1] != 0x83 || b[q + 2] != 0x0A || b[q + 3] != 0xA8 || b[q + 4] != 0xB9 || b[q + 7] != 0x85) continue;
+                int t = b[q + 5] | (b[q + 6] & 0x1F) << 8, least = 0x2000, n = 0;      /* (the rooms' heads follow their table) */
+                for (; t + n * 2 < least && n < 64; n++) {
+                    int at = b[t + n * 2] | (b[t + n * 2 + 1] & 0x1F) << 8;
+                    if (at > t && at < least) least = at;
+                }
+                printf("ROOMS %02X: %d\n", m.wram[0xA2], n);
+                break;
+            }
+        }
+        if (warped && getenv("FOUND") && i == frames - 1)
+            printf("FOUND %02X %s at %02X, state %02X/%02X, limits %02X-%02X%02X, screen %s\n", m.wram[0xA2], warp, m.wram[0x83], m.wram[0x30], m.wram[0x31], m.wram[0x1EBE], m.wram[0x1EC6], m.wram[0x1EC7],
+                   m.wram[0x1D00 + (m.wram[0x1E8E] & 15) * 16 + (m.wram[0x1E96] & 15)] ? "there" : "none");
+        if (warped && getenv("FOUND")) {
+            static int here;
+            if (playing && m.wram[0x83] == to_room) {
+                const uint8_t *w = m.wram, *row = w + 0x1D00 + (w[0x1E8E] & 15) * 16;
+                bool all = w[0x1EBE] <= w[0x1EC6] && w[0x1EC6] < 16;
+                for (int k = w[0x1EBE]; all && k <= w[0x1EC6]; k++) all = row[k] != 0;
+                here += all;
+            }
+            if (i == frames - 1) printf("HERE %d\n", here);
+        }
         if (!playing || !m.vdc.fb_wide) continue;
         for (int y = 0; y < m.vdc.fb_h; y++) lines[level_line_layers()[y] + 1]++;
         if (getenv("STATE") && i % 60 == 0) {
@@ -164,6 +293,26 @@ int main(int argc, char **argv)
                     if (s[0] | s[1]) printf("sprite %d at %d, %d pattern %03X attr %04X\n", k, (s[1] & 0x3FF) - 32, (s[0] & 0x3FF) - 64, s[2], s[3]);
                 }
                 printf("walls %d-%d of %d\n", m.vdc.wide_x0, m.vdc.wide_x1, m.vdc.fb_w);
+            }
+            if (getenv("LEVEL")) {
+                static int done[256];
+                for (int k = 0; k < 8; k++) {
+                    int page = m.wram[0x1E8E + k] & 15;
+                    if (done[m.wram[0x83]] >> page & 1) continue;
+                    done[m.wram[0x83]] |= 1 << page;
+                    snprintf(path, sizeof path, "%s_level_%02X_%02X_page%X.png", argv[7], m.wram[0xA2], m.wram[0x83], page);
+                    draw_level(path, page);
+                }
+            }
+            if (getenv("OBJECTS")) {
+                const uint8_t *w = m.wram;
+                printf("%u: layers", logic);
+                for (int k = 0; k < 8; k++) printf(" %X%02X (%02X%02X)", w[0x1E96 + k] & 15, w[0x1E08 + k], w[0x1E42 + k], w[0x1E39 + k]);
+                printf("\n");
+                for (int k = 0; k < 0x58; k++)
+                    if (w[0x0750 + k] || w[0x0A68 + k])
+                        printf("  %02X: kind %02X type %02X state %02X frame %02X x %d y %d layer %d flags %02X p %02X\n", k, w[0x0750 + k], w[0x0A10 + k], w[0x07A8 + k], w[0x0A68 + k],
+                               (int16_t)(w[0x0B70 + k] << 8 | w[0x0BC8 + k]), (int16_t)(w[0x0C78 + k] << 8 | w[0x0CD0 + k]), w[0x0F38 + k], w[0x10F0 + k], w[0x1040 + k]);
             }
             if (getenv("LINES")) {
                 const uint8_t *w = m.wram;

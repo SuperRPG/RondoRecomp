@@ -35,7 +35,7 @@ typedef struct {
 } Room;
 #define ROOM_NOW ((Room *)(machine->wram + 0x0600 + 0x30))
 
-static struct { int side, x0, x1, left, room_left, room_right; } next, shown;       /* the picture being made; on the screen */
+static struct { int side, x0, x1, left, room_left, room_right, carriage; } next, shown;       /* the picture being made; on the screen */
 
 /* a distance across the level, the shorter way round */
 static int across(int d) { return ((d + WORLD / 2) & (WORLD - 1)) - WORLD / 2; }
@@ -60,6 +60,31 @@ static int side_for(int left, int right)
     if (right - left <= width) from = (left + right - width) / 2;
     else from = between(from, left, right - width);
     return between(-from, 0, 2 * wanted);
+}
+
+/* Where a room's left wall is, seen from the camera: in it, however long it is; else the shorter way round. */
+static int wall_from(int camera, int left, int right)
+{
+    int in = (camera - left) & (WORLD - 1);
+    return in <= right - left ? -in : across(left - camera);
+}
+
+/* The carriage in the forest: one screen, past which the scenery runs round the whole map. The carriage is on a layer
+ * of its own, which waits a screen to the left, comes in, goes along, and leaves to the right: here from as far as
+ * the picture's edges are. */
+enum { FOREST = 0x0A, CARRIAGE_LAYER = 1, CARRIAGE_ROW = 0x80, CARRIAGE_ROW_END = 0xB9, GONE = 256 };
+static bool runs_round(void) { return machine->wram[AREA] == FOREST && machine->wram[ROOM] == 0; }
+
+static int carriage_layer(void) { return (machine->wram[CAMERA_PAGE + CARRIAGE_LAYER] & 15) << 8 | machine->wram[CAMERA_LOW + CARRIAGE_LAYER]; }
+static int carriage_place(void)
+{
+    int x = carriage_layer();
+    return x == 0 ? -256 : x >= 0xE00 ? 0xF00 - x : GONE;
+}
+static int carriage_further(int place)
+{
+    if (place < 0) return place * wanted / 256;
+    return place <= 128 ? 0 : least(place - 128, 128) * wanted / 128;
 }
 
 /* How many screens the level goes on for beyond a wall: for a door, the next room's first ones. */
@@ -130,7 +155,7 @@ static void camera_moved(bool room_starts)
         }
     }
     if (in_a_new_frame && room->age < SETTLING) room->age++;
-    int left = across(room->left - camera), right = left + room->right - room->left;
+    int left = wall_from(camera, room->left, room->right), right = left + room->right - room->left;
     int side = side_for(left, right);
     if (room->leaving) {
         /* on the way through a door: over the 256 pixels the camera goes, the picture moves to where the next
@@ -148,9 +173,19 @@ static void camera_moved(bool room_starts)
         int step = side - room->side;
         if (step >= -EASE && step <= EASE) room->easing = 0;
         side = room->side + between(step, -EASE, EASE);
-        int old = across(room->old_left - camera);
+        int old = wall_from(camera, room->old_left, room->old_right);
         left = least(left, old);
         right = most(right, old + room->old_right - room->old_left);
+    }
+    if (runs_round()) {
+        side = wanted;
+        left = -wanted;
+        right = 256 + wanted;
+        next.carriage = carriage_place();
+        view.riding = carriage_further(next.carriage);
+        next.carriage += view.riding;
+    } else {
+        view.riding = 0;
     }
     room->side = side;
     /* (the game's own 256 pixels are always shown) */
@@ -176,6 +211,14 @@ static void at_blank(Pce *p)
     level_at_blank(p);
     if (p->wram[BUSY] || !playing()) return;
     shown = next;
+    if (runs_round()) {
+        /* (the game shows the layer's own place in the level; its map holds the carriage and a screen of nothing) */
+        level_runs_round(true, CARRIAGE_ROW, CARRIAGE_ROW_END, shown.carriage);
+        vdc_set_bg_dx(between(-shown.carriage, -256, 256) - (carriage_layer() + 256), CARRIAGE_ROW, CARRIAGE_ROW_END, -1);
+    } else {
+        level_runs_round(false, 0, 0, 0);
+        vdc_set_bg_dx(0, 0, 0, -1);
+    }
     p->vdc.wide = wanted;
     p->vdc.wide_x0 = shown.x0;
     p->vdc.wide_x1 = shown.x1;
@@ -206,6 +249,8 @@ void view_frame(Pce *p, const ViewOptions *o)
     vdc_set_walls_mirror(on && !o->walls_black);
     if (!playing()) {
         view = (View){0};
+        level_runs_round(false, 0, 0, 0);
+        if (on) vdc_set_bg_dx(0, 0, 0, -1);
         p->vdc.wide = 0;
         vdc_set_wide_shift(0);
     }

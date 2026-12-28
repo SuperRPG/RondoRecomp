@@ -15,6 +15,11 @@ uint16_t level_cell(const Pce *p, int cx, int cy);
  * the scroll layer the game shows on it. */
 void level_sides(Pce *p, bool on);
 
+/* A room whose scenery runs round the whole map instead (the carriage in the forest): its lines take their sides from
+ * the map in VRAM, but for the map's rows from `lo` up to `hi`, which hold one thing a screen wide, `at` pixels to the
+ * right of the game's screen, and nothing beside it. */
+void level_runs_round(bool on, int lo, int hi, int at);
+
 /* To be called at every vertical blank interrupt (pce_set_blank_hook) while they do. */
 void level_at_blank(Pce *p);
 

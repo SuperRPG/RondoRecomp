@@ -21,7 +21,29 @@ static int moved_out(u8 x)
     if (x == HUD || x == WEAPON_ICON) return -view.side_left;
     if (x == BOSS_BAR && A_2A10[x] == HUD_TYPE && AT_X(x) >= BAR_FROM - 8 && AT_X(x) < 256 + 64) return view.side_right;
     if (A_2750[x] == 0 && x > 4) return (view.side_right - view.side_left) / 2;               /* the stage's title */
+    if ((A_2F38[x] & 0x7F) == 1) return view.riding;
     return 0;
+}
+
+static int round_from;                               /* the next one round, this far from the object itself */
+
+/* The object, and in a wide picture the next ones round. True when the table is full. */
+static bool draw(u8 x)
+{
+    const Round *r = &rounds[x];
+    round_from = 0;
+    if (!view.on || r->every == 0 || r->kind != A_2750[x]) return f_72_8066_b1f5(x);
+    int at = AT_X(x), camera = (B_3E96 & 15) << 8 | B_3E08;
+    if (at + camera < r->end) f_72_8066_b1f5(x);
+    long spent = accesses;                           /* (the others take the game no time) */
+    for (int way = -1; way <= 1; way += 2)
+        for (int d = way * r->every; at + d >= -64 - view.left && at + d < 256 + 64 + view.right; d += way * r->every) {
+            round_from = d;
+            if (at + d + camera < r->end) f_72_8066_b1f5(x);
+        }
+    round_from = 0;
+    accesses = spent;
+    return false;
 }
 
 void f_72_8000_9c8f(void)
@@ -47,7 +69,7 @@ void f_72_8000_9c8f(void)
         if (A_2A68[x] == 0 || (A_2B18[x] & FLASHING && !((x ^ B_2032) & 1))) continue;
         B_20D9 = x;
         long spent = accesses;
-        if (f_72_8066_b1f5(x)) return;
+        if (draw(x)) return;
         if (table_full || beyond_the_game(x)) accesses = spent;
     }
     if (table_full || B_2017 == 0) return;
@@ -63,7 +85,7 @@ void f_72_8000_9c8f(void)
 bool f_72_8066_b1f5(u8 x)
 {
     if (sprites_come) sprites_come(x);
-    int at_y = AT_Y(x) + 0x40, at_x = AT_X(x) + 0x20 + (view.on ? moved_out(x) : 0);
+    int at_y = AT_Y(x) + 0x40, at_x = AT_X(x) + 0x20 + (view.on ? moved_out(x) + round_from : 0);
     bool negative, to_the_sides = of_the_picture(x);
     int left = to_the_sides ? view.side_left : view.left, right = to_the_sides ? view.side_right : view.right;
     B_2008 = at_y;

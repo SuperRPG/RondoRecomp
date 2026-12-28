@@ -97,13 +97,59 @@ static int agreeing(const Vdc *d, int mw, int bxr, int map_y, int x, int y)
 
 /* ---- scenery past its ends ---- */
 
+static bool screen_at(int sx, int page) { return machine->wram[GRID + (page & 15) * 16 + (sx & 15)] != 0; }
+
+/* The game leaves out what its own screen never comes to: the scenery of a slower layer can have empty screens, and
+ * then go on. So where a layer's rows have an empty screen, or none, they show what the ones a whole number of
+ * screens away do, by how far apart the same ones are. (Not where the game does show it empty.) */
+typedef struct { uint64_t rows; int page, every; uint32_t gen, grid; bool filled[16]; } Screens;
+
+static bool same_rows(int page, uint64_t rows, int a, int b)       /* do screens a and b show the same there? */
+{
+    for (int r = 0; r < 64; r++) {
+        if (!(rows >> r & 1) || r >> 5 != (page & 1)) continue;
+        for (int i = 0; i < 32; i++) if (level_cell(machine, a * 32 + i, page * 32 + (r & 31)) != level_cell(machine, b * 32 + i, page * 32 + (r & 31))) return false;
+    }
+    return true;
+}
+
+static bool has_something(int page, uint64_t rows, int s)
+{
+    int first = -1;
+    for (int r = 0; r < 64; r++) {
+        if (!(rows >> r & 1) || r >> 5 != (page & 1)) continue;
+        for (int i = 0; i < 32; i++) {
+            int c = level_cell(machine, s * 32 + i, page * 32 + (r & 31));
+            if (first < 0) first = c;
+            if (c != first) return true;
+        }
+    }
+    return false;
+}
+
+static const Screens *screens_of(int layer, int page, uint64_t rows)
+{
+    static Screens known[LAYERS];
+    Screens *q = &known[layer];
+    uint32_t gen = machine->cpu.page_gen[CODE_BANK], grid = 0;
+    for (int s = 0; s < 16; s++) grid = grid * 31 + machine->wram[GRID + (page & 15) * 16 + s];
+    if (q->gen == gen && q->grid == grid && q->page == page && q->rows == rows) return q;
+    *q = (Screens){.rows = rows, .page = page, .gen = gen, .grid = grid};
+    for (int s = 0; s < 16; s++) q->filled[s] = screen_at(s, page) && has_something(page, rows, s);
+    for (int d = 1; d < 8 && !q->every; d++) {
+        int same = 0, other = 0;
+        for (int s = 0; s + d < 16; s++)
+            if (q->filled[s] && q->filled[s + d]) *(same_rows(page, rows, s, s + d) ? &same : &other) += 1;
+        if (same && !other) q->every = d;
+    }
+    return q;
+}
+
 /* A slower layer's scenery goes on for as long as the game's own 256 pixels show it. Where the level has no
  * more of it, it is repeated: from the part of it whose beginning looks most like what the end is followed by.
  * One answer for all rows a layer shows, so that they stay together. */
 typedef struct { uint64_t rows; int lo, hi, page, back, on; uint32_t gen; } Repeat;
 static uint64_t layer_rows[LAYERS], layer_rows_now[LAYERS];       /* level rows (mod 64) each shows: last picture's, this one's */
-
-static bool screen_at(int sx, int page) { return machine->wram[GRID + (page & 15) * 16 + (sx & 15)] != 0; }
 
 static const Repeat *repeat_of(int layer, int x, int cy)
 {
@@ -142,12 +188,33 @@ static const Repeat *repeat_of(int layer, int x, int cy)
 static uint16_t cell_of(int layer, int x, int cx, int cy)
 {
     uint16_t c = level_cell(machine, cx, cy);
-    if (c != VDC_SIDE_NONE || !layer) return c;
+    if (!layer) return c;
+    int page = cy >> 5, s = cx >> 5;
+    const Screens *k = screens_of(layer, page, layer_rows[layer] | 1ull << (cy & 63));
+    if (k->every && !k->filled[s & 15]) {
+        bool shown_empty = c != VDC_SIDE_NONE && x < s * 256 + 256 - 8 && x + 256 > s * 256 + 8;
+        for (int n = 1; n < 16 && !shown_empty; n++)
+            for (int way = -1; way <= 1; way += 2) {
+                int t = s + way * n * k->every;
+                if (t >= 0 && t < 16 && k->filled[t]) return level_cell(machine, t * 32 + (cx & 31), cy);
+            }
+    }
+    if (c != VDC_SIDE_NONE) return c;
     const Repeat *q = repeat_of(layer, x, cy);
     if (!q) return c;
     while (cx < q->lo * 32) cx += q->back;
     while (cx >= q->hi * 32) cx -= q->on;
     return level_cell(machine, cx, cy);
+}
+
+static struct { bool on; int lo, hi, at; } round_map;
+
+void level_runs_round(bool on, int lo, int hi, int at)
+{
+    round_map.on = on;
+    round_map.lo = lo;
+    round_map.hi = hi;
+    round_map.at = at;
 }
 
 static bool beside(const Vdc *d, int line, int bxr, int map_y, VdcSideLine *out)
@@ -160,6 +227,14 @@ static bool beside(const Vdc *d, int line, int bxr, int map_y, VdcSideLine *out)
         last.layer = LEVEL_MAP, last.row = -1;
         memcpy(layer_rows, layer_rows_now, sizeof layer_rows);
         memset(layer_rows_now, 0, sizeof layer_rows_now);
+    }
+    if (round_map.on) {
+        line_layer[line] = LEVEL_MAP;
+        last.row = -1;
+        if (map_y < round_map.lo || map_y >= round_map.hi) return false;
+        for (int i = 0; i < 32; i++) cells[i] = level_cell(machine, i, map_y >> 3);
+        *out = (VdcSideLine){.cells = cells, .n = 32, .x = round_map.at, .row = map_y & 7};
+        return true;
     }
     if (last.row != map_y >> 3 || last.bxr != bxr) {
         const uint8_t *r = machine->wram;
