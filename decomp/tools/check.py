@@ -6,7 +6,7 @@
 
 --drafts: with the drafts (draft.py) of what isn't in decomp/src yet, in place of lift.py's plain C.
 --mine: only what these files of decomp/src define, with the drafts (draft.py) for all else: in the recorded states, and in ones that
-are made up. What fails there in the draft too isn't told: states can be made up that the game never has. (draft.py --all comes first.)
+are made up. What fails in the draft in the same state isn't told: states can be made up that the game never has. (draft.py --all comes first.)
 --quick N: only N states of a function in each part. --times: for times.py, how long the original's functions took. --learn: registers.tsv gets what was found out about registers (program.py's
 registers()); program.py and lift.py --write come next, and then another check. JOBS at a time (10). Results: work/decomp/check/<part>.txt, all together in work/decomp/check.tsv."""
 import os
@@ -171,17 +171,21 @@ def check_mine(cue, files, show):
     for (_, p, _, _, e, up), (part, text) in zip(jobs, got):
         for line in text.split("\n"):
             q = line.split("\t")
-            if q[0] == "HANG" or len(q) == 5:
+            if q[0] == "BAD" and e == plain:         # the draft fails in this very state too
+                was |= {(q[1], p.name, q[2]), (q[1], p.name, q[2] + q[3])}
+            elif q[0] == "BAD":
+                bad.setdefault(q[1], []).append((True, p.name, f"state {q[2]}, {q[3]}: {q[4]}", {q[2] + q[3]}))
+            elif q[0] == "HANG" or len(q) == 5:
                 name = q[1] if q[0] == "HANG" else q[0]
-                wrong = q[0] == "HANG" or int(q[2])
                 if e == plain:
-                    was |= {(name, p.name)} if wrong else set()
-                    continue
-                if q[0] != "HANG":
+                    was |= {(name, p.name, q[2])} if q[0] == "HANG" else set()
+                elif q[0] == "HANG":
+                    bad.setdefault(name, []).append((bool(up), p.name, "hangs or crashes", {q[2]}))
+                else:
                     (made if up else tried)[name] += int(q[1]) - int(q[3])
-                if wrong:
-                    bad.setdefault(name, []).append((bool(up), p.name, "hangs or crashes" if q[0] == "HANG" else q[4]))
-    wrong = {n: [r for r in rs if not (r[0] and (n, r[1]) in was)] for n, rs in bad.items()}
+                    if int(q[2]) and not up:
+                        bad.setdefault(name, []).append((False, p.name, q[4], set()))
+    wrong = {n: [r[:3] for r in rs if not any((n, r[1], at) in was for at in r[3])] for n, rs in bad.items()}
     wrong = {n: rs for n, rs in wrong.items() if rs}
     print(f"{len(own)} functions: {len(wrong)} wrong, {sum(1 for n in own if n not in wrong and tried[n])} right in recorded states, "
           f"{sum(1 for n in own if n not in wrong and not tried[n] and made[n])} only in made-up ones, {sum(1 for n in own if n not in wrong and not tried[n] and not made[n])} not tested")

@@ -11,7 +11,7 @@
  * With MADE_UP=n in the environment, instead: the functions named (with commas between) from n states each that are made up,
  * a part's own with the objects, the hero's place and the like changed at random, wherever the function's code is in memory.
  *
- * Prints a line a function: name, states tried, failed, not finished (it waits for an interrupt), and
+ * (and prints each state that fails, after BAD). Prints a line a function: name, states tried, failed, not finished (it waits for an interrupt), and
  * the first difference. A hang or a crash in the C ends the program with 3 after "HANG function state". */
 #include <setjmp.h>
 #include <stdio.h>
@@ -667,6 +667,7 @@ int main(int argc, char **argv)
             }
         }
         now_name = "";
+        if (made_up) printf("BAD\t%s\t%u\ta %02X x %02X y %02X c %d\t%s\n", f->name, k, in.a, in.x, in.y, in.c, why);
         if (!t[1]++) snprintf(note[at->function], sizeof *note, "state %u, a %02X x %02X y %02X c %d: %s", k, in.a, in.x, in.y, in.c, why);
     }
     report();

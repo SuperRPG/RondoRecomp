@@ -28,8 +28,9 @@ Every function that was found is written: 4,958, in 306 files. They are compared
 same state of the machine, and comparing the memory, the video and sound chips and the registers after it:
 
 - 3,259 agree in every one of 163,385 states recorded while playing;
-- nearly all others agree in made-up states, and 58 weren't reached by any: Maria being hit in some of her states, copying
-  and deleting files, the stage map, some bosses' ends;
+- 1,671 others agree in states made up from those. Six differ in some of them, in states the game can't get into (a step past
+  the end of its table) or by design (stage 4's swinging arm, of which a wide picture can hold two);
+- 26 weren't reached by any, most of them in menus: copying files, the stage map, saving when there is no room;
 - played side by side with the original, frame by frame, over a run of the whole game and every stage with both heroes, more
   than 99.9% of the frames are the same. The rest differ in how far a load had come when the frame ended.
 
