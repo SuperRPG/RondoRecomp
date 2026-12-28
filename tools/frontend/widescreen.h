@@ -15,6 +15,8 @@ typedef struct {
     bool near_spawns;        /* Spawn distance near: things are made where the 4:3 game makes them */
 } ViewOptions;
 
+/* Once, before any state is saved or loaded: what the picture shows goes with them. */
+void view_start(void);
 /* Before every emulated frame. */
 void view_frame(Pce *p, const ViewOptions *o);
 

@@ -13,6 +13,7 @@ uint16_t level_cell(const Pce *p, int cx, int cy);
 /* and without what objects have changed there (changes.h) */
 uint16_t level_plain_cell(const Pce *p, int cx, int cy);
 
+void level_goes_with_states(void);
 /* From now on (off: no longer) the lines of a widened picture take their sides from the level, each from
  * the scroll layer the game shows on it. */
 void level_sides(Pce *p, bool on);

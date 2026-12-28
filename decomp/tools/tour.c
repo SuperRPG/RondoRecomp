@@ -8,7 +8,8 @@
  * with WARP=part:room,entrance,l or r the area's room of that number (hex) in place of the recorded part;
  * with KEYS, writes a key_NN.bin at the start of each room and every 1,500 frames into that folder, and a
  * door_NN.bin when it is left; with ALL, pictures of what isn't play too; with POKE=frame:address=value (hex),
- * that written to work RAM then; with OPEN, open arenas; with CHANGED, the map's cells that aren't the level's. */
+ * that written to work RAM then; with OPEN, open arenas; with CHANGED, the map's cells that aren't the level's;
+ * with REDO=from:frames, that many played, then again from a save state of the first, and what isn't the same told. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -148,6 +149,52 @@ static uint32_t rd32(FILE *f)
     return fread(b, 1, 4, f) == 4 ? (uint32_t)(b[0] | b[1] << 8 | b[2] << 16) | (uint32_t)b[3] << 24 : 0;
 }
 
+/* (REDO) after each frame */
+static void redo(int i, const char *name)
+{
+    static struct { uint64_t picture; uint8_t ram[0x2000]; } *had;
+    static int from = -1, frames, again, other_pictures, other_ram;
+    static uint32_t logic_then;
+    static bool open_then;
+    char path[600], err[200];
+    if (from < 0) {
+        sscanf(getenv("REDO"), "%d:%d", &from, &frames);
+        had = calloc((size_t)frames + 1, sizeof *had);
+    }
+    snprintf(path, sizeof path, "%s_redo.state", name);
+    if (i == from) {
+        if (!pce_state_save(&m, path, 1, err, sizeof err)) printf("%s\n", err);
+        logic_then = logic;
+        open_then = open_frame;
+        return;
+    }
+    int n = i - from - again * frames;
+    if (i < from || again > 1 || n < 1) return;
+    uint64_t h = 14695981039346656037ull;
+    for (int y = 0; y < m.vdc.fb_h; y++) for (int x = 0; x < m.vdc.fb_w; x++) h = (h ^ m.vdc.fb[y * PCE_FB_MAX_W + x]) * 1099511628211ull;
+    if (!again) {
+        had[n].picture = h;
+        memcpy(had[n].ram, m.wram, sizeof m.wram);
+    } else {
+        bool other = memcmp(had[n].ram, m.wram, sizeof m.wram);
+        if (had[n].picture != h && ++other_pictures <= 6) printf("REDO room %02X_%02X frame %d (%u): another picture\n", m.wram[0xA2], m.wram[0x83], n, logic);
+        if (other && ++other_ram <= 2) {
+            printf("REDO room %02X_%02X frame %d (%u): another RAM:", m.wram[0xA2], m.wram[0x83], n, logic);
+            for (int k = 0, told = 0; k < 0x2000 && told < 12; k++)
+                if (had[n].ram[k] != m.wram[k]) printf(" %04X %02X>%02X", 0x2000 + k, had[n].ram[k], m.wram[k]), told++;
+            printf("\n");
+        }
+    }
+    if (n < frames) return;
+    if (again++) {
+        printf("REDO %d frames again: %d other pictures, %d with other RAM\n", frames, other_pictures, other_ram);
+        return;
+    }
+    if (!pce_state_load(&m, path, 1, err, sizeof err)) printf("%s\n", err);
+    logic = logic_then;
+    open_frame = open_then;
+}
+
 static void tell_change(int cx, int cy, uint16_t entry, int slot, int kind)
 {
     printf(" %X,%X:%04X (%02X,%02X)%s", cx, cy, entry, slot, kind, entry == level_plain_cell(&m, cx, cy) ? "=" : "");
@@ -172,6 +219,7 @@ int main(int argc, char **argv)
     for (uint32_t i = 0; i < n_pads; i++) { int lo = fgetc(f), hi = fgetc(f); pads[i] = (uint16_t)(lo | hi << 8); }
     fclose(f);
     int side = atoi(argv[4]), frames = atoi(argv[5]), every = atoi(argv[6]);
+    view_start();
     if (!pce_init(&m, argv[1], err, sizeof err) || !pce_boot(&m, err, sizeof err)) { fprintf(stderr, "%s\n", err); return 1; }
     pce_state_restore(&m, state);
     m.mute_cdda = true;
@@ -225,6 +273,7 @@ int main(int argc, char **argv)
         view_frame(&m, &(ViewOptions){.side = side, .open_arenas = getenv("OPEN")});
         pce_run_frame(&m);
         pce_audio_render(&m, out, 737);
+        if (getenv("REDO")) redo(i, argv[7]);
         bool playing = m.wram[0x30] == 5 && (m.wram[0x31] == 1 || getenv("ALL"));
         if (getenv("KEYS")) write_key();
         if (playing && getenv("LISTS")) print_list(&m);

@@ -454,6 +454,9 @@ int main(int argc, char **argv)
         }
         return 0;
     }
+#ifdef RONDO_DECOMP
+    view_start();
+#endif
     if (!pce_init(&pce, argv[1], err, sizeof err) || !pce_boot(&pce, err, sizeof err)) {
         fprintf(stderr, "error: %s\n", err);
         return 1;

@@ -6,6 +6,7 @@
 #include "../../decomp/include/view.h"
 #include "changes.h"
 #include "level.h"
+#include "pce/state.h"
 #include "port.h"
 
 enum {
@@ -39,7 +40,7 @@ typedef struct {
 } Room;
 #define ROOM_NOW ((Room *)(machine->wram + 0x0600 + 0x30))
 
-static struct { int side, x0, x1, left, room_left, room_right, carriage; } next, shown;       /* the picture being made; on the screen */
+static struct { int side, x0, x1, left, room_left, room_right, carriage, wanted; uint32_t turn; } next, shown;       /* the picture being made; on the screen */
 
 /* a distance across the level, the shorter way round */
 static int across(int d) { return ((d + WORLD / 2) & (WORLD - 1)) - WORLD / 2; }
@@ -276,6 +277,16 @@ static void camera_moved(bool room_starts)
     next.room_right = room->right;
 }
 
+static uint32_t turn;                /* `shown` as the video chip has it; another one: a state was loaded */
+static void show(void)
+{
+    machine->vdc.wide = wanted;
+    machine->vdc.wide_x0 = shown.x0;
+    machine->vdc.wide_x1 = shown.x1;
+    vdc_set_wide_shift(wanted - shown.side);
+    turn = shown.turn;
+}
+
 /* the picture that is made is the next one shown, from the vertical blank that hands it on */
 static void at_blank(Pce *p)
 {
@@ -283,6 +294,8 @@ static void at_blank(Pce *p)
     level_at_blank(p);
     if (p->wram[BUSY] || !playing()) return;
     shown = next;
+    shown.wanted = wanted;
+    shown.turn = turn + 1;
     level_past_ends(ROOM_NOW->arena != NO_ARENA);
     if (runs_round()) {
         /* (the game shows the layer's own place in the level; its map holds the carriage and a screen of nothing) */
@@ -294,10 +307,7 @@ static void at_blank(Pce *p)
     }
     if (p->wram[AREA] == 0x02 && p->wram[ROOM] == 1) vdc_set_mirror_without(96, 160, 24, 88, 48);      /* (the moon) */
     else vdc_set_mirror_without(0, 0, 0, 0, 0);
-    p->vdc.wide = wanted;
-    p->vdc.wide_x0 = shown.x0;
-    p->vdc.wide_x1 = shown.x1;
-    vdc_set_wide_shift(wanted - shown.side);
+    show();
 }
 
 static u16 cell_at(int x, int y) { return level_cell(machine, x >> 3, y >> 3); }
@@ -308,6 +318,17 @@ int view_extent(double window_aspect, double picture_aspect)
 {
     int side = (int)((256.0 * window_aspect / picture_aspect - 256.0) / 2.0);
     return between(side, 0, VDC_WIDE_MAX) & ~1;
+}
+
+static bool with_state = true;       /* the state had them */
+void view_start(void)
+{
+    pce_add_state_extra(&with_state, sizeof with_state);
+    changes_go_with_states();
+    level_goes_with_states();
+    pce_add_state_extra(&next, sizeof next);
+    pce_add_state_extra(&shown, sizeof shown);
+    pce_add_state_extra(&door_camera_now, sizeof door_camera_now);
 }
 
 void view_frame(Pce *p, const ViewOptions *o)
@@ -324,6 +345,17 @@ void view_frame(Pce *p, const ViewOptions *o)
     view_cell = on ? cell_at : NULL;
     vdc_set_walls_hide(on);
     vdc_set_walls_mirror(on && !o->walls_black);
+    if (on && playing() && !p->wram[BUSY] && (!with_state || shown.wanted != wanted)) {
+        /* loaded from a version that didn't know of it, or from another width */
+        ram = p->wram;
+        camera_moved(false);
+        shown = next;
+        shown.wanted = wanted;
+        shown.turn = turn + 1;
+        level_at_blank(p);
+    }
+    with_state = true;
+    if (on && playing() && shown.turn != turn) show();
     if (!playing()) {
         view = (View){0};
         level_runs_round(false, 0, 0, 0);

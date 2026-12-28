@@ -363,6 +363,9 @@ static bool start_game(Session *ss, const char *disc_arg, char *err, int err_len
     }
     flush_bram(ss);
     pce_close(&pce);
+#ifdef RONDO_DECOMP
+    view_start();
+#endif
     if (!pce_init(&pce, disc, err, err_len) || !pce_boot(&pce, err, err_len)) return false;
     snprintf(ss->disc, sizeof ss->disc, "%s", disc);
     int language = disc_language(disc);

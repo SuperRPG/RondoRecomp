@@ -1,6 +1,7 @@
 /* See level.h. */
 #include "level.h"
 #include "changes.h"
+#include "pce/state.h"
 
 #include <string.h>
 
@@ -10,6 +11,7 @@ enum {
     X_LOW = 0x1E08, X_PAGE = 0x1E96, Y_LOW = 0x1E20, Y_PAGE = 0x1E8E,
     SHOWN_X_LOW = 0x1E39, SHOWN_X_HIGH = 0x1E42,
     BUSY = 0x33,                     /* the last frame's work is still going on */
+    ROOM = 0x83, AREA = 0xA2,
     GRID = 0x1D00,                   /* 16 x 16 screens: which one is where, 0 none */
     CODE_BANK = 0x6F, BLOCK_BANK = 0x73,
 };
@@ -71,6 +73,7 @@ uint16_t level_cell(const Pce *p, int cx, int cy) { return changes_cell(cx, cy, 
 
 static Pce *machine;
 static uint8_t grid[256];                        /* the screens of the room in the picture: the next one's come while it is still shown */
+static struct { uint8_t area, room; } where;     /* and which it is */
 static struct { int x, y; } shown[LAYERS];       /* where each layer is in the picture being drawn */
 static int8_t line_layer[PCE_FB_MAX_H];
 const int8_t *level_line_layers(void) { return line_layer; }
@@ -84,6 +87,8 @@ void level_at_blank(Pce *p)
     const uint8_t *r = p->wram;
     if (r[BUSY]) return;
     memcpy(grid, r + GRID, sizeof grid);
+    where.area = r[AREA] & 0xFE;
+    where.room = r[ROOM];
     changes_show();
     for (int k = 0; k < LAYERS; k++) {
         shown[k].x = (r[X_PAGE + k] & 15) << 8 | r[X_LOW + k];
@@ -233,10 +238,18 @@ static const Repeat *repeat_of(int layer, int x, int cy, const Screens *k)
     return q;
 }
 
+/* Scenery that is there once, at its layer's end: what is past that is made of a part of the layer without it. */
+static const struct { uint8_t area, room, layer; int end, from, to; } ONCE[] = {
+    {0x0E, 0, 1, 64, 2, 32}, {0x0E, 0, 2, 46, 42, 46}, {0x0E, 0, 3, 40, 38, 40},          /* Stage 1's castle and its gate */
+};
+
 static uint16_t cell_of(int layer, int x, int cx, int cy)
 {
     uint16_t c = drawn_cell(cx, cy);
     if (!layer) return changes_shown(cx, cy, c);
+    for (size_t i = 0; i < sizeof ONCE / sizeof ONCE[0]; i++)
+        if (ONCE[i].area == where.area && ONCE[i].room == where.room && ONCE[i].layer == layer && cx >= ONCE[i].end)
+            return drawn_cell(ONCE[i].from + (cx - ONCE[i].end) % (ONCE[i].to - ONCE[i].from), cy);
     int page = cy >> 5, s = cx >> 5;
     const Screens *k = screens_of(layer, page, layer_rows[layer] | 1ull << (cy & 63));
     bool filled = s >= 0 && s < 16 && k->filled[s];
@@ -342,6 +355,14 @@ static bool beside(const Vdc *d, int line, int bxr, int map_y, VdcSideLine *out)
     out->from = last.from;
     out->to = last.to;
     return true;
+}
+
+void level_goes_with_states(void)
+{
+    pce_add_state_extra(grid, sizeof grid);
+    pce_add_state_extra(&where, sizeof where);
+    pce_add_state_extra(shown, sizeof shown);
+    pce_add_state_extra(layer_rows, sizeof layer_rows);
 }
 
 void level_sides(Pce *p, bool on)

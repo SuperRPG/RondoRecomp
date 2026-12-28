@@ -9,7 +9,8 @@
 
 #include "pce/pce.h"
 
-/* From now on (off: no longer) for `p`. The changes go with its save states. */
+void changes_go_with_states(void);
+/* From now on (off: no longer) for `p`. */
 void changes_keep(Pce *p, bool on);
 /* A room starts: it is as the level has it. (But where the game hasn't drawn it anew: the last bosses, one after
  * the other in the same room.) */

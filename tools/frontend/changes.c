@@ -134,12 +134,13 @@ void changes_at_blank(int left, int right)
     }
 }
 
+void changes_go_with_states(void) { pce_add_state_extra(&now, sizeof now); }
+
 void changes_keep(Pce *p, bool on)
 {
     machine = p;
     decomp_object_draws = on ? drawn_by : NULL;
     if (!on) now.count = 0;
-    pce_set_state_extra(&now, sizeof now);
 }
 
 void changes_list(void (*tell)(int cx, int cy, uint16_t entry, int slot, int kind))

@@ -29,15 +29,27 @@ void pce_state_unpack(uint8_t *snap)
     memset(snap + FB_END, 0, FB_MORE);
 }
 
-static void *extra;
+static struct { uint8_t *bytes; size_t size; } extras[8];
 static size_t extra_size;
-void pce_set_state_extra(void *bytes, size_t size)
+void pce_add_state_extra(void *bytes, size_t size)
 {
-    extra = bytes;
-    extra_size = bytes && size <= FB_MORE ? size : 0;
+    int n = 0;
+    while (n < 8 && extras[n].bytes && extras[n].bytes != bytes) n++;
+    if (n == 8 || extras[n].bytes || extra_size + size > FB_MORE) return;
+    extras[n].bytes = bytes;
+    extras[n].size = size;
+    extra_size += size;
 }
 /* (in a snapshot it is where a file has nothing) */
 static uint8_t *extra_in(uint8_t *snap) { return snap + FB_END; }
+static void get_extras(uint8_t *to)
+{
+    for (int n = 0; n < 8 && extras[n].bytes; to += extras[n++].size) memcpy(to, extras[n].bytes, extras[n].size);
+}
+static void put_extras(const uint8_t *from)
+{
+    for (int n = 0; n < 8 && extras[n].bytes; from += extras[n++].size) memcpy(extras[n].bytes, from, extras[n].size);
+}
 
 /* Host-side fields: not part of the emulated machine. */
 static void clear_host_fields(Pce *q)
@@ -77,7 +89,7 @@ void pce_state_capture(const Pce *p, uint8_t *out)
 {
     memcpy(out, p, sizeof(Pce));
     clear_host_fields((Pce *)out);
-    if (extra_size) memcpy(extra_in(out), extra, extra_size);
+    get_extras(extra_in(out));
 }
 
 void pce_state_restore(Pce *p, const uint8_t *in)
@@ -93,7 +105,7 @@ void pce_state_restore(Pce *p, const uint8_t *in)
     p->cpu.bus = keep.cpu.bus;
     memcpy(p->cpu.page_ptr, keep.cpu.page_ptr, sizeof p->cpu.page_ptr);
     memcpy(p->cpu.page_ram, keep.cpu.page_ram, sizeof p->cpu.page_ram);
-    if (extra_size) memcpy(extra, in + FB_END, extra_size);
+    put_extras(in + FB_END);
     memcpy(p->vdc.fb, keep.vdc.fb, sizeof p->vdc.fb);
     p->vdc.wide = keep.vdc.wide;
     p->vdc.fb_wide = keep.vdc.fb_wide;
@@ -226,15 +238,17 @@ typedef struct ExtraHeader {
 static bool write_extra(FILE *f)
 {
     if (!extra_size) return true;
-    uint8_t *zero = calloc(1, extra_size), *code = malloc(delta_bound(extra_size));
+    uint8_t *zero = calloc(1, extra_size), *all = malloc(extra_size), *code = malloc(delta_bound(extra_size));
     ExtraHeader h = {.size = (uint32_t)extra_size};
     memcpy(h.magic, EXTRA_MAGIC, sizeof EXTRA_MAGIC);
-    bool ok = zero && code;
+    bool ok = zero && all && code;
     if (ok) {
-        h.code_len = (uint32_t)delta_encode(extra, zero, extra_size, code);
+        get_extras(all);
+        h.code_len = (uint32_t)delta_encode(all, zero, extra_size, code);
         ok = fwrite(&h, sizeof h, 1, f) == 1 && fwrite(code, 1, h.code_len, f) == h.code_len;
     }
     free(zero);
+    free(all);
     free(code);
     return ok;
 }
