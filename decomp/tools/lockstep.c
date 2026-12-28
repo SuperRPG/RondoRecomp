@@ -74,7 +74,12 @@ static int call(Pce *p)
 {
     uint16_t pc = p->cpu.pc;
     uint8_t s = p->cpu.s, bank = p->cpu.mpr[pc >> 13];
+    static int watched = -1;                 /* WATCH=2051: that byte of the C's RAM, at every call it changed by */
+    static uint8_t was;
+    if (watched < 0) watched = getenv("WATCH") ? (int)strtol(getenv("WATCH"), NULL, 16) & 0x1FFF : 0;
+    if (tracing && watched && p->wram[watched] != was) printf("%04X is %02X before %02X:%04X\n", 0x2000 + watched, was = p->wram[watched], bank, pc);
     int n = decomp_call(p);
+    if (tracing && watched && p->wram[watched] != was) printf("%04X is %02X after %02X:%04X\n", 0x2000 + watched, was = p->wram[watched], bank, pc);
     in_c += n >= 0;
     if (tracing && n < 0) {
         const Place *q = place_at(pc);
@@ -110,10 +115,12 @@ static uint32_t rd32(FILE *f)
 }
 
 static unsigned different[8], shown;
+/* the stack, and the scratch bytes: what the C leaves in those is wanted by nobody (tools/scratch.py) */
+static bool passed_over(int i) { return i < 0x18 || (i >= 0x100 && i < 0x200) || (i >= 0x6FF && i < 0x705); }
 static bool compare(uint32_t f, const Snap *a, const Snap *b)
 {
     int n = 0;
-    for (int i = 0; i < 0x2000; i++) n += a->wram[i] != b->wram[i] && !(i >= 0x100 && i < 0x200);
+    for (int i = 0; i < 0x2000; i++) n += a->wram[i] != b->wram[i] && !passed_over(i);
 #define APART(what) (memcmp(a->what, b->what, sizeof a->what) != 0)
     const Vdc *v = &m[0].vdc, *w = &m[1].vdc;
     bool pic = v->fb_w != w->fb_w || v->fb_h != w->fb_h || memcmp(v->fb, w->fb, (size_t)(v->fb_w * v->fb_h) * 4);
@@ -129,7 +136,7 @@ static bool compare(uint32_t f, const Snap *a, const Snap *b)
         printf("frame %u, logic %u, mode %02X/%02X stage %02X:", f, a->logic, a->wram[0x30], a->wram[0x31], a->wram[0x81]);
         for (int i = 0; i < 8; i++) if (what[i]) printf(" %s", name[i]);
         for (int i = 0, k = 0; i < 0x2000 && k < 10; i++)
-            if (a->wram[i] != b->wram[i] && !(i >= 0x100 && i < 0x200)) { printf(" $%04X %02X not %02X", 0x2000 + i, b->wram[i], a->wram[i]); k++; }
+            if (a->wram[i] != b->wram[i] && !passed_over(i)) { printf(" $%04X %02X not %02X", 0x2000 + i, b->wram[i], a->wram[i]); k++; }
         for (int i = 0; what[1] && i < 0x8000; i++)
             if (a->vram[i] != b->vram[i]) { printf(" video %04X %04X not %04X", i, b->vram[i], a->vram[i]); break; }
         for (int i = 0; what[5] && i < 0x30000; i++)

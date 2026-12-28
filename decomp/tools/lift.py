@@ -3,6 +3,7 @@ checker runs for those not written by hand yet.
 
     python decomp/tools/lift.py                 all of them into work/decomp/gen/lifted (never in the repo)
     python decomp/tools/lift.py 70_A313 ...     print those functions
+    python decomp/tools/lift.py --port [DIR]    decomp/port: what the port needs to know about the functions in decomp/src
 
 Registers become local variables, flags become conditions, what is pushed becomes locals, branches become
 if/while. Each step keeps the meaning exactly: memory is written in the same order with the same values.
@@ -26,7 +27,7 @@ sys.path[:0] = [str(Path(__file__).parent)]
 import scratch  # noqa: E402
 from program import (BIOS, BRANCH, CALL, F, HALT, INDIRECT, JUMP, REGS, RET, bios_effect, group_effect, is_bios, program,  # noqa: E402
                      tail_targets)
-from tracedata import patiently, put, WORK  # noqa: E402
+from tracedata import ROOT, patiently, put, WORK  # noqa: E402
 
 K = lambda n: ("k", n)
 V = lambda s: ("v", s)
@@ -1346,13 +1347,13 @@ class Names:
     """the functions' names, from decomp/config/functions.tsv (id, name). While they are being given, the code's symbols
     stay f_<id> and names.h turns each name into that; with REAL_NAMES set, they are the names."""
 
-    def __init__(self):
+    def __init__(self, real=False):
         cfg = Path(__file__).resolve().parents[1] / "config"
         rows = lambda n: [r.split("\t") for r in patiently((cfg / n).read_text).split("\n") if r and r[0] != "#"] if (cfg / n).exists() else []
         self.fn = {r[0]: r[1] for r in rows("functions.tsv")}
         self.before = {r[0]: r[2].split() for r in rows("functions.tsv") if len(r) > 2}      # names it had: still good
         self.id = {n: i for i, ns in self.before.items() for n in ns} | {n: i for i, n in self.fn.items()}
-        self.real = bool(os.environ.get("REAL_NAMES"))
+        self.real = real or bool(os.environ.get("REAL_NAMES"))
         self.used = set()
         # functions written by hand in decomp/src take the place of lifted ones; and what they use of the RAM
         text = "".join(p.read_text(encoding="utf-8") for p in sorted((cfg.parent / "src").rglob("*.c")))
@@ -1361,7 +1362,8 @@ class Names:
 
     def symbol(self, name):
         """a name in the source -> the symbol it is"""
-        return name if self.real or name not in self.id else "f_" + self.id[name]
+        i = self.id.get(name, name[2:] if name.startswith("f_") else None)
+        return name if i is None else self.fn.get(i, "f_" + i) if self.real else "f_" + i
 
     def function(self, f):
         return self.fn.get(f.id, "f_" + f.id) if self.real else "f_" + f.id
@@ -1660,9 +1662,10 @@ TIMES = Path(__file__).resolve().parents[1] / "config/time.tsv"      # by check.
 USUAL_TIME = "12, 70"
 
 
-def write(fs, names, out, files=16):
+def write(fs, names, out, files=16, port=False):
     """All functions as C files in `out`, with game.h's tables of which is where. For one that isn't lifted,
-    a stub that runs the original."""
+    a stub that runs the original. port: what the port is built with, all functions being in decomp/src, by their
+    names (decomp/port: functions.h and bindings.c; no code of the game, only where on the disc each function is)."""
     out.mkdir(parents=True, exist_ok=True)
     used = set()
     got = everything(fs, used)
@@ -1699,11 +1702,12 @@ def write(fs, names, out, files=16):
             c = for_wide(f, c, found)
         forms |= set(re.findall(r"\bcall_at_(\w+)\(", c))
         text.append(c)
-    by_hand = {n[2:9] for n in names.by_hand}
-    names.write_header(out / "names.h")
+    by_hand = {f.id[:7] for f in fs if names.function(f) in names.by_hand}
+    if not port:
+        names.write_header(out / "names.h")
     if lost := [r for r in WIDE_PLACES if tuple(r) not in found and r[0] not in by_hand]:
         raise SystemExit(f"wide.tsv: not in the code: {lost}")
-    heads = ['/* written by lift.py --write */', '#pragma once', '#include "game.h"', ""]
+    heads = [f"/* {'All functions, by address. Written by tools/lift.py --port' if port else 'written by lift.py --write'} */", '#pragma once', '#include "game.h"', ""]
     heads += [f"#define {k}_{a:04X} {f'(*at_ram(0x{a & 0x1FFF:04X}))' if k == 'B' else f'at_ram(0x{a & 0x1FFF:04X})'}" for k, a in sorted(used)]
     heads.append("#define call_at(at) ((void)call_regs(at, (Regs){0}))")
     for q in sorted(forms):
@@ -1715,9 +1719,13 @@ def write(fs, names, out, files=16):
         heads.append(f"static inline {typ(ret) if ret else 'void'} card_{n}({a}) {{ {body}{f'return r.{ret};' if ret else '(void)r;'} }}")
     heads += ["", *(pr.head(f) + ";" for f in fs), ""]
     save = lambda n, t: (out / n).write_text(t, newline="\n") if not (out / n).exists() or (out / n).read_text() != t else None
-    save("lifted.h", "\n".join(heads))
+    save("functions.h" if port else "lifted.h", "\n".join(heads))
+    if port and text:
+        print(len(text), "functions aren't in decomp/src yet: part*.c")
     size = len(text) // files + 1
     for k in range(files):
+        if port and not text:
+            break
         save(f"part{k:02d}.c", '#include "view.h"\n#include "lifted.h"\n\n' + "\n\n".join(text[k * size:(k + 1) * size]) + "\n")
     spans, places, rows = [], [], []
     lifted = {n for n, c, why in got if c is not None}
@@ -1756,7 +1764,12 @@ def write(fs, names, out, files=16):
     places.sort()
     twice = Counter((p[0], p[4]) for p in places)
     twice = [k for k, v in twice.items() if v > 1]
-    save("glue.c", "\n".join(['#include "lifted.h"', "", "#ifdef CHECK", "#define LOST(q) r->q = LEFTOVER(q)", "#else", "#define LOST(q) (void)0      /* nobody is known to want it: as it was */", "#endif", "", *glue, "", "const Span spans[] = {", *(f"    {{0x{o & 0xFFFF:04X}, {l}}}," for o, l in spans), "};", "",
+    top = ['#include "lifted.h"', "", "#ifdef CHECK", "#define LOST(q) r->q = LEFTOVER(q)", "#else", "#define LOST(q) (void)0      /* nobody is known to want it: as it was */", "#endif", "", *glue]
+    if port:
+        top = ["/* Where the original's functions are and what runs for them (game.h: Place, Function, Span). Written by tools/lift.py --port:",
+               " * their addresses, the lengths of their code and a sum of it, by which the port knows it when it is loaded. */", '#include "functions.h"', "",
+               *(re.sub(r" LOST\(\w\);", "", g).replace("(Regs *r) { ", "(Regs *r) { (void)r; ") for g in glue)]
+    save("bindings.c" if port else "glue.c", "\n".join([*top, "", "const Span spans[] = {", *(f"    {{0x{o & 0xFFFF:04X}, {l}}}," for o, l in spans), "};", "",
                               "const Place places[] = {", *(f"    {{0x{pc:04X}, {s}, {m}, {n}, 0x{b:02X}, 0x{h:016X}ull, {g}}}," for pc, s, m, n, h, g, b in places), "};",
                               f"const int n_places = {len(places)}, n_functions = {len(fs)};", "const Function functions[] = {", *rows, f'    {{"", 0, 0, 0, 0, 0, 0, {len(calls)}, 0, 0, 0}}', "};",
                               "const u16 calls[] = {", *("    " + ", ".join(map(str, calls[k:k + 20])) + "," for k in range(0, len(calls), 20)), "};", ""]))
@@ -1766,6 +1779,9 @@ def write(fs, names, out, files=16):
 def main():
     fs = scratch.solve(program())
     names = Names()
+    if "--port" in sys.argv:
+        out = ROOT / "decomp/port" if len(sys.argv) < 3 else Path(sys.argv[2])
+        return write(fs, Names(True), out, port=True)
     if "--write" in sys.argv:
         return write(fs, names, WORK / "gen" / "lifted")
     want = [a for a in sys.argv[1:] if a[0] != "-"]

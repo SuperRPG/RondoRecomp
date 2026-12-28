@@ -750,6 +750,7 @@ int main(int argc, char **argv)
         if (seeds_path && recomp_write_misses(seeds_path)) printf("Seeds written to %s\n", seeds_path);
         if (misses_path && recomp_write_misses(misses_path)) printf("Misses written to %s\n", misses_path);
     }
+    if (replay) printf("The game's own frames: up to %u, in %llu screens%s", replay_frame(), (unsigned long long)(pce.frame - (uint64_t)start_frame), "\n");
     if (skip_cine) printf("Cinematic frames run with input ignored: %ld\n", skipped);
     if (pce.frame > (uint64_t)start_frame)
         printf("Master clock: %.1f cycles a frame over this run (nominal %d)\n",

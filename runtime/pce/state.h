@@ -20,9 +20,12 @@ void pce_state_capture(const Pce *p, uint8_t *out);
 /* Restore a captured state into p, keeping p's host-side fields. */
 void pce_state_restore(Pce *p, const uint8_t *in);
 
-/* Memory of the host's that goes with the machine's states: up to eight pieces, always the same ones in the same order,
+/* Memory of the host's that goes with the machine's states: a few pieces, always the same ones in the same order,
  * 100 KB in all. In files it is a part of its own, which older versions pass over; all zero after a state without it. */
 void pce_add_state_extra(void *bytes, size_t size);
+/* The runtime's own: time the native code (pce_set_native) is yet to take, the sprites added to the game's. */
+void pce_timing_goes_with_states(void);
+void vdc_sprites_go_with_states(void);
 
 /* Save-state files: header (format, state size, disc id) + delta-coded snapshot. */
 bool pce_state_save(const Pce *p, const char *path, uint64_t disc_id, char *err, int err_len);

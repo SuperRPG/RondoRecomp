@@ -6,7 +6,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-WORK = ROOT / "work" / "decomp"
+WORK = Path(os.environ.get("RONDO_WORK") or ROOT / "work" / "decomp")
 TRACE = WORK / "trace"
 INSN = struct.Struct("<HBB7sBII4xQ6H4x")   # trace.c's Insn
 FLOW = struct.Struct("<HBB7sBII4B24x")       # the same, with what flow.h found

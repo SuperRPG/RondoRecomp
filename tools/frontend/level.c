@@ -186,10 +186,11 @@ static const Screens *screens_of(int layer, int page, uint64_t rows)
 typedef struct { uint64_t rows; int from, to, lo, hi, page, back, on; uint32_t gen; uint64_t since; } Repeat;      /* screens; cells */
 static uint64_t layer_rows[LAYERS], layer_rows_now[LAYERS];       /* level rows (mod 64) each shows: last picture's, this one's */
 
+static Repeat repeats[LAYERS];
+
 static const Repeat *repeat_of(int layer, int x, int cy, const Screens *k)
 {
-    static Repeat known[LAYERS];
-    Repeat *q = &known[layer];
+    Repeat *q = &repeats[layer];
     int page = cy >> 5, lo = (x >> 8) + ((x & 255) >= 128 ? 1 : 0), hi;
     if (!screen_at(lo, page)) lo = x >> 8;
     if (!screen_at(lo, page)) return NULL;
@@ -362,7 +363,8 @@ void level_goes_with_states(void)
     pce_add_state_extra(grid, sizeof grid);
     pce_add_state_extra(&where, sizeof where);
     pce_add_state_extra(shown, sizeof shown);
-    pce_add_state_extra(layer_rows, sizeof layer_rows);
+    pce_add_state_extra(layer_rows_now, sizeof layer_rows_now);
+    pce_add_state_extra(repeats, sizeof repeats);
 }
 
 void level_sides(Pce *p, bool on)

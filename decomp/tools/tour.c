@@ -176,10 +176,18 @@ static void redo(int i, const char *name)
     for (int y = 0; y < m.vdc.fb_h; y++) for (int x = 0; x < m.vdc.fb_w; x++) h = (h ^ m.vdc.fb[y * PCE_FB_MAX_W + x]) * 1099511628211ull;
     if (!again) {
         had[n].picture = h;
+        if (n < 4) {
+            snprintf(path, sizeof path, "%s_first%d.png", name, n);
+            png_write_argb(path, m.vdc.fb, m.vdc.fb_w, m.vdc.fb_h, PCE_FB_MAX_W);
+        }
         memcpy(had[n].ram, m.wram, sizeof m.wram);
     } else {
         bool other = memcmp(had[n].ram, m.wram, sizeof m.wram);
-        if (had[n].picture != h && ++other_pictures <= 6) printf("REDO room %02X_%02X frame %d (%u): another picture\n", m.wram[0xA2], m.wram[0x83], n, logic);
+        if (had[n].picture != h && ++other_pictures <= 6 && n < 4) {
+            snprintf(path, sizeof path, "%s_again%d.png", name, n);
+            png_write_argb(path, m.vdc.fb, m.vdc.fb_w, m.vdc.fb_h, PCE_FB_MAX_W);
+        }
+        if (had[n].picture != h && other_pictures <= 6) printf("REDO room %02X_%02X frame %d (%u): another picture\n", m.wram[0xA2], m.wram[0x83], n, logic);
         if (other && ++other_ram <= 2) {
             printf("REDO room %02X_%02X frame %d (%u): another RAM:", m.wram[0xA2], m.wram[0x83], n, logic);
             for (int k = 0, told = 0; k < 0x2000 && told < 12; k++)

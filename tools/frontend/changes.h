@@ -10,6 +10,7 @@
 #include "pce/pce.h"
 
 void changes_go_with_states(void);
+void changes_loaded(void);             /* one was loaded */
 /* From now on (off: no longer) for `p`. */
 void changes_keep(Pce *p, bool on);
 /* A room starts: it is as the level has it. (But where the game hasn't drawn it anew: the last bosses, one after
