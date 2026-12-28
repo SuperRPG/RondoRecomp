@@ -1622,9 +1622,16 @@ def write(fs, names, out, files=16):
         save(f"part{k:02d}.c", '#include "lifted.h"\n\n' + "\n\n".join(text[k * size:(k + 1) * size]) + "\n")
     spans, places, rows = [], [], []
     lifted = {n for n, c, why in got if c is not None}
+    # which may wait for the next screen: idle() in it, or in what it calls or goes on to
+    waits = {fs[n] for n, c, why in got if c and "idle();" in c}
+    more = True
+    while more:
+        new = {f for f in fs if f not in waits and any(g in waits for ts in [*f.calls.values(), *f.targets.values()] for g in ts)}
+        waits |= new
+        more = bool(new)
     for n, f in enumerate(fs):
         ret, ptrs, args = form(f)
-        rows.append(f'    {{"{names.function(f)}", {bits(f.uses)}, {bits(f.out)}, {bits(f.kept)}, {int(f.interrupts) | (n in lifted) * 2}, {f.pulls}, (void *){names.function(f)}}},')
+        rows.append(f'    {{"{names.function(f)}", {bits(f.uses)}, {bits(set(f.out) | {r for r, v in f.known.items() if r in f.maydef and v[0] in "kmin"})}, {bits(f.kept)}, {int(f.interrupts) | (n in lifted) * 2 | (f in waits) * 4}, {f.pulls}, (void *){names.function(f)}}},')
         for j, p in enumerate(f.places):
             code = [(pc, b) for pc, b in f.raw[p]["ins"] if pc >> 13 == p[0] >> 13]
             sp = []
@@ -1635,7 +1642,11 @@ def write(fs, names, out, files=16):
                     sp.append([pc - p[0], len(b)])
             lost = [f" r->{r} = LEFTOVER({r});" for r in REGS if r in f.maydef and r not in f.out and f.known.get(r, ("lost",))[0] == "lost"]
             a = [f"r->{r}" for r in args] + [f"0x{v[j]:04X}" for v in f.params] + [f"&r->{r}" for r in ptrs]
-            glue.append(f"static void g_{n}_{j}(Regs *r) {{ {f'r->{ret} = ' if ret else ''}{names.function(f)}({', '.join(a)});{''.join(lost)} }}")
+            # what C callers know without being given it, the original's want in its register
+            told = {r: v for r, v in f.known.items() if r in f.maydef and r not in f.out and v[0] in "kmin"}
+            lost += [f" r->{r} = {f'0x{v[1]:02X}' if v[0] == 'k' else f'rd(0x{v[1]:04X})' if v[0] == 'm' else 'in.' + v[1]};" for r, v in told.items()]
+            was = "Regs in = *r; " if any(v[0] == "in" for v in told.values()) else ""
+            glue.append(f"static void g_{n}_{j}(Regs *r) {{ {was}{f'r->{ret} = ' if ret else ''}{names.function(f)}({', '.join(a)});{''.join(lost)} }}")
             places.append((p[0], len(spans), len(sp), n, fnv(b"".join(b for _, b in code)), f"g_{n}_{j}"))
             spans += sp
     places.sort()

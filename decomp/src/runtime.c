@@ -107,10 +107,12 @@ static Regs get(void)
 void push(u8 v) { ram[0x100 + G->cpu.s--] = v; }
 u8 pull(void) { return ram[0x100 + ++G->cpu.s]; }
 
+long card_cycles;
+
 Regs card(int n, Regs r)
 {
     put(&r);
-    bios_hle_call(G, n);
+    card_cycles += bios_hle_call(G, n);
     return get();
 }
 

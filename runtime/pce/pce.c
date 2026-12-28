@@ -310,6 +310,17 @@ static bool creates_entry(uint8_t op)
     }
 }
 
+static int (*native_call)(Pce *p);
+/* Raster interrupts change the picture at their line: what runs in them takes the time it always
+ * took, so none of it is given to native_call. The stack pointer before the one under way, or -1. */
+static int raster_s = -1;
+static bool in_raster(const Pce *p)
+{
+    if (raster_s >= 0 && p->cpu.s >= raster_s) raster_s = -1;
+    return raster_s >= 0;
+}
+void pce_set_native(int (*call)(Pce *p)) { native_call = call; }
+
 /* run the CPU (and HLE) up to master clock `end` */
 static void run_until(Pce *p, uint64_t end)
 {
@@ -326,6 +337,13 @@ static void run_until(Pce *p, uint64_t end)
         c->irq_pending = lines & (uint8_t)~p->irq_disable;
         bool irq = c->irq_pending && !(c->p & HU_FLAG_I);
         if (p->at_entry && !irq && p->on_entry) p->on_entry(p, p->on_entry_ctx);
+        if (p->at_entry && !irq && native_call && !in_raster(p)) {
+            int n = native_call(p);
+            if (n >= 0) {
+                advance(p, n * 3);
+                continue;
+            }
+        }
 
         if (native && !irq && !(c->p & HU_FLAG_T)) {
             const RecompChunk *k = recomp_lookup(c);
@@ -341,6 +359,7 @@ static void run_until(Pce *p, uint64_t end)
             }
         }
         if (p->at_entry && !irq) recomp_note_miss(c);
+        if (irq && native_call && !in_raster(p) && !(c->irq_pending & HU_TIRQ) && !(p->vdc.status & VDC_ST_VD)) raster_s = c->s;
         if (irq) p->irq_taken[(c->irq_pending & HU_TIRQ) ? 2 : (c->irq_pending & HU_IRQ1) ? 1 : 0]++;
         if (p->on_step) p->on_step(p, p->on_step_ctx);
         const uint8_t *pg = c->page_ptr[c->mpr[c->pc >> 13]];
@@ -422,6 +441,9 @@ void pce_audio_render(Pce *p, int16_t *out, int frames)
 static int extra_lines;
 void pce_set_extra_cpu(int lines) { extra_lines = lines < 0 ? 0 : lines > 263 ? 263 : lines; }
 
+static bool extra_at_blank;
+void pce_set_extra_at_blank(bool on) { extra_at_blank = on; }
+
 static void run_free(Pce *p, int master)
 {
     HuC6280 *c = &p->cpu;
@@ -438,6 +460,13 @@ static void run_free(Pce *p, int master)
         c->irq_pending = lines & (uint8_t)~p->irq_disable;
         bool irq = c->irq_pending && !(c->p & HU_FLAG_I);
         if (p->at_entry && !irq && p->on_entry) p->on_entry(p, p->on_entry_ctx);
+        if (p->at_entry && !irq && native_call && !in_raster(p)) {
+            int n = native_call(p);
+            if (n >= 0) {
+                master -= n * 3;
+                continue;
+            }
+        }
         if (p->on_step) p->on_step(p, p->on_step_ctx);
         const uint8_t *pg = c->page_ptr[c->mpr[c->pc >> 13]];
         uint8_t op = pg ? pg[c->pc & 0x1FFF] : 0xEA;
@@ -453,12 +482,13 @@ void pce_run_frame(Pce *p)
         p->line = line;
         vdc_line_start(&p->vdc, line);
         uint64_t end = p->master + PCE_MASTER_PER_LINE;
-        if (line == p->vdc.display_end && extra_lines) run_free(p, extra_lines * PCE_MASTER_PER_LINE);
+        if (line == p->vdc.display_end && extra_lines && !extra_at_blank) run_free(p, extra_lines * PCE_MASTER_PER_LINE);
         if (line == p->vdc.display_end) {
             /* vertical blank half a line in, after the raster compare's interrupt has read
              * the status (vdc_vblank) */
             run_until(p, p->master + PCE_MASTER_PER_LINE / 2);
             vdc_vblank(&p->vdc);
+            if (extra_lines && extra_at_blank) run_free(p, extra_lines * PCE_MASTER_PER_LINE);
         }
         run_until(p, end);
         if (p->master > end) sound_hold(&p->snd, p->master - end);   /* the line's overrun: no sound time */

@@ -22,19 +22,21 @@ LIFTED = WORK / "gen" / "lifted"
 EXE = WORK / "bin" / "check.exe"
 RUNTIME = """runtime/cpu/huc6280.c runtime/cpu/huc6280_info.c runtime/pce/pce.c runtime/pce/video.c runtime/pce/disc.c runtime/pce/chd.c
     runtime/pce/discid.c runtime/pce/bios_hle.c runtime/pce/kanji_font.c runtime/pce/bram.c runtime/pce/sound.c runtime/pce/state.c
-    runtime/recomp/dispatch.c runtime/recomp/recomp_none.c third_party/lzma/LzmaDec.c decomp/src/runtime.c decomp/tools/check.c""".split()
+    runtime/recomp/dispatch.c runtime/recomp/recomp_none.c runtime/util/png.c third_party/lzma/LzmaDec.c decomp/src/runtime.c""".split()
 
 
-def build(why=False):
-    """the checker; `why`: with every entry recorded, for --why"""
-    obj = WORK / ("obj_why" if why else "obj")
+def build(why=False, tool="check"):
+    """the checker; `why`: with every entry recorded, for --why. Or another tool, with the C as the port runs it"""
+    obj = WORK / ("obj_why" if why else "obj" if tool == "check" else "obj_port")
     obj.mkdir(exist_ok=True)
-    exe = WORK / "bin" / "why.exe" if why else EXE
-    flags = ["-O1", "-w", "-Iruntime", "-Ithird_party/lzma", "-Idecomp/include", f"-I{LIFTED}", "-I" + str(WORK / "gen"), "-DCHECK"] + (["-DWHY"] if why else [])
+    exe = WORK / "bin" / ("why.exe" if why else f"{tool}.exe")
+    flags = ["-O1", "-w", "-Iruntime", "-Ithird_party/lzma", "-Idecomp/include", f"-I{LIFTED}", "-I" + str(WORK / "gen")]
+    flags += ["-DCHECK"] if tool == "check" else []
+    flags += ["-DWHY"] if why else []
     newest = lambda *fs: max(Path(f).stat().st_mtime for f in fs)
     game = newest(ROOT / "decomp/include/game.h", *(ROOT / "runtime").rglob("*.h"))
     todo, objs = [], []
-    for f in [ROOT / r for r in RUNTIME] + sorted(LIFTED.glob("*.c")) + [p for p in sorted((ROOT / "decomp/src").rglob("*.c")) if p.name != "runtime.c"]:
+    for f in [ROOT / r for r in RUNTIME + [f"decomp/tools/{tool}.c"]] + sorted(LIFTED.glob("*.c")) + [p for p in sorted((ROOT / "decomp/src").rglob("*.c")) if p.name != "runtime.c"]:
         o = obj / (f.stem + ".o")
         objs.append(o)
         need = max(game, newest(f), newest(LIFTED / "lifted.h") if f.parent == LIFTED or "decomp" in f.parts else 0)

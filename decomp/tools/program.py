@@ -709,6 +709,8 @@ def solve_known(funcs):
                     continue
                 if card:
                     st = {r: None if r in bios_effect(card)[1] else x for r, x in st.items()}
+                elif b.term == "dispatch" and b.ins[-1].mode == "ind":
+                    st = dict.fromkeys(st)         # a pointer in RAM: not all it can reach is known
                 elif ts is not None:
                     st = after_call(st, ts, None)
                 for r in REGS:
@@ -1099,7 +1101,14 @@ def solve(funcs, grant=True):
                 for f, site in sites:
                     if site not in f.ran_ins or any(at not in h.ran_ins for h, at in readers(f, site, r)):
                         more.add((g, r))
-        if not more or not grant:
+        # seen read after it, but by no caller known here (one that gets there by RTS, say): given as well
+        unasked = [(g, F(g.seen[1] & g.maydef) - g.out - F(g.known)) for g in funcs if g.seen]
+        unasked = [(g, rs) for g, rs in unasked if rs]
+        for g, rs in unasked:
+            g.out = g.out | rs
+        if unasked:
+            print("given, though no known caller asks:", len(unasked), file=sys.stderr)
+        if not (more or unasked) or not grant:
             break
         for g, r in more:
             g.seen = (g.seen[0], g.seen[1] | {r}, *g.seen[2:])

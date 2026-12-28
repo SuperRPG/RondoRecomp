@@ -72,6 +72,7 @@ Regs call_regs(u16 at, Regs r);
 Regs run_original(u16 at, Regs r);
 /* a System Card call */
 Regs card(int n, Regs r);
+extern long card_cycles;             /* the time those took, added up */
 
 /* ---- which function is where: written by lift.py --write ---- */
 typedef struct { u16 off, len; } Span;
@@ -83,7 +84,7 @@ typedef struct {
 /* takes, gives, kept: registers, bits a x y c z n v. flags: 1 it ends an interrupt. below: how many bytes
    it pulls that those before it pushed */
 typedef struct { const char *name; u8 takes, gives, kept, flags, below; void *code; } Function;
-enum { FN_RTI = 1, FN_IN_C = 2 };
+enum { FN_RTI = 1, FN_IN_C = 2, FN_WAITS = 4 };     /* FN_WAITS: it may wait for the next screen (idle) */
 extern const Span spans[];
 extern const Place places[];
 extern const int n_places, n_functions;
