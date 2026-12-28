@@ -75,6 +75,10 @@ static int call(Pce *p)
     uint8_t s = p->cpu.s, bank = p->cpu.mpr[pc >> 13];
     int n = decomp_call(p);
     in_c += n >= 0;
+    if (tracing && n < 0) {
+        const Place *q = place_at(pc);
+        if (q) printf("%02X:%04X stays: %s, flags %d\n", bank, pc, functions[q->function].name, functions[q->function].flags);
+    }
     if (tracing && n >= 0) printf("%02X:%04X stack %02X -> %02X:%04X stack %02X\n", bank, pc, s, p->cpu.mpr[p->cpu.pc >> 13], p->cpu.pc, p->cpu.s);
     return n;
 }
@@ -180,7 +184,7 @@ int main(int argc, char **argv)
         if (automatic) m[k].wram[0x37] = 1;          /* the game's own area change */
     }
     uint8_t hold = 0;
-    uint32_t until = 0, compared = 0, same = 0, apart = 0, late = 0, last = head[0], i;
+    uint32_t until = 0, compared = 0, same = 0, late = 0, last = head[0], i;
     for (i = 0; i < frames && (automatic || logic[0] < n_pads); i++) {
         if (automatic) {                             /* trace.c's player */
             for (int k = 0; k < 2; k++) {
@@ -207,20 +211,18 @@ int main(int argc, char **argv)
         if (getenv("TRACE_C") && i < 2) tracing = true;
         frame(1);
         tracing = false;
-        const Snap *q = &at[0][logic[0] & 3], *r = &at[1][logic[0] & 3];
-        if (logic[0] == last) {                      /* loading, or a logic frame that takes longer */
-            if (logic[1] <= logic[0] + 1) continue;
-        } else if (r->logic == logic[0]) {
-            last = logic[0];
-            compared++;
-            if (compare(i, q, r)) { same++; continue; }
-        } else if (logic[1] < logic[0] && ++apart < 8) continue;
-        if (r->logic != logic[0]) {
+        uint32_t both = logic[0] < logic[1] ? logic[0] : logic[1];
+        const Snap *q = &at[0][both & 3], *r = &at[1][both & 3];
+        if (both == last || q->logic != both || r->logic != both) {      /* loading, or one is behind */
+            if (logic[0] < logic[1] + 3 && logic[1] < logic[0] + 3) continue;
             late++;
             if (shown++ < 12) printf("frame %u: out of step, logic %u and %u, mode %02X/%02X\n", i, logic[0], logic[1], m[0].wram[0x30], m[0].wram[0x31]);
+        } else {
+            last = both;
+            compared++;
+            if (compare(i, q, r)) { same++; continue; }
         }
         last = logic[0];
-        apart = 0;
         pce_state_capture(&m[0], state);
         pce_state_restore(&m[1], state);
         places_changed();

@@ -359,7 +359,11 @@ static void run_until(Pce *p, uint64_t end)
             }
         }
         if (p->at_entry && !irq) recomp_note_miss(c);
-        if (irq && native_call && !in_raster(p) && !(c->irq_pending & HU_TIRQ) && !(p->vdc.status & VDC_ST_VD)) raster_s = c->s;
+        if (irq && native_call && !(c->irq_pending & HU_TIRQ)) {
+            /* the blank can come before the last line's raster interrupt is done: the game's frame starts */
+            if (p->vdc.status & VDC_ST_VD) raster_s = -1;
+            else if (!in_raster(p)) raster_s = c->s;
+        }
         if (irq) p->irq_taken[(c->irq_pending & HU_TIRQ) ? 2 : (c->irq_pending & HU_IRQ1) ? 1 : 0]++;
         if (p->on_step) p->on_step(p, p->on_step_ctx);
         const uint8_t *pg = c->page_ptr[c->mpr[c->pc >> 13]];
@@ -488,7 +492,7 @@ void pce_run_frame(Pce *p)
              * the status (vdc_vblank) */
             run_until(p, p->master + PCE_MASTER_PER_LINE / 2);
             vdc_vblank(&p->vdc);
-            if (extra_lines && extra_at_blank) run_free(p, extra_lines * PCE_MASTER_PER_LINE);
+            if (extra_lines && extra_at_blank) run_free(p, 4 * extra_lines * PCE_MASTER_PER_LINE);
         }
         run_until(p, end);
         if (p->master > end) sound_hold(&p->snd, p->master - end);   /* the line's overrun: no sound time */
