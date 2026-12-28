@@ -157,11 +157,19 @@ def main():
     (WORK / "check.tsv").write_text("".join(f"{m}\t{tried[m]}\t{failed[m]}\t{stuck[m]}\t{hang[m]}\t{note.get(m, '')}\n" for m in names))
     if "--learn" in args:
         learn(learned)
+    from lift import Names
+    from program import program
+    label = Names()
+    fs = {label.function(f): f for f in program()}
+    if not opt("--only") and not opt("--part"):
+        rest = {m: f for m, f in fs.items() if m not in good and m not in bad}
+        below = lambda f: {g for ts in [*f.calls.values(), *f.targets.values()] for g in ts}
+        within = {g for m in good for g in below(fs[m])}
+        ran = {m for m, f in rest.items() if f.ran}
+        direct = {m for m in ran if fs[m] in within}
+        print(f"never tested on their own: {len(rest)} of {len(fs)}; {len(ran)} of them ran in the recordings, {len(direct)} of those are called by tested ones")
+        (WORK / "untested.tsv").write_text("".join(f"{m}\t{'called by tested' if m in direct else 'ran' if m in ran else 'never ran'}\n" for m in sorted(rest)))
     if bad:                               # those that call no other that is wrong come first: the causes
-        from lift import Names
-        from program import program
-        label = Names()
-        fs = {label.function(f): f for f in program()}
         wrong = {fs[m] for m in bad}
         below = lambda f: {g for ts in [*f.calls.values(), *f.targets.values()] for g in ts}
         first = [m for m in bad if not (below(fs[m]) - {fs[m]}) & wrong]

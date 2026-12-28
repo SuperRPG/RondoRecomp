@@ -307,7 +307,7 @@ int main(int argc, char **argv)
         bool hung = false;
         for (int i = 6; i < argc; i++) hung |= !strcmp(argv[i], f->name);
         if (hung) continue;
-        if (!(f->flags & FN_IN_C) || f->flags & FN_RTI) continue;
+        if (!(f->flags & FN_IN_C)) continue;
         t = tally[at->function];
         if (t[2] >= 2) continue;                 /* it only ever waits */
         if (quick && t[0] - t[1] >= quick) continue;
@@ -396,6 +396,7 @@ int main(int argc, char **argv)
         } else {
             at->run(&mine);
             now_name = "";
+            if (f->flags & FN_RTI) G->cpu.p |= HU_FLAG_I;      /* RTI: the flags of the code it interrupted */
             keep(&B, mine);
             loose = 0;
             if (same(f, s) && kept) continue;

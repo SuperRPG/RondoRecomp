@@ -226,7 +226,7 @@ def stack_depths(f):
     """How deep the stack is before each instruction, counted from the function's entry: f.depth. Below it
     is only the return address: pulling that (PLA PLA RTS) returns to the caller's caller. f.twice: it does
     that on some of its ways. f.odd: what isn't understood."""
-    f.depth, f.odd, f.twice = {}, set(), False
+    f.depth, f.odd, f.twice, f.leaves = {}, set(), False, {}     # f.leaves: the depth at each block's end
     todo = [(None, 0, f.pc, 0)]
     while todo:
         b, k, pc, d = todo.pop()          # block b goes on to pc, as its k-th way
@@ -257,6 +257,7 @@ def stack_depths(f):
                 d -= 1
             elif mn == "TXS":
                 f.odd.add(("txs", i.addr))
+        f.leaves[b.pc] = d
         out = b.term in ("ret", "rti", "dispatch") or b.tail
         if out and d not in (0, -2):
             f.odd.add(("exit", d))
@@ -804,7 +805,7 @@ def settle_stacks(funcs):
         more = False
         for f in funcs:
             for b, k, ts, card in exits(f):
-                d = f.depth.get(b.ins[-1].addr)
+                d = f.leaves.get(b.pc)
                 if d is None:
                     continue
                 for e in {d} if ts is None or card else {d + e for g in ts for e in g.net if g is not f}:
@@ -813,13 +814,18 @@ def settle_stacks(funcs):
     # f.pulls: how many bytes it pulls that its callers pushed; f.interrupts: it ends an interrupt
     for f in funcs:
         f.pulls = -min(f.net) if f.net and max(f.net) < 0 and -2 not in f.net else 0
-        f.interrupts = any(b.term == "rti" for b in f.blocks.values())
+        f.ends = {b.term for b in f.blocks.values() if b.term in ("ret", "rti")}
     more = True
     while more:
         more = False
         for f in funcs:
-            if not f.interrupts and any(g.interrupts for b, k, ts, card in exits(f) for g in ts or ()):
-                f.interrupts = more = True
+            for b, k, ts, card in exits(f):
+                new = set().union({"ret"} if card else (), *(g.ends for g in ts or ())) - f.ends
+                if new:
+                    f.ends |= new
+                    more = True
+    for f in funcs:
+        f.interrupts = f.ends == {"rti"}
     low = {f for f in funcs if f.net and max(f.net) < 0 and -2 not in f.net}
     for f in funcs:
         for site, ts in f.calls.items():
@@ -828,13 +834,17 @@ def settle_stacks(funcs):
         for site, ts in f.targets.items():
             if ts - low:
                 ts -= {g for g in low if f.depth[site] + max(g.net) < 0}
-    while True:
-        led = {g for f in funcs for ts in [*f.calls.values(), *f.targets.values()] for g in ts if g is not f}
-        out = [f for f in funcs if f not in led and (f in low or f.odd and not f.ran or all(f.raw[p]["kinds"] == {"tail"} for p in f.places)
-                                                     or takes_table(f.mem.get, f.pc))]
-        if not out:
-            return
-        funcs[:] = [f for f in funcs if f not in out]
+    # pieces of others: seen first after a call's return, or only jumped to, and nothing kept leads there
+    piece = lambda f: (f in low or f.odd and not f.ran or all(f.raw[p]["kinds"] == {"tail"} for p in f.places) or takes_table(f.mem.get, f.pc)
+                       or f.net and max(f.net) < 0 and all(f.raw[p]["kinds"] <= {"tail", "ran"} for p in f.places))
+    todo = [f for f in funcs if not piece(f)]
+    keep = set(todo)
+    while todo:
+        f = todo.pop()
+        new = {g for ts in [*f.calls.values(), *f.targets.values()] for g in ts} - keep
+        keep |= new
+        todo += new
+    funcs[:] = [f for f in funcs if f in keep]
 
 
 def solve(funcs, grant=True):
