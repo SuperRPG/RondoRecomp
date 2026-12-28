@@ -81,6 +81,7 @@ void decomp_patched(Pce *p, int bank, int off, int len, bool after)
 }
 
 bool decomp_slows, decomp_in_play_only;
+void (*decomp_took)(int function, long accesses, long transfers);
 
 /* in play, or GAME OVER is shown over the level as it was left */
 static bool in_play(void) { return ram[0x30] == 5 || (ram[0x30] == 7 && ram[0x31] >= 1 && ram[0x31] <= 3); }
@@ -129,6 +130,13 @@ static void put_back(void)
 
 static void give_up(void) { longjmp(waited, 1); }
 
+/* what the original took for it, but for block transfers and the System Card */
+static long time_of(const Function *f)
+{
+    long cycles = f->time + accesses * f->per_access / 16;
+    return cycles > 0 ? cycles : 0;
+}
+
 /* What the original does at WORK: goes to the code for the object's kind. False: that is for the machine to do. */
 static bool works_in_c(u8 x, Regs *r)
 {
@@ -147,11 +155,12 @@ static bool works_in_c(u8 x, Regs *r)
     const Function *f = &functions[k->function];
     if (f->below) return false;                  /* (it ends the loop too) */
     if (f->flags & FN_WAITS && before.slot == NONE) keep(x);
-    long until_now = accesses;
+    long until_now = accesses, transfers = transfer_cycles;
     accesses = 0;
     *r = (Regs){.a = ram[1], .x = x, .y = y, .c = number >> 7};
     k->run(r);
-    objects_took += f->time + accesses * f->per_access / 16;
+    objects_took += time_of(f);
+    if (decomp_took) decomp_took(k->function, accesses, transfer_cycles - transfers);
     accesses = until_now;
     return true;
 }
@@ -198,7 +207,9 @@ static int run_objects(Pce *p, u8 x, bool called)
         hu_push_return(c, BACK - 1);
         c->pc = WORK;
     }
-    return (int)(card_cycles + (decomp_slows ? transfer_cycles + objects_took : 0));
+    const Function *f = &functions[place_at(LOOP)->function];
+    if (decomp_took && called && !moved) decomp_took((int)(f - functions), accesses, 0);
+    return (int)(card_cycles + (decomp_slows ? transfer_cycles + objects_took + time_of(f) : 0));
 }
 
 static bool is_loop(const Place *k)
@@ -234,7 +245,8 @@ int decomp_call(Pce *p)
     c->p = (u8)((c->p & (HU_FI | HU_FB)) | (r.c ? HU_FC : 0) | (r.z ? HU_FZ : 0) | (r.n ? HU_FN : 0) | (r.v ? HU_FV : 0));
     if (r.leave) c->s += 2;
     c->pc = hu_rts(c);
+    if (decomp_took) decomp_took(k->function, accesses, transfer_cycles);
     if (!decomp_slows) return (int)card_cycles;
     const Function *f = &functions[k->function];
-    return (int)(card_cycles + transfer_cycles + f->time + accesses * f->per_access / 16);
+    return (int)(card_cycles + transfer_cycles + time_of(f));
 }

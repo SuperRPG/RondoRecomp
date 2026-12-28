@@ -7,7 +7,7 @@
 --drafts: with the drafts (draft.py) of what isn't in decomp/src yet, in place of lift.py's plain C.
 --mine: only what these files of decomp/src define, with the drafts (draft.py) for all else: in the recorded states, and in ones that
 are made up. What fails there in the draft too isn't told: states can be made up that the game never has. (draft.py --all comes first.)
---quick N: only N states of a function in each part. --times: time.tsv gets how long the original's functions took. --learn: registers.tsv gets what was found out about registers (program.py's
+--quick N: only N states of a function in each part. --times: for times.py, how long the original's functions took. --learn: registers.tsv gets what was found out about registers (program.py's
 registers()); program.py and lift.py --write come next, and then another check. JOBS at a time (10). Results: work/decomp/check/<part>.txt, all together in work/decomp/check.tsv."""
 import os
 import re
@@ -235,32 +235,9 @@ def learn(found):
 
 
 def times(rows):
-    """writes decomp/config/time.tsv from (name, cycles, accesses): a time for the call and one for each access, for functions that
-    take a while and that lift.py's usual ones don't fit"""
-    from lift import USUAL_TIME, Names
-    from program import program
-    label = Names()
-    ids = {label.function(f): f.id for f in program()}
-    base, per = (int(v) for v in USUAL_TIME.split(","))
-    by, out = {}, []
-    for name, took, n in rows:
-        by.setdefault(name, []).append((took, n))
-    off = lambda b, p, q: sum(abs(t - b - n * p / 16) for t, n in q)
-    for name, q in sorted(by.items(), key=lambda r: ids[r[0]]):
-        total = sum(t for t, n in q)
-        if max(t for t, n in q) < 400 or off(base, per, q) < total * 0.15:
-            continue
-        # the line that is the least off, through the calls with the fewest and the most accesses' surroundings
-        rates = sorted({min(65535, round(16 * t / n)) for t, n in q if n} | {0, per})
-        best = None
-        for p in rates[::max(1, len(rates) // 24)]:
-            rest = sorted(t - n * p / 16 for t, n in q)
-            b = min(65535, max(0, round(rest[len(rest) // 2])))
-            if best is None or off(b, p, q) < best[0]:
-                best = off(b, p, q), b, p
-        out.append(f"{ids[name]}\t{best[1]}\t{best[2]}\n")
-    (ROOT / "decomp/config/time.tsv").write_text("# how long the original's functions take (check.py --times): cycles a call, and 16ths of one for each access to memory by address\n" + "".join(out), newline="\n")
-    print(len(out), "functions' times written")
+    """hands over (name, cycles, accesses) to times.py, as sums"""
+    from times import write_sums
+    write_sums("times_states.txt", [(f, 1, t, n, t * n, n * n, t * t) for f, t, n in rows])
 
 
 def main():

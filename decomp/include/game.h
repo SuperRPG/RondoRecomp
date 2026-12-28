@@ -42,6 +42,10 @@ static inline void set16(u8 *at, u16 value)
 
 /* The time the original's code took is reckoned from how often the C goes to memory (port.c, config/time.tsv). */
 extern long accesses, transfer_cycles;
+static inline void takes(int cycles) { transfer_cycles += cycles; }          /* more than its accesses say (config/time.tsv) */
+typedef struct { long accesses, cycles; } Spent;
+static inline Spent spent_so_far(void) { return (Spent){accesses, transfer_cycles}; }
+static inline void takes_no_more_than(Spent s) { accesses = s.accesses; transfer_cycles = s.cycles; }
 static inline u8 *at_ram(int at) { accesses++; return ram + at; }      /* what obj.kind[HERO] and obj.kind are */
 static inline u8 rd(u16 a) { accesses++; return hu_rd(&G->cpu, a); }
 static inline void wr(u16 a, u8 v) { accesses++; hu_wr(&G->cpu, a, v); }
@@ -104,8 +108,8 @@ typedef struct {
 /* own: scratch bytes it may leave as it likes, bits $2000-$2017 and $26FF-$2704: nobody reads them after it (tools/scratch.py).
  * takes, gives, kept: registers, bits a x y c z n v. flags: 1 it ends an interrupt. below: how many bytes
    it pulls that those before it pushed */
-typedef struct { const char *name; u8 takes, gives, kept, flags, below; void *code; int calls; u16 time, per_access; uint32_t own; } Function;
-/* time: in cycles, what the original took for a call; per_access: and for each time it went to memory, in 16ths (config/time.tsv).
+typedef struct { const char *name; u8 takes, gives, kept, flags, below; void *code; int calls; int time; u16 per_access; uint32_t own; } Function;
+/* time: in cycles, what the original took for a call (less than 0: with few accesses it is that much less); per_access: and for each time it went to memory, in 16ths (config/time.tsv).
    FN_WAITS: it may wait for the next screen (idle). */
 enum { FN_RTI = 1, FN_IN_C = 2, FN_WAITS = 4 };
 extern const Span spans[];

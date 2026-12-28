@@ -4,17 +4,26 @@
 [![downloads](https://img.shields.io/github/downloads/gminustwo/RondoRecomp/total?label=downloads&color=brightgreen)](https://github.com/gminustwo/RondoRecomp/releases)
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-support-FFDD00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/rengar)
 
-Static recompilation of *Castlevania: Rondo of Blood* (PC Engine Super CD-ROM²) into a native PC application.
+A PC port of *Castlevania: Rondo of Blood* (PC Engine Super CD-ROM²), built on a decompilation of the game: its code,
+written again as C you can read, change and build ([decomp/](decomp/README.md)).
 
-## Widescreen 16:9 (experimental)
+**No copyrighted assets are included. You need your own copy of the game.** Setup reads everything else (graphics, sound,
+levels) from it.
 
-Video > Widescreen (experimental) holds the widescreen options, each with a help line at the
-bottom of the menu.
+What runs: with the Japanese disc and with the English patch alike, the levels run on the decompiled code. The intro, the
+story scenes and the menus run on code that Setup recompiles from your disc, and so does the whole game with **Gameplay >
+Decompiled code** off or in RetroAchievements' hardcore mode.
 
-- **Widescreen** (off by default): shows more of the level on each side, 42 game pixels a
-  side with the TV's 4:3 pixels and 64 with square pixels (stretched the last 4% or so to fill
-  16:9). Background, enemies, items and Stage 2's rain fill the wider picture; the HUD and a
-  boss's health bar stay at the screen's edges; scenery the game drew only as wide as the 4:3
+## Widescreen: 16:9, 21:9 and 32:9
+
+Video > Widescreen holds the widescreen options, each with a help line at the bottom of the menu. The decompiled game knows
+how wide the picture is: the camera, the enemies, the weapons and the backgrounds go by it, and nothing is stretched. On the
+recompiled code (above) it ends at 16:9.
+
+- **Widescreen** (off by default): shows more of the level on each side, as much as your screen
+  is wide: with the TV's 4:3 pixels, 42 game pixels a side at 16:9, 99 on a 21:9 screen
+  (5120x2160) and 213 at 32:9. Background, enemies, items and Stage 2's rain fill the wider
+  picture; the HUD and a boss's health bar stay at the screen's edges; scenery the game drew only as wide as the 4:3
   screen is carried on (Stage 2's bridge). Off in RetroAchievements hardcore mode.
 - **Level ends** (on by default): at the start or end of a level, the extra width goes to the
   side the level continues on, so there's no black past the level's wall.
@@ -23,7 +32,7 @@ bottom of the menu.
 - **Room sides** (on by default): rooms that keep the 4:3 picture (boss rooms, shafts) show the
   room mirrored at each side, fading to black, instead of black bars.
 - **Open arenas** (on by default): boss rooms that lock the camera to one screen but have no
-  wall at their sides are played across the whole 16:9 picture, Richter free to walk to its
+  wall at their sides are played across the whole picture, Richter free to walk to its
   edges. So far: Stage 3's giant three-eyed skull, Stage 1's wyvern (its backdrop held
   still while it is fought, the clouds drifting on), and Dracula, both parts (the sea, the
   room coming back after the fight and the moon behind his window all held still; his
@@ -45,7 +54,7 @@ What widescreen also takes care of:
 - Enemies sent in from just past the screen's edges come from beyond the wider picture's
   edges, never popping in inside it.
 - Background objects (the figure on Stage 2's boss tower) stay where the game puts them.
-- GAME OVER: the frozen level and the continue screen are both 16:9.
+- GAME OVER: the frozen level and the continue screen are both wide.
 - Weapons hit enemies anywhere in the wider picture.
 - A room kept 4:3 beside an area hidden behind breakable blocks shows that area at its side,
   the blocks carried across it, until they break and the picture goes wide (Stage 1).
@@ -138,7 +147,7 @@ ISO/WAV/BIN tracks); everything derived from it goes to `work/`, which is git-ig
 - Sail sway (Video > Graphic enhancements, off by default): the purple sails on Stage 5's docks move in the wind, the long ones swaying, the short ones fluttering; on Stage 5's ship the gray sails move too, in a style picked at random each visit (only the picture changes)
 - All effects (at the top of Video > Graphic enhancements): turns every graphic enhancement on or off at once
 - Night sky (Video > Graphic enhancements, off by default): the stars over Stage 5's docks twinkle faintly, and about once a minute a small shooting star crosses the sky (only the picture changes)
-- 16:9 widescreen, with level ends and menus filled in rather than black, and your own art beside the title and stage map
+- Widescreen at 16:9, 21:9 and 32:9, with level ends and menus filled in rather than black, and your own art beside the title and stage map
 - Smooth scrolling (Video page, off by default): the scenery scrolls by fractions of a pixel, so it glides evenly when Richter walks instead of stepping 1, 1, 2 pixels (the PC Engine can only scroll by whole pixels). Richter, the HUD and the game itself are unchanged; only the picture changes
 - English subtitles for the original Japanese voices (Audio page, on by default): play the Japanese disc and the opening, the voiced story scenes, both endings and the bosses' lines are subtitled. The English patch is dubbed, so there only the few lines it leaves in Japanese are
 - Custom music: your own recordings (Ogg, MP3, FLAC or WAV) in place of the CD music, track by track (see [Custom music](#custom-music))
@@ -168,6 +177,8 @@ Findings so far: [docs/findings.md](docs/findings.md).
 
 ## Status
 
+- **Decompilation:** every function of the game that was found, 4,958 of them, is written in C and compared with the original
+  in recorded play. See [decomp/README.md](decomp/README.md).
 - **Static recompiler:** Setup recompiles the game's code from the player's disc into C and
   builds a native `rondo.exe` with a bundled Zig compiler. On a 20,000-frame run through
   Stage 0, 99.3% of CPU cycles run natively; 402,593 native chunk executions were checked
@@ -178,7 +189,7 @@ Findings so far: [docs/findings.md](docs/findings.md).
 - A gothic start screen (a candlelit town at night under a pale moon) and menus in arched
   gold-and-umber frames with blackletter titles, with controller, keyboard and mouse.
 - An in-game menu (F1 / Back): video modes for 4K, 16:9 and ultrawide screens (4:3 with
-  blurred sides, square pixels, stretch, integer scaling, sharp filtering), a 16:9 widescreen
+  blurred sides, square pixels, stretch, integer scaling, sharp filtering), a widescreen
   option (off by default) that shows more of the level on each side (with the picture moving
   over at level ends and the file select menus wide too),
   cinematic
@@ -222,6 +233,7 @@ and press Play: it runs Setup for you, and again after each update.
 
 ## Layout
 
+- `decomp/` the decompiled game (`src/`, `include/`), its bindings to the port (`port/`) and the tools that check it
 - `runtime/cpu/` HuC6280 interpreter and shared instruction semantics
 - `runtime/pce/` PC Engine system, video, disc (cue sheets, and .chd images read in place), backup RAM, System Card replacement
 - `runtime/recomp/` native-code dispatch and verification
@@ -238,6 +250,7 @@ and press Play: it runs Setup for you, and again after each update.
 
 RondoRecomp's own code is under the [MIT License](LICENSE), so it can be ported to other
 platforms, forked and reused, as long as the copyright notice comes along. The license
-covers none of the game: players supply their own copy, and nothing from it is in this
-repository or the releases. The third-party code and fonts included keep their own licenses
+covers the port, not the game or its code as written again in `decomp/`: the game is
+Konami's. Players supply their own copy, and none of its graphics, sound, text or levels are
+in this repository or the releases. The third-party code and fonts included keep their own licenses
 (`third_party/`, `tools/fonts/`, and `THIRD_PARTY.txt` in each release).

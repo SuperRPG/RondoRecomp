@@ -1,8 +1,8 @@
 """Builds lockstep.c with the C that lift.py wrote and plays every recorded part in it, original and C side by side.
 
-    python decomp/tools/lockstep.py <game.cue> [--auto] [--only NAME] [--key FILE or boot] [--frames N]
+    python decomp/tools/lockstep.py <game.cue> [--auto] [--times] [--only NAME] [--key FILE or boot] [--frames N]
 
-By default the parts of the recorded run (key to key); --auto: every stage step by itself. JOBS at a time (10)."""
+By default the parts of the recorded run (key to key); --auto: every stage step by itself. --times: also how long the original takes, for times.py. JOBS at a time (10)."""
 import os
 import subprocess
 import sys
@@ -36,15 +36,17 @@ def main():
         jobs = [("key", [exe, cue, opt("--key"), "--input", str(INPUT)] + ([opt("--frames")] if opt("--frames") else []))]
     jobs = [j for j in jobs if opt("--only") in (None, j[0])]
     (WORK / "lockstep").mkdir(exist_ok=True)
+    env, times = {**os.environ, **({"TIMES": "1"} if "--times" in args else {})}, []
 
     def one(j):
-        r = subprocess.run(j[1], capture_output=True, text=True, errors="replace")
+        r = subprocess.run(j[1], capture_output=True, text=True, errors="replace", env=env)
         (WORK / "lockstep" / f"{j[0]}.txt").write_text(r.stdout + r.stderr)
         return j[0], r
     total, what = Counter(), Counter()
     with ThreadPoolExecutor(int(os.environ.get("JOBS", JOBS))) as pool:
         for name, r in pool.map(one, jobs):
             lines = r.stdout.strip().split("\n")
+            times += [q.split("\t")[1:] for q in lines if q.startswith("TIME\t")]
             t = lines[-1].split("\t") if lines[-1].startswith("TOTAL") else None
             if not t:
                 print(f"{name}: ended early, {r.returncode & 0xFFFFFFFF:08X}: {lines[-1][:150]}")
@@ -58,6 +60,9 @@ def main():
                 print(f"{name}: {t[3]} of {t[2]} frames the same; {next((q for q in lines if q[:5] == 'frame'), '')[:230]}")
     print(", ".join(f"{v} {n}" for n, v in total.items()))
     print("different:", dict(+what))
+    if "--times" in args:
+        from times import write_sums
+        write_sums("times_auto.txt" if "--auto" in args else "times_run.txt", times)
 
 
 if __name__ == "__main__":

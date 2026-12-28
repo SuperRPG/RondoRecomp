@@ -8,6 +8,7 @@ enum {
     FLASHING = 0x10, OVERRIDE = 0x80, ADD = 0x40,    /* obj.palette: its palette in place of the pieces', or added */
     BELOW_SCREEN = 0x130, RIGHT_OF_SCREEN = 0x120,   /* as sprites count: 64 down, 32 right */
     LEAST_X = 0x81A1, MIRROR = 0x819F, PICTURES = 0x81A3, ORDERS = 0x81B5,       /* tables, in $72 */
+    PIECE_TAKES = 80,                                /* cycles, beyond what one that isn't seen takes */
     HUD = 0x57, WEAPON_ICON = 0x56, BOSS_BAR = 0x55, HUD_TYPE = 5, BAR_FROM = 216,
 };
 
@@ -50,14 +51,14 @@ static bool draw(u8 x)
     if (!view.on || r->every == 0 || r->kind != obj.kind[x]) return object_puts_sprites(x);
     int at = AT_X(x), camera = (layers.x_page[0] & 15) << 8 | layers.x[0];
     if (at + camera < r->end) object_puts_sprites(x);
-    long spent = accesses;                           /* (the others take the game no time) */
+    Spent spent = spent_so_far();                    /* (the others take the game no time) */
     for (int way = -1; way <= 1; way += 2)
         for (int d = way * r->every; at + d >= -64 - view.left && at + d < 256 + 64 + view.right; d += way * r->every) {
             round_from = d;
             if (at + d + camera < r->end) object_puts_sprites(x);
         }
     round_from = 0;
-    accesses = spent;
+    takes_no_more_than(spent);
     return false;
 }
 
@@ -83,9 +84,9 @@ void sprites_build(void)
         game.other = ++at;
         if (obj.picture[x] == 0 || (obj.palette[x] & FLASHING && !((x ^ game.ticks) & 1))) continue;
         game.self = x;
-        long spent = accesses;
+        Spent spent = spent_so_far();
         if (draw(x)) return;
-        if (table_full || beyond_the_game(x)) accesses = spent;
+        if (table_full || beyond_the_game(x)) takes_no_more_than(spent);
     }
     if (table_full || arg[7] == 0) return;
     for (int left = arg[7]; left >= 0; left--)
@@ -145,6 +146,7 @@ bool object_puts_sprites(u8 x)
                 if (table_full) {
                     vdc_more_sprite(py, px, tmp[2] << 8 | tmp[3], tmp[0] << 8 | tmp[1]);
                 } else {
+                    takes(PIECE_TAKES);
                     for (int word = 3; word >= 0; word--) {
                         io_wr(0x0002, tmp[word * 2 + 1]);
                         io_wr(0x0003, tmp[word * 2]);

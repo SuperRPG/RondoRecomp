@@ -1659,7 +1659,7 @@ def for_wide(f, c, found):
 WIDE_PLACES = [r.split("\t") for r in (Path(__file__).resolve().parents[1] / "config/wide.tsv").read_text().split("\n") if r and r[0] != "#"]
 
 
-TIMES = Path(__file__).resolve().parents[1] / "config/time.tsv"      # by check.py --times
+TIMES = Path(__file__).resolve().parents[1] / "config/time.tsv"      # by times.py
 USUAL_TIME = "12, 70"
 
 

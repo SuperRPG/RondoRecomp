@@ -379,6 +379,8 @@ static void run_until(Pce *p, uint64_t end)
         if (n_owed && !irq && c->s == owed[n_owed - 1].s) {
             int n = owed[n_owed - 1].left;
             if (n > 64) n = 64;     /* (an interrupt can come any time) */
+            int rest = (int)((end - p->master + 2) / 3);
+            if (n > rest) n = rest;  /* (what goes past the line's end would make the line longer) */
             if (!(owed[n_owed - 1].left -= n)) n_owed--;
             advance(p, n * 3);
             continue;

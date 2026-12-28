@@ -9,6 +9,7 @@
 static uint16_t *pads;               /* a run's: the pad, and bit 15 where the hero can't be hurt */
 static uint32_t n_pads, at;
 static bool open_frame;
+static uint8_t held;
 
 /* the game's vertical blank interrupt (69:418B): the frame begins, the pad is read, the frame is counted */
 static void on_step(Pce *p, void *ctx)
@@ -18,7 +19,7 @@ static void on_step(Pce *p, void *ctx)
     if (p->cpu.mpr[2] != 0x69) return;
     if (pc == 0x418B && p->wram[0x33] == 0) {
         open_frame = true;
-        p->pad = (uint8_t)(at < n_pads ? pads[at] : 0);
+        p->pad = held = (uint8_t)(at < n_pads ? pads[at] : 0);
     } else if (pc == 0x41A1) {
         if (open_frame && at < n_pads && (pads[at] & 0x8000)) p->wram[0x13B0] = 0;
     } else if (pc == 0x4279 && open_frame) {
@@ -73,3 +74,4 @@ void replay_keep(Pce *p, const char *state_path)
 }
 
 unsigned replay_frame(void) { return at; }
+uint8_t replay_pad(void) { return held; }

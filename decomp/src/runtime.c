@@ -41,12 +41,12 @@ const u8 *stays;
 
 void places_changed(void) { version++; }
 
-static uint64_t hash_code(const Place *k)
+static uint64_t hash_code(const Place *k)                  /* (takes the game no time: not by rd(), which counts) */
 {
     uint64_t h = 0xCBF29CE484222325ull;
     for (int s = 0; s < k->n_spans; s++) {
         const Span *q = &spans[k->spans + s];
-        for (int i = 0; i < q->len; i++) h = (h ^ rd((u16)(k->pc + q->off + i))) * 0x100000001B3ull;
+        for (int i = 0; i < q->len; i++) h = (h ^ hu_rd(&G->cpu, (u16)(k->pc + q->off + i))) * 0x100000001B3ull;
     }
     return h;
 }

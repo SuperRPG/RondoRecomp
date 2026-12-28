@@ -519,6 +519,7 @@ int main(int argc, char **argv)
         pce.pad = moves_pad(&moves, &pce, &move_opts, pce.pad, pce.pad & PAD_II);
         if (pause_menu_on) pce.pad = pause_menu_pad(&pm, &pce, pce.pad, true);
         if (prompt_dev >= 0) prompt_before_frame(&tp, &pce);
+        if (replay) pce.pad = replay_pad();
         if (secret_on) secret_frame(&pce, wide > 0);   /* (it needs widescreen, as in the game) */
         if (wide_off_at && f == wide_off_at) { wd.want = 0; wide_off(&wd, &pce); }
         game_fixes(&pce);

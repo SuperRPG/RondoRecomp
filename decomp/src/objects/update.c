@@ -67,23 +67,21 @@ static bool works(u8 x)
 
 u8 objects_from(u8 x, bool moved)
 {
-    enum { SLOT_TAKES = 23, OBJECT_TAKES = 240 };    /* cycles, in the original */
     for (; x < SLOTS; x++, moved = false) {
-        objects_took += SLOT_TAKES;
         if (obj.kind[x] == 0) continue;
         object_at_work = x;
         bool free_of_time = beyond_the_game(x);
-        long spent = accesses, took = objects_took;
+        Spent spent = spent_so_far();
+        long took = objects_took;
         if (!moved && obj.state[x] != 0) {
             if (!(obj.flags[x] & FIXED)) move_with_background(x);
             if (obj.state[x] != 0 && !works(x)) continue;
         }
-        objects_took += OBJECT_TAKES;
         Regs r;
         if (!object_works) r = call_regs(0xA313, (Regs){.x = x});
         else if (!object_works(x, &r)) return x;
         x = r.x;
-        if (free_of_time) accesses = spent, objects_took = took;
+        if (free_of_time) takes_no_more_than(spent), objects_took = took;
     }
     if ((game.frame & 3) == 0) {
         /* the next of ten colors for all that flickers, every fourth frame */

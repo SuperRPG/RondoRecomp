@@ -8,6 +8,9 @@
 /* For pce_set_native(). Runs the function at the machine's PC in C, if there is one and it never waits, and
  * returns from it: the cycles it is to take, or -1: not run. */
 int decomp_call(Pce *p);
+/* For tools/lockstep.c --times: told of each function that has run by itself, or as an object's work, how often it went to
+ * memory and the cycles its block transfers take; of the objects' loop, what is its own. */
+extern void (*decomp_took)(int function, long accesses, long transfers);
 extern bool decomp_slows;          /* the code takes about the time the original took: the game slows down where it did.
                                     * Off: only the System Card's calls take any */
 extern bool decomp_in_play_only;   /* The intro, the story's scenes and the menus run on the machine. They go by its time:
