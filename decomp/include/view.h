@@ -6,7 +6,8 @@
 
 typedef struct {
     bool on;
-    int left, right;                 /* how far the picture reaches past the game's 256 pixels now */
+    int left, right;                 /* how far past the game's 256 pixels the room is shown now */
+    int side_left, side_right;       /* and where the picture itself ends (past the room's walls it is black) */
 } View;
 extern View view;
 
@@ -23,6 +24,30 @@ enum { VIEW_RAM_SIZE = 0x80 };
 /* an object's place on the game's screen, which starts at 0, 0 */
 #define AT_X(x) ((s16)(A_2B70[x] << 8 | A_2BC8[x]))
 #define AT_Y(x) ((s16)(A_2C78[x] << 8 | A_2CD0[x]))
+
+/* An object's X as the picture shows it, for code that asks whether it is on the screen (config/wide.tsv): what
+ * is beside the game's 256 pixels but in the picture counts as at their nearer edge, what is outside the
+ * picture as that far past them. */
+static inline s16 seen_at(int x)
+{
+    if (x < 0) return x >= -view.left ? 0 : x + view.left;
+    if (x >= 256) return x < 256 + view.right ? 255 : x - view.right;
+    return x;
+}
+#define SEEN_PAGE(x) ((u8)(seen_at(AT_X(x)) >> 8))
+#define SEEN_LOW(x) ((u8)seen_at(AT_X(x)))
+
+/* The object was put just past the screen's edge, to come in from there (config/wide.tsv): past the picture's. */
+#define from_the_edge(x) from_the_edge_(&A_2B70[x], &A_2BC8[x])
+static inline void from_the_edge_(u8 *page, u8 *low)
+{
+    int at = (s16)(*page << 8 | *low);
+    if (at >= -64 && at < 0) at -= view.left;
+    else if (at >= 256 && at < 256 + 64) at += view.right;
+    else return;
+    *page = at >> 8;
+    *low = at;
+}
 
 /* Is it past the picture's sides? In 4:3: is its X outside the 256 pixels, as the game asks with X's high byte. */
 static inline bool out_of_sight(int x) { return x < -view.left || x >= 256 + view.right; }

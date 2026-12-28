@@ -15,9 +15,9 @@ static bool table_full;                              /* what follows goes to the
 /* What is fixed to the screen's sides goes to the picture's: how far to the right. */
 static int moved_out(u8 x)
 {
-    if (x == HUD || x == WEAPON_ICON) return -view.left;
-    if (x == BOSS_BAR && A_2A10[x] == HUD_TYPE && AT_X(x) >= BAR_FROM - 8 && AT_X(x) < 256 + 64) return view.right;
-    if (A_2750[x] == 0 && x > 4) return (view.right - view.left) / 2;               /* the stage's title */
+    if (x == HUD || x == WEAPON_ICON) return -view.side_left;
+    if (x == BOSS_BAR && A_2A10[x] == HUD_TYPE && AT_X(x) >= BAR_FROM - 8 && AT_X(x) < 256 + 64) return view.side_right;
+    if (A_2750[x] == 0 && x > 4) return (view.side_right - view.side_left) / 2;               /* the stage's title */
     return 0;
 }
 

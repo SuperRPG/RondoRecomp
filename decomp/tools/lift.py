@@ -1567,6 +1567,59 @@ def fnv(data):
     return h
 
 
+POSITION = re.compile(r"A_(2B70|2BC8)\[(\w+)\]|B_(2[BC][0-9A-F]{2})\b")
+
+
+def seen(c, which):
+    """the function's text with the reads of objects' places (`which`: their numbers, or all) as the wide
+    picture shows them"""
+    n = 0
+    done = set()
+
+    def one(m):
+        nonlocal n
+        line, after = c[c.rfind("\n", 0, m.start()) + 1:m.start()], c[m.end():m.end() + 4]
+        if m[3] and not 0x2B70 <= int(m[3], 16) < 0x2C20:
+            return m[0]
+        if not line.strip() and re.match(r" = ", after):
+            return m[0]
+        n += 1
+        if m[3] or not (n in which if which else not re.match(r"\+\+|--| [-+|&^]?= ", after)):
+            return m[0]
+        done.add(n)
+        return f"{'SEEN_PAGE' if m[1] == '2B70' else 'SEEN_LOW'}({m[2]})"
+
+    new = POSITION.sub(one, c)
+    return new if done and (not which or done == set(which)) else None
+
+
+def edge(c):
+    """the function's text with every object it puts at a fixed place going on past the picture's edge"""
+    out, after = c.split("\n"), {}
+    for k, l in enumerate(out):
+        m = re.match(r"( *)A_2B70\[(\w+)\] = (0x01|1|0xFF|rd\(.*\));", l)
+        if m:
+            low = [j for j in range(max(k - 4, 0), min(k + 5, len(out))) if out[j].startswith(f"{m[1]}A_2BC8[{m[2]}] = ")]
+            if low:
+                after[max(k, min(low, key=lambda j: abs(j - k)))] = f"{m[1]}from_the_edge({m[2]});"
+    return "\n".join(l + ("\n" + after[k] if k in after else "") for k, l in enumerate(out)) if after else None
+
+
+def for_wide(f, c, found):
+    """as config/wide.tsv has it (of functions at the same address in different areas, those it fits)"""
+    for row in WIDE_PLACES:
+        i, what, which = row
+        if f.id.startswith(i):
+            new = edge(c) if what == "edge" else seen(c, () if which == "all" else tuple(map(int, which.split())))
+            if new:
+                c = new
+                found.add(tuple(row))
+    return c
+
+
+WIDE_PLACES = [r.split("\t") for r in (Path(__file__).resolve().parents[1] / "config/wide.tsv").read_text().split("\n") if r and r[0] != "#"]
+
+
 def write(fs, names, out, files=16):
     """All functions as C files in `out`, with game.h's tables of which is where. For one that isn't lifted,
     a stub that runs the original."""
@@ -1595,15 +1648,20 @@ def write(fs, names, out, files=16):
         return s
 
     used |= names.by_hand_used
-    text, glue, forms = [], [], set()
+    text, glue, forms, found = [], [], set(), set()
     for n, c, why in got:
         f = fs[n]
         if names.function(f) in names.by_hand:
             continue
         if c is None:
             c = "\n".join([pr.head(f), "{", f"    /* not lifted: {why} */", f"    u16 place = {here_now(f)};", *through_regs(f, "run_original(place, r)"), "}"])
+        else:
+            c = for_wide(f, c, found)
         forms |= set(re.findall(r"\bcall_at_(\w+)\(", c))
         text.append(c)
+    by_hand = {n[2:9] for n in names.by_hand}
+    if lost := [r for r in WIDE_PLACES if tuple(r) not in found and r[0] not in by_hand]:
+        raise SystemExit(f"wide.tsv: not in the code: {lost}")
     heads = ['/* written by lift.py --write */', '#pragma once', '#include "game.h"', ""]
     heads += [f"#define {k}_{a:04X} {f'ram[0x{a & 0x1FFF:04X}]' if k == 'B' else f'(ram + 0x{a & 0x1FFF:04X})'}" for k, a in sorted(used)]
     heads.append("#define call_at(at) ((void)call_regs(at, (Regs){0}))")
@@ -1619,7 +1677,7 @@ def write(fs, names, out, files=16):
     save("lifted.h", "\n".join(heads))
     size = len(text) // files + 1
     for k in range(files):
-        save(f"part{k:02d}.c", '#include "lifted.h"\n\n' + "\n\n".join(text[k * size:(k + 1) * size]) + "\n")
+        save(f"part{k:02d}.c", '#include "view.h"\n#include "lifted.h"\n\n' + "\n\n".join(text[k * size:(k + 1) * size]) + "\n")
     spans, places, rows = [], [], []
     lifted = {n for n, c, why in got if c is not None}
     # which may wait for the next screen: idle() in it, or in what it calls or goes on to
