@@ -287,7 +287,7 @@ def _table(e):
 # ("set", variable, e)   ("put", place, e)   ("do", helper, [e])
 # ("call", [(register, variable)], target, [e], registers it may leave alone: their variables keep what they had)
 #
-# ("lost",) is what a call leaves in a register that nobody means to read; ("old", r) what the caller had in a
+# ("lost", r) is what a call leaves in a register that nobody means to read; ("old", r) what the caller had in a
 # register the function hands on on some of its ways, ("same",) returning just that.
 
 class Lift:
@@ -296,12 +296,12 @@ class Lift:
         self.temps = 0
         self.wide = {}
         self.unknown = []
-        if any(o[0] in ("below", "txs", "depth", "exit", "tail", "mixed") for o in f.odd):
+        if f.odd:
             raise Unsupported("stack: " + ", ".join(sorted({o[0] for o in f.odd})))
         self.facts()
         self.blocks = {}
         for pc, b in f.blocks.items():
-            self.blocks[pc] = self.block(b)
+            self.block(b)
         self.entry = f.pc
         self.optimize()
 
@@ -402,12 +402,21 @@ class Lift:
 
     def block(self, b):
         self.out = out = []
+        self.pieces = []
         f = self.f
         for i in b.ins:
             if i.flow in (RET, HALT, INDIRECT, JUMP, BRANCH):
                 break
             if i.flow == CALL:
                 self.call(i)
+                if any(t.twice for t in f.calls.get(i.addr, ())):
+                    if f.depth[i.addr] != 0:
+                        raise Unsupported("a call that may return twice, with more on the stack")
+                    # its own caller returns too: the block ends here, another goes on
+                    here, rest = ("call", i.addr), ("after", i.addr)
+                    self.blocks[here] = [[], ["ret", self.results(ZERO)]]
+                    self.pieces.append((out, ["if", V("leave"), here, rest], rest))
+                    self.out = out = []
             else:
                 self.one(i)
         last = b.ins[-1]
@@ -426,7 +435,7 @@ class Lift:
         elif b.term == "goto":
             term = ["goto", *b.succ]
         elif b.term in ("ret", "rti"):
-            term = ["ret", self.results()]
+            term = ["ret", self.results(K(int(self.f.depth[last.addr] < 0)))]
         elif b.term == "halt":
             raise Unsupported("BRK")
         elif b.term == "dispatch":
@@ -436,16 +445,31 @@ class Lift:
             n = ("tail", last.addr, t)
             if n not in self.blocks:
                 self.out = []
+                ts = ()
                 if t >= 0xE000:
                     self.bios(t)
                 else:
-                    self.reach(last, t, tail_targets(f, b, k), ("tail", last.addr, t))
-                self.blocks[n] = [self.out, ["ret", self.results()]]
+                    ts = tail_targets(f, b, k)
+                    self.reach(last, t, ts, n)
+                self.blocks[n] = [self.out, ["ret", self.results(self.also(ts, last))]]
             term[k + (2 if term[0] == "if" else 1)] = n
-        return [out, term]
+        name = b.pc
+        for o, t, rest in self.pieces:
+            self.blocks[name] = [o, t]
+            name = rest
+        self.blocks[name] = [out, term]
 
-    def results(self):
-        return tuple(("v", r) for r in REGS if r in self.f.out)
+    def results(self, twice=ZERO):
+        """what a return gives; the last one, for a function that may return twice: does it?"""
+        return tuple(("v", r) for r in REGS if r in self.f.out) + ((twice,) if self.f.twice else ())
+
+    def also(self, ts, last):
+        """after ending in one of ts: does this function return twice?"""
+        if self.f.depth[last.addr] < 0:
+            if any(t.twice for t in ts):
+                raise Unsupported("returns three times")
+            return ONE
+        return V("leave") if any(t.twice for t in ts) else ZERO
 
     def bios(self, t):
         n = (t - 0xE000) // 3
@@ -465,18 +489,13 @@ class Lift:
             raise Unsupported(f"calls {target:04X}, unknown")
         u, may, must, known = group_effect(ts)
         gives = F().union(*(t.out for t in ts)) - F(known)
-        how = ("at", K(target))
-        if len(ts) == 1:
-            t = next(iter(ts))
-            if not t.params:
-                how = ("function", t, ())
-            else:
-                here = [p for p in t.places if p[0] == target]
-                if len(here) == 1:
-                    how = ("function", t, tuple(K(v[t.places.index(here[0])]) for v in t.params))
-        if how[0] == "at":
-            how = ("at", K(target), u, gives)
-        self.out.append(("call", [(r, r) for r in REGS if r in gives], how, tuple(V(r) for r in REGS if r in u), tuple(gives - must - u)))
+        f = self.f
+        if len(ts) == 1 and site in f.passes:
+            how = ("function", next(iter(ts)), tuple(f.passes[site]))
+        else:
+            how = ("at", f.address.get(site, K(target)), u, gives)
+        res = [(r, r) for r in REGS if r in gives] + ([("leave", "leave")] if any(t.twice for t in ts) else [])
+        self.out.append(("call", res, how, tuple(V(r) for r in REGS if r in u), tuple(gives - must - u)))
         self.after(may, gives, known)
 
     def after(self, may, gives, known):
@@ -491,7 +510,7 @@ class Lift:
                 continue
             k = known.get(r)
             if k is None:
-                self.out.append(("set", r, ("lost",)))
+                self.out.append(("set", r, ("lost", r)))
             elif k[0] == "k":
                 self.out.append(("set", r, K(k[1])))
             elif k[0] == "m":
@@ -515,10 +534,11 @@ class Lift:
         else:
             u, may, must, known = F("axyc"), F(), F(), {}
         gives = F().union(*(t.out for t in ts)) - F(known) if ts else F()
-        self.out.append(("call", [(r, r) for r in REGS if r in gives], ("at", to, u, gives), tuple(V(r) for r in REGS if r in u),
+        res = [(r, r) for r in REGS if r in gives] + ([("leave", "leave")] if any(t.twice for t in ts) else [])
+        self.out.append(("call", res, ("at", to, u, gives), tuple(V(r) for r in REGS if r in u),
                          tuple(gives - must - u)))
         self.after(may, gives, known)
-        return ["ret", self.results()]
+        return ["ret", self.results(self.also(ts, last))]
 
     def flags(self, e):
         self.out.append(("set", "z", ("==", e, ZERO)))
@@ -783,7 +803,7 @@ class Lift:
         entry = {}
         first = self.blocks[self.entry][0]
         for r in sorted(self.live[self.entry] - self.f.uses):
-            first.insert(0, ("set", r, ("old", r) if r in self.f.hands else ("lost",)))
+            first.insert(0, ("set", r, ("old", r) if r in self.f.hands else ("lost", r)))
         olds = {}
         for r in sorted(self.live[self.entry] & self.f.uses):
             entry[r] = len(defs)
@@ -839,10 +859,9 @@ class Lift:
                         if q[0] == "call" and dict((b, a) for a, b in q[1])[v] in q[4]:
                             up[find(number[n, k, v])] = find(next(iter(cur[v])))
                         cur[v] = {number[n, k, v]}
-        name, count = {}, Counter()
+        name, count = {}, Counter(self.f.uses)
         for r, d in entry.items():
             name[find(d)] = r
-            count[r] += 1
         for d in defs:
             w = find(d)
             if w not in name:
@@ -965,6 +984,23 @@ class Lift:
             return True
         return changed
 
+    def narrow(self):
+        """sums that never leave a byte after all"""
+        some = False
+        sets = defaultdict(list)
+        for st, t in self.blocks.values():
+            for q in st:
+                for v in self.sets(q):
+                    sets[v].append(q)
+        for v in [v for v in self.wide if v in WIDE and v in sets]:
+            if all(q[0] == "set" and span(q[2])[0] >= 0 and span(q[2])[1] <= 255 for q in sets[v]):
+                del WIDE[v], self.wide[v]
+                some = True
+        if some:
+            for n, (st, t) in self.blocks.items():
+                self.blocks[n] = [[self.change(s, tidy) for s in st], self.change(t, tidy)]
+        return some
+
     def optimize(self):
         for n in self.blocks:
             st, t = self.blocks[n]
@@ -973,7 +1009,7 @@ class Lift:
         self.drop_dead()
         self.webs()
         for _ in range(2000):
-            if not self.inline():
+            if not self.inline() and not self.narrow():
                 break
             self.drop_dead()
         self.reachable()
@@ -1288,10 +1324,10 @@ class Names:
         return f"A_{a:04X}"
 
 
-def signature(uses, out, hands=()):
+def signature(uses, out, hands=(), twice=False):
     """(return register or None, registers given through pointers, argument registers)"""
     order = [r for r in "caxyznv" if r in out]
-    ret = next((r for r in order if r not in hands), None)
+    ret = "leave" if twice else next((r for r in order if r not in hands), None)
     return ret, [r for r in order if r != ret], [r for r in REGS if r in uses]
 
 
@@ -1336,9 +1372,9 @@ class Printer:
         if t == "fn":
             return f"{e[1]}({', '.join(self.e(q) for q in e[2])})"
         if t == "lost":
-            return "LEFTOVER"
+            return f"LEFTOVER({e[1]})"
         if t == "old":
-            return f"r_{e[1]} ? *r_{e[1]} : LEFTOVER"
+            return f"r_{e[1]} ? *r_{e[1]} : LEFTOVER({e[1]})"
         p = PREC[t]
         op = {"and": "&&", "or": "||"}.get(t, t)
         s = f"{self.e(e[1], p)} {op} {self.e(e[2], p + 1)}"
@@ -1366,14 +1402,14 @@ class Printer:
             ret, ptrs, _ = signature((), regs)
             extra = []
         elif how[0] == "function":
-            ret, ptrs, _ = signature(how[1].uses, how[1].out, how[1].hands)
+            ret, ptrs, _ = signature(how[1].uses, how[1].out, how[1].hands, how[1].twice)
             name = self.n.function(how[1])
-            extra = [f"0x{k[1]:04X}" for k in how[2]]
+            extra = [f"table{k[1] + 1}" if k[0] == "p" else f"0x{k[1]:04X}" for k in how[2]]
         else:
             u, g = how[2], how[3]
             args_ = {r: V(v) for r, v in res if v and r in inout}
             args_ |= {r: a for r, a in zip([r for r in REGS if r in u], args)}
-            if not g:
+            if not g and "leave" not in got:
                 form = "".join(r for r in REGS if r in u)
                 s = f"call_at{'_' + form if form else ''}({', '.join([self.address(how[1])] + [self.value(a) for a in args])})"
                 return s, None
@@ -1409,7 +1445,7 @@ class Printer:
         return [f"{v} = {s};" if v else s + ";"]
 
     def assign(self, text, L, e):
-        w = e[1] if e[0] == "u8" else e
+        w = e[1] if e[0] == "u8" and L[1] not in WIDE else e
         if w[0] in ("+", "-", "&", "|", "^", "<<", ">>") and w[1] == L:
             if w[0] in "+-" and w[2] == ONE:
                 return text + w[0] * 2
@@ -1424,8 +1460,8 @@ class Printer:
             if k == "s":
                 out += [pad + s for s in self.statement(q[1])]
             elif k == "ret":
-                ret, ptrs, _ = signature(f.uses, f.out, f.hands)
-                vals = {r: e for r, e in zip([r for r in REGS if r in f.out], q[1])}
+                ret, ptrs, _ = signature(f.uses, f.out, f.hands, f.twice)
+                vals = {r: e for r, e in zip([r for r in REGS if r in f.out] + ["leave"], q[1])}
                 for r in ptrs:
                     if vals[r] == ("same",):
                         continue
@@ -1463,7 +1499,7 @@ class Printer:
         return f"L_{n:04X}" if isinstance(n, int) else f"L_{n[1]:04X}_{n[2]:04X}"
 
     def head(self, f):
-        ret, ptrs, args = signature(f.uses, f.out, f.hands)
+        ret, ptrs, args = signature(f.uses, f.out, f.hands, f.twice)
         kind = lambda r: "u8" if r in "axy" else "bool"
         a = [f"{kind(r)} {r}" for r in args] + [f"u16 table{k + 1}" for k in range(len(f.params))] + [f"{kind(r)} *r_{r}" for r in ptrs]
         return f"{kind(ret) if ret else 'void'} {self.n.function(f)}({', '.join(a) or 'void'})"
@@ -1479,7 +1515,7 @@ class Printer:
                 names += [v for v in Lift.sets(q) if v and v not in params]
         by = defaultdict(list)
         for v in dict.fromkeys(names):
-            by["int" if v in lift.wide else "bool" if v[0] in "cznv" or v[0] == "s" and v[-1] in "cznv" else "u8"].append(v)
+            by["int" if v in lift.wide else "bool" if v[0] in "cznvl" or v[0] == "s" and v[-1] in "cznv" else "u8"].append(v)
         decl = [f"    {k} {', '.join(v)};" for k, v in by.items()]
         if any("regs = " in s for s in body):
             decl.append("    Regs regs;")
@@ -1494,9 +1530,96 @@ def lift(f, names):
     return Printer(names).function(f, l, Shape(l))
 
 
+def fnv(data):
+    h = 0xCBF29CE484222325
+    for b in data:
+        h = (h ^ b) * 0x100000001B3 & 0xFFFFFFFFFFFFFFFF
+    return h
+
+
+def write(fs, names, out, files=16):
+    """All functions as C files in `out`, with game.h's tables of which is where. For one that isn't lifted,
+    a stub that runs the original."""
+    out.mkdir(parents=True, exist_ok=True)
+    used = set()
+    got = everything(fs, used)
+    names.used = used
+    pr = Printer(names)
+    form = lambda f: signature(f.uses, f.out, f.hands, f.twice)
+    bits = lambda rs: sum(1 << n for n, r in enumerate(REGS) if r in rs)
+    typ = lambda r: "u8" if r in "axy" else "bool"
+
+    def through_regs(f, call):
+        """the function's body written with a Regs: `call` turns `r` into what it leaves"""
+        ret, ptrs, args = form(f)
+        out = [f"    Regs r = {{{', '.join([f'.{r} = {r}' for r in args] + [f'.{r} = r_{r} ? *r_{r} : LEFTOVER({r})' for r in ptrs if r in f.hands]) or '0'}}};",
+               f"    r = {call};"]
+        out += [f"    if (r_{q}) *r_{q} = r.{q};" for q in ptrs]
+        return out + ([f"    return r.{ret};"] if ret else [])
+
+    def here_now(f):
+        """which of its places is mapped now"""
+        s = f"0x{f.places[-1][0]:04X}"
+        for p in f.places[-2::-1]:
+            s = f"is_place(0x{p[0]:04X}, 0x{fnv(b''.join(b for a, b in f.raw[p]['ins'] if a >> 13 == p[0] >> 13)):016X}ull) ? 0x{p[0]:04X} : {s}"
+        return s
+
+    text, glue, forms = [], [], set()
+    for n, c, why in got:
+        f = fs[n]
+        if c is None:
+            c = "\n".join([pr.head(f), "{", f"    /* not lifted: {why} */", f"    u16 place = {here_now(f)};", *through_regs(f, "run_original(place, r)"), "}"])
+        forms |= set(re.findall(r"\bcall_at_(\w+)\(", c))
+        text.append(c)
+    heads = ['/* written by lift.py --write */', '#pragma once', '#include "game.h"', ""]
+    heads += [f"#define {k}_{a:04X} {f'ram[0x{a & 0x1FFF:04X}]' if k == 'B' else f'(ram + 0x{a & 0x1FFF:04X})'}" for k, a in sorted(used)]
+    heads.append("#define call_at(at) ((void)call_regs(at, (Regs){0}))")
+    for q in sorted(forms):
+        heads.append(f"#define call_at_{q}(at, {', '.join('v' + r for r in q)}) ((void)call_regs(at, (Regs){{{', '.join(f'.{r} = v{r}' for r in q)}}}))")
+    for n, (u, d) in BIOS.items():
+        ret, ptrs, args = signature(u, d)
+        a = ", ".join([f"{typ(r)} {r}" for r in args] + [f"{typ(r)} *r_{r}" for r in ptrs]) or "void"
+        body = f"Regs r = card({n}, (Regs){{{', '.join(f'.{r} = {r}' for r in args) or '0'}}}); " + "".join(f"if (r_{r}) *r_{r} = r.{r}; " for r in ptrs)
+        heads.append(f"static inline {typ(ret) if ret else 'void'} card_{n}({a}) {{ {body}{f'return r.{ret};' if ret else '(void)r;'} }}")
+    heads += ["", *(pr.head(f) + ";" for f in fs), ""]
+    save = lambda n, t: (out / n).write_text(t, newline="\n") if not (out / n).exists() or (out / n).read_text() != t else None
+    save("lifted.h", "\n".join(heads))
+    size = len(text) // files + 1
+    for k in range(files):
+        save(f"part{k:02d}.c", '#include "lifted.h"\n\n' + "\n\n".join(text[k * size:(k + 1) * size]) + "\n")
+    spans, places, rows = [], [], []
+    lifted = {n for n, c, why in got if c is not None}
+    for n, f in enumerate(fs):
+        ret, ptrs, args = form(f)
+        rti = any(b.term == "rti" for b in f.blocks.values())
+        rows.append(f'    {{"{names.function(f)}", {bits(f.uses)}, {bits(f.out)}, {bits(f.kept)}, {int(rti) | (n in lifted) * 2}, (void *){names.function(f)}}},')
+        for j, p in enumerate(f.places):
+            code = [(pc, b) for pc, b in f.raw[p]["ins"] if pc >> 13 == p[0] >> 13]
+            sp = []
+            for pc, b in code:
+                if sp and sp[-1][0] + sp[-1][1] == pc - p[0]:
+                    sp[-1][1] += len(b)
+                else:
+                    sp.append([pc - p[0], len(b)])
+            lost = [f" r->{r} = LEFTOVER({r});" for r in REGS if r in f.maydef and r not in f.out and f.known.get(r, ("lost",))[0] == "lost"]
+            a = [f"r->{r}" for r in args] + [f"0x{v[j]:04X}" for v in f.params] + [f"&r->{r}" for r in ptrs]
+            glue.append(f"static void g_{n}_{j}(Regs *r) {{ {f'r->{ret} = ' if ret else ''}{names.function(f)}({', '.join(a)});{''.join(lost)} }}")
+            places.append((p[0], len(spans), len(sp), n, fnv(b"".join(b for _, b in code)), f"g_{n}_{j}"))
+            spans += sp
+    places.sort()
+    twice = Counter((p[0], p[4]) for p in places)
+    twice = [k for k, v in twice.items() if v > 1]
+    save("glue.c", "\n".join(['#include "lifted.h"', "", *glue, "", "const Span spans[] = {", *(f"    {{0x{o & 0xFFFF:04X}, {l}}}," for o, l in spans), "};", "",
+                              "const Place places[] = {", *(f"    {{0x{pc:04X}, {s}, {m}, {n}, 0x{h:016X}ull, {g}}}," for pc, s, m, n, h, g in places), "};",
+                              f"const int n_places = {len(places)}, n_functions = {len(fs)};", "const Function functions[] = {", *rows, "};", ""]))
+    print(len(lifted), "of", len(fs), "functions written to", out, "; same code in two functions:", len(twice), [hex(k[0]) for k in twice[:8]])
+
+
 def main():
     fs = program()
     names = Names()
+    if "--write" in sys.argv:
+        return write(fs, names, WORK / "gen" / "lifted")
     want = [a for a in sys.argv[1:] if a[0] != "-"]
     if want:
         for f in fs:

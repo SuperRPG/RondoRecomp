@@ -1,0 +1,141 @@
+/* What game.h promises. */
+#include "game.h"
+
+#include "pce/pce.h"
+
+Pce *G;
+u8 *ram;
+
+static u8 bcd(int kind, u8 a, u8 b, bool c, bool *carry)
+{
+    HuC6280 t = {.p = (u8)(HU_FD | (c ? HU_FC : 0))};
+    int extra = 0;
+    u8 r = kind ? hu_sbc_val(&t, a, b, &extra) : hu_adc_val(&t, a, b, &extra);
+    *carry = t.p & HU_FC;
+    return r;
+}
+
+u8 bcd_add(u8 a, u8 b, bool c) { bool k; return bcd(0, a, b, c, &k); }
+bool bcd_add_carry(u8 a, u8 b, bool c) { bool k; bcd(0, a, b, c, &k); return k; }
+u8 bcd_sub(u8 a, u8 b, bool c) { bool k; return bcd(1, a, b, c, &k); }
+bool bcd_sub_carry(u8 a, u8 b, bool c) { bool k; bcd(1, a, b, c, &k); return k; }
+
+void tii(u16 from, u16 to, u16 n) { do wr(to++, rd(from++)); while (--n); }
+void tin(u16 from, u16 to, u16 n) { do wr(to, rd(from++)); while (--n); }
+void tia(u16 from, u16 to, u16 n) { u16 k = 0; do wr((u16)(to + (k++ & 1)), rd(from++)); while (--n); }
+void tai(u16 from, u16 to, u16 n) { u16 k = 0; do wr(to++, rd((u16)(from + (k++ & 1)))); while (--n); }
+
+/* ---- which function is where ------------------------------------------------------------ */
+
+static struct { uint32_t version, gen; int16_t place; u8 bank; } found[0x10000];
+static uint32_t version = 1;
+static int first_at[0x10001];
+
+void places_changed(void) { version++; }
+
+static uint64_t hash_code(const Place *k)
+{
+    uint64_t h = 0xCBF29CE484222325ull;
+    for (int s = 0; s < k->n_spans; s++) {
+        const Span *q = &spans[k->spans + s];
+        for (int i = 0; i < q->len; i++) h = (h ^ rd((u16)(k->pc + q->off + i))) * 0x100000001B3ull;
+    }
+    return h;
+}
+
+const Place *place_at(u16 pc)
+{
+    if (!first_at[0x10000]) {                             /* places[] is in the order of their addresses */
+        int i = 0;
+        for (int a = 0; a <= 0x10000; a++) {
+            while (i < n_places && places[i].pc < a) i++;
+            first_at[a] = i;
+        }
+    }
+    u8 bank = G->cpu.mpr[pc >> 13];
+    uint32_t gen = G->cpu.page_gen[bank];
+    if (found[pc].version != version || found[pc].bank != bank || found[pc].gen != gen) {
+        int i = first_at[pc];
+        while (i < first_at[pc + 1] && hash_code(&places[i]) != places[i].hash) i++;
+        found[pc].place = (int16_t)(i < first_at[pc + 1] ? i : -1);
+        found[pc].version = version;
+        found[pc].bank = bank;
+        found[pc].gen = gen;
+    }
+    return found[pc].place < 0 ? NULL : &places[found[pc].place];
+}
+
+bool is_place(u16 pc, uint64_t hash)
+{
+    const Place *k = place_at(pc);
+    return k && k->hash == hash;
+}
+
+Regs call_regs(u16 at, Regs r)
+{
+    if (at >= 0xE000) return card((at - 0xE000) / 3, r);
+    const Place *k = place_at(at);
+    if (!k || !k->run) return run_original(at, r);
+    k->run(&r);
+    return r;
+}
+
+/* ---- the original code -------------------------------------------------------------------- */
+
+enum { DONE = 0xFF40, DONE_TWICE = 0xFF50 };      /* in the System Card's bank, never run */
+long original_limit = 20000000;      /* instructions before giving up */
+void (*original_stuck)(void);
+void (*original_step)(void);         /* for check.c: before each instruction */
+
+static void put(const Regs *r)
+{
+    HuC6280 *c = &G->cpu;
+    c->a = r->a;
+    c->x = r->x;
+    c->y = r->y;
+    c->p = (u8)((c->p & (HU_FI | HU_FB)) | (r->c ? HU_FC : 0) | (r->z ? HU_FZ : 0) | (r->n ? HU_FN : 0) | (r->v ? HU_FV : 0));
+}
+
+static Regs get(void)
+{
+    const HuC6280 *c = &G->cpu;
+    return (Regs){c->a, c->x, c->y, c->p & HU_FC, c->p & HU_FZ, c->p & HU_FN, c->p & HU_FV, false};
+}
+
+Regs card(int n, Regs r)
+{
+    put(&r);
+    bios_hle_call(G, n);
+    return get();
+}
+
+Regs run_original(u16 at, Regs r)
+{
+    HuC6280 *c = &G->cpu;
+    u8 s = c->s;
+    uint16_t pc = c->pc;
+    put(&r);
+    hu_push_return(c, DONE_TWICE - 1);
+    hu_push_return(c, DONE - 1);
+    c->pc = at;
+    for (long i = 0;; i++) {
+        if ((c->pc == DONE || c->pc == DONE_TWICE) && c->mpr[7] == 0) break;
+        if (i > original_limit) {
+            if (original_stuck) original_stuck();
+            break;
+        }
+        if (c->pc >= 0xE000 && c->pc < 0xE000 + 3 * PCE_BIOS_ENTRIES && c->mpr[7] == 0 && (c->pc - 0xE000) % 3 == 0) {
+            bios_hle_call(G, (c->pc - 0xE000) / 3);
+            c->pc = hu_rts(c);
+            continue;
+        }
+        c->irq_pending = 0;
+        if (original_step) original_step();
+        hu_step(c);
+    }
+    r = get();
+    r.leave = c->pc == DONE_TWICE;
+    c->pc = pc;
+    c->s = s;
+    return r;
+}

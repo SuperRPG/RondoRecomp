@@ -1,0 +1,175 @@
+"""Builds the functions' C with the checker, runs it over all trace parts and sums up what it found.
+
+    python decomp/tools/check.py <game.cue> [--only FUNCTION] [--part NAME] [--show N] [--quick N] [--build] [--learn]
+    python decomp/tools/check.py <game.cue> --why FUNCTION...
+
+--quick N: only N states of a function in each part. --learn: registers.tsv gets what was found out about registers (program.py's
+registers()); program.py and lift.py --write come next, and then another check. JOBS at a time (10). Results: work/decomp/check/<part>.txt, all together in work/decomp/check.tsv."""
+import os
+import re
+import subprocess
+import sys
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+sys.path[:0] = [str(Path(__file__).parent)]
+from tracedata import ROOT, WORK, parts  # noqa: E402
+
+JOBS = int(os.environ.get("JOBS", 10))
+CC = os.environ.get("CC", "clang")
+LIFTED = WORK / "gen" / "lifted"
+EXE = WORK / "bin" / "check.exe"
+RUNTIME = """runtime/cpu/huc6280.c runtime/cpu/huc6280_info.c runtime/pce/pce.c runtime/pce/video.c runtime/pce/disc.c runtime/pce/chd.c
+    runtime/pce/discid.c runtime/pce/bios_hle.c runtime/pce/kanji_font.c runtime/pce/bram.c runtime/pce/sound.c runtime/pce/state.c
+    runtime/recomp/dispatch.c runtime/recomp/recomp_none.c third_party/lzma/LzmaDec.c decomp/src/runtime.c decomp/tools/check.c""".split()
+
+
+def build(why=False):
+    """the checker; `why`: with every entry recorded, for --why"""
+    obj = WORK / ("obj_why" if why else "obj")
+    obj.mkdir(exist_ok=True)
+    exe = WORK / "bin" / "why.exe" if why else EXE
+    flags = ["-O1", "-w", "-Iruntime", "-Ithird_party/lzma", "-Idecomp/include", f"-I{LIFTED}", "-I" + str(WORK / "gen"), "-DCHECK"] + (["-DWHY"] if why else [])
+    newest = lambda *fs: max(Path(f).stat().st_mtime for f in fs)
+    game = newest(ROOT / "decomp/include/game.h", *(ROOT / "runtime").rglob("*.h"))
+    todo, objs = [], []
+    for f in [ROOT / r for r in RUNTIME] + sorted(LIFTED.glob("*.c")):
+        o = obj / (f.stem + ".o")
+        objs.append(o)
+        need = max(game, newest(f), newest(LIFTED / "lifted.h") if f.parent == LIFTED else 0)
+        if not o.exists() or o.stat().st_mtime < need:
+            todo.append((f, o))
+
+    def compile_one(q):
+        r = subprocess.run([CC, *flags, *(["-finstrument-functions"] if why and q[0].parent == LIFTED else []), "-c", str(q[0]), "-o", str(q[1])], cwd=ROOT, capture_output=True, text=True)
+        return q[0].name, r.returncode, r.stderr
+    with ThreadPoolExecutor(JOBS) as pool:
+        bad = [r for r in pool.map(compile_one, sorted(todo, key=lambda q: -q[0].stat().st_size)) if r[1]]
+    for name, _, err in bad:
+        print(name, "doesn't compile:\n", "\n".join(e for e in err.split("\n") if "error" in e)[:3000])
+    if bad:
+        sys.exit(1)
+    if todo or not exe.exists():
+        r = subprocess.run([CC, *map(str, objs), "-o", str(exe)], cwd=ROOT, capture_output=True, text=True)
+        if r.returncode:
+            print("doesn't link:\n", r.stderr[:3000])
+            sys.exit(1)
+    return len(todo)
+
+
+def run_part(q):
+    cue, part, only, quick = q
+    out, first, hung = "", 0, []
+    while True:
+        r = subprocess.run([str(EXE), cue, str(part), str(first), only or "", str(quick), *hung], stdout=subprocess.PIPE,
+                           stderr=subprocess.DEVNULL, text=True, errors="replace")
+        out += r.stdout
+        if r.returncode == 3 and "HANG" in r.stdout:
+            last = r.stdout.strip().split("\n")[-1].split("\t")
+            first = int(last[2]) + 1
+            hung.append(last[1])
+            continue
+        if r.returncode:
+            out += f"ENDED\t{part.name}\t{r.returncode & 0xFFFFFFFF:08X}\n"
+        break
+    (WORK / "check" / f"{part.name}.txt").write_text(out)
+    return part.name, out
+
+
+def learn(found):
+    """adds to decomp/config/registers.tsv; found: (function's name, "changes", "wants" or "gives", register)"""
+    from lift import Names
+    from program import program, registers
+    label = Names()
+    ids = {label.function(f): f.id for f in program()}
+    known = {(f, what, r) for (f, what), rs in registers().items() for r in rs}
+    new = {(ids[f], what, r) for f, what, r in found} - known
+    rows = {}
+    for f, what, r in sorted(known | new):
+        rows[f, what] = rows.get((f, what), "") + r
+    path = ROOT / "decomp" / "config" / "registers.tsv"
+    if new:
+        path.parent.mkdir(exist_ok=True)
+        path.write_text("# what check.py --learn found out about functions' registers; program.py's registers() reads it\n"
+                        + "".join(f"{f}\t{what}\t{rs}\n" for (f, what), rs in sorted(rows.items())), newline="\n")
+    print(len(new), "new facts about registers:", *(f"{f} {what} {r}" for f, what, r in sorted(new)[:12]))
+
+
+def main():
+    args = sys.argv[1:]
+    opt = lambda n: args[args.index(n) + 1] if n in args else None
+    if "--why" in args:                   # where the two ways part, for each of these functions
+        build(True)
+        rows = {r.split("\t")[0]: r.split("\t") for r in (WORK / "check.tsv").read_text().split("\n") if r}
+
+        def why(m):
+            part = rows[m][5].split(":")[0] if m in rows and rows[m][5] else opt("--part")
+            if not part:
+                return f"{m}: no failure is known"
+            r = subprocess.run([str(WORK / "bin" / "why.exe"), args[0], str(WORK / "trace" / part), "0", m], stdout=subprocess.PIPE,
+                               stderr=subprocess.DEVNULL, text=True, errors="replace")
+            return r.stdout.strip()
+        with ThreadPoolExecutor(JOBS) as pool:
+            for text in pool.map(why, args[args.index("--why") + 1:]):
+                print(text, "\n")
+        return
+    n = build()
+    if "--build" in args:
+        print(n, "files compiled")
+        return
+    (WORK / "check").mkdir(exist_ok=True)
+    want = [p for p in parts() if not opt("--part") or p.name == opt("--part")]
+    want.sort(key=lambda p: -(p / "states.idx").stat().st_size)
+    with ThreadPoolExecutor(JOBS) as pool:
+        got = list(pool.map(run_part, [(args[0], p, opt("--only"), opt("--quick") or 0) for p in want]))
+    tried, failed, stuck, hang, note, ended = Counter(), Counter(), Counter(), Counter(), {}, []
+    unknown, learned = 0, set()
+    for part, text in got:
+        for line in text.split("\n"):
+            q = line.split("\t")
+            if q[0] == "HANG":
+                hang[q[1]] += 1
+                note.setdefault(q[1], f"{part}: hangs at state {q[2]}")
+            elif q[0] == "ENDED":
+                ended.append(q[1:])
+            elif q[0] in ("CHANGES", "WANTS", "GIVES"):
+                learned.add((q[1], q[0].lower(), q[2]))
+            elif q[0].startswith("states at"):
+                unknown += int(q[1])
+            elif len(q) == 5:
+                name = q[0]
+                tried[name] += int(q[1])
+                failed[name] += int(q[2])
+                stuck[name] += int(q[3])
+                if int(q[2]):
+                    note.setdefault(name, f"{part}: {q[4]}")
+    names = sorted(set(tried) | set(hang))
+    bad = [m for m in names if failed[m] or hang[m]]
+    good = [m for m in names if m not in bad and tried[m] > stuck[m]]
+    print(f"{len(good)} functions agree in all their {sum(tried[m] - stuck[m] for m in good)} states; {len(bad)} don't; "
+          f"{sum(1 for m in names if tried[m] == stuck[m] and m not in hang)} never finish by themselves; {unknown} states at no known function")
+    for e in ended:
+        print("  ended early:", *e)
+    kinds = Counter(re.sub(r"\$?[0-9A-F]{2,}", "#", note[m].split(": ", 2)[-1]) for m in bad)
+    if kinds:
+        print(kinds.most_common(14))
+    (WORK / "check.tsv").write_text("".join(f"{m}\t{tried[m]}\t{failed[m]}\t{stuck[m]}\t{hang[m]}\t{note.get(m, '')}\n" for m in names))
+    if "--learn" in args:
+        learn(learned)
+    if bad:                               # those that call no other that is wrong come first: the causes
+        from lift import Names
+        from program import program
+        label = Names()
+        fs = {label.function(f): f for f in program()}
+        wrong = {fs[m] for m in bad}
+        below = lambda f: {g for ts in [*f.calls.values(), *f.targets.values()] for g in ts}
+        first = [m for m in bad if not (below(fs[m]) - {fs[m]}) & wrong]
+        print(len(first), "of them call only functions that agree:")
+        bad = first + [m for m in bad if m not in first]
+    for m in bad[:int(opt("--show") or 25)]:
+        print(f"  {m}  {failed[m]}/{tried[m]}  {note[m]}")
+
+
+if __name__ == "__main__":
+    main()

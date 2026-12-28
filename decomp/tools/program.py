@@ -12,6 +12,7 @@ import sys
 from collections import Counter, defaultdict
 from functools import reduce
 from operator import or_
+from dataclasses import replace
 from pathlib import Path
 
 sys.path[:0] = [str(Path(__file__).parent), str(Path(__file__).resolve().parents[2] / "tools")]
@@ -209,39 +210,49 @@ PULLS = {"PLA": "a", "PLX": "x", "PLY": "y"}
 
 
 def stack_depths(f):
-    """How deep the stack is before each instruction, counted from the function's entry (None: not one
-    depth on every way), and what each pull takes: f.depth, f.odd (pulls below the entry, mixed uses)."""
-    f.depth, f.odd = {}, set()
-    kind = {}
-    todo = [(f.pc, 0)]
+    """How deep the stack is before each instruction, counted from the function's entry: f.depth. Below it
+    is only the return address: pulling that (PLA PLA RTS) returns to the caller's caller. f.twice: it does
+    that on some of its ways. f.odd: what isn't understood."""
+    f.depth, f.odd, f.twice = {}, set(), False
+    todo = [(None, 0, f.pc, 0)]
     while todo:
-        pc, d = todo.pop()
-        b = f.blocks[pc]
-        if b.ins[0].addr in f.depth:
-            if f.depth[b.ins[0].addr] != d:
-                f.odd.add(("depth", pc))
+        b, k, pc, d = todo.pop()          # block b goes on to pc, as its k-th way
+        q = f.blocks[pc]
+        if f.depth.get(q.ins[0].addr, d) != d:
+            # an end shared by ways with different stacks: one of its own for each
+            n = next((c for c in range(pc + 0x10000, 0x100000, 0x10000) if c not in f.blocks or f.depth.get(c) == d), None)
+            if q.term != "ret" or any(i.flow == CALL for i in q.ins):
+                f.odd.add(("depth", b.pc))
+                continue
+            if n not in f.blocks:
+                c = f.blocks[n] = Block(n)
+                c.term = q.term
+                for i in q.ins:
+                    j = replace(i, addr=n + i.addr - pc)
+                    c.ins.append(j)
+                    f.ins[j.addr] = j
+            b.succ[k] = pc = n
+        if f.blocks[pc].ins[0].addr in f.depth:
             continue
+        b = f.blocks[pc]
         for i in b.ins:
             f.depth[i.addr] = d
             mn = i.mnemonic
             if mn in SAVES or mn == "PHP":
-                kind.setdefault(d, set()).add("p" if mn == "PHP" else "v")
                 d += 1
             elif mn in PULLS or mn == "PLP":
                 d -= 1
-                if d < 0:
-                    f.odd.add(("below", i.addr))
             elif mn == "TXS":
                 f.odd.add(("txs", i.addr))
-        if b.term in ("ret", "rti") and d != 0:
+        out = b.term in ("ret", "rti", "dispatch") or b.tail
+        if out and d not in (0, -2):
             f.odd.add(("exit", d))
+        if out and d == -2:
+            f.twice = True
         for k, t in enumerate(b.succ):
-            if k not in b.tail:
-                todo.append((t, d))
-            elif d != 0:
-                f.odd.add(("tail", d))
-    if any(len(k) > 1 for k in kind.values()):
-        f.odd.add(("mixed", 0))
+            if k in b.tail:
+                continue
+            todo.append((b, k, t, d))
 
 
 def effects(f, i):
@@ -358,6 +369,64 @@ def reached(raw, here):
     return reach
 
 
+def placed_calls(raw, funcs, at, reach):
+    """What each call passes for the addresses that depend on where its target is: fn.passes[site] is a
+    list, one for each of the target's params: ("k", address) or ("p", number of the caller's own param).
+    A site that isn't there reaches no one place: the address decides at run time (fn.address[site])."""
+    def lands(k):
+        """past a routine that is only a jump"""
+        seen = set()
+        while k not in seen:
+            seen.add(k)
+            f = raw[k]
+            if len(f["ins"]) != 1 or f["ins"][0][1][0] not in (0x4C, 0x80):
+                break
+            ts = [t for s, t in reach[k].items() if isinstance(s, tuple)]
+            if len(ts) != 1 or len(ts[0]) != 1:
+                break
+            k = next(iter(ts[0]))
+        return k
+
+    def param(fn, vals):
+        if len(set(vals)) == 1:
+            return ("k", vals[0])
+        if tuple(vals) not in fn.params:
+            fn.params.append(tuple(vals))
+        return ("p", fn.params.index(tuple(vals)))
+    sites = []
+    for fn in funcs:
+        fn.passes, fn.address = {}, {}
+        for site in reach[fn.places[0]]:
+            tail = isinstance(site, tuple)
+            pc = fn.pc + (site[1] if tail else site)
+            i = fn.ins[pc]
+            if i.flow == INDIRECT:
+                continue
+            rows = []
+            for p in fn.places:
+                r = reach[p]
+                if tail:
+                    r = next(v for s, v in r.items() if isinstance(s, tuple) and s[1] == site[1] and (i.mnemonic == "JMP" or s[2] == site[2]))
+                    to = dict(raw[p]["ins"])[p[0] + site[1]] if i.mnemonic == "JMP" else None
+                else:
+                    r = r[site]
+                    to = dict(raw[p]["ins"])[p[0] + site]
+                rows.append((to[1] | to[2] << 8 if to and to[0] in (0x20, 0x4C) else (p[0] + site[2] if tail else i.target - fn.pc + p[0]), {lands(k) for k in r}))
+            sites.append((fn, ("tail", pc, i.target if i.mnemonic == "JMP" else fn.pc + site[2]) if tail else pc, rows))
+    again = True
+    while again:
+        n = sum(len(f.params) for f in funcs)
+        for fn, site, rows in sites:
+            gs = {at[k] for _, ks in rows for k in ks}
+            if len(gs) == 1 and all(len(ks) == 1 for _, ks in rows):
+                g = next(iter(gs))
+                fn.passes[site] = [param(fn, [v[g.places.index(next(iter(ks)))] for _, ks in rows]) for v in g.params]
+            elif gs:
+                fn.passes.pop(site, None)
+                fn.address[site] = param(fn, [t for t, _ in rows])
+        again = sum(len(f.params) for f in funcs) != n
+
+
 def load_functions():
     raw = pickle.loads((WORK / "map.pickle").read_bytes())
 
@@ -421,13 +490,14 @@ def load_functions():
     # a routine that is only a jump stands for the one it jumps to
     def thunk(fn):
         seen = set()
-        while len(fn.ins) == 1 and fn not in seen and fn.blocks[fn.pc].term == "goto" and 0 in fn.blocks[fn.pc].tail:
+        while len(fn.ins) == 1 and fn.ins[fn.pc].flow == JUMP and fn not in seen and fn.blocks[fn.pc].term == "goto" and 0 in fn.blocks[fn.pc].tail:
             seen.add(fn)
             ts = fn.calls.get(("tail", fn.pc, fn.blocks[fn.pc].tail[0]), ())
             if len(ts) != 1:
                 break
             fn = next(iter(ts))
         return fn
+    placed_calls(raw, funcs, at, reach)
     for fn in funcs:
         fn.calls = {k: {thunk(g) for g in v} for k, v in fn.calls.items() if isinstance(k, tuple) or fn.ins[k].flow == CALL}
         fn.targets = {k: {thunk(g) for g in v} for k, v in fn.targets.items()}
@@ -544,7 +614,7 @@ def solve_known(funcs):
             IN = {f.pc: {r: ("in", r) for r in REGS}}
             todo = [f.pc]
             result = {}
-            outs = {}
+            outs, early = {}, {}
             while todo:
                 pc = todo.pop()
                 b = f.blocks[pc]
@@ -554,6 +624,10 @@ def solve_known(funcs):
                     v = variable(i)
                     d = f.depth.get(i.addr, 0)
                     if i.flow == CALL:
+                        if any(t.twice for t in f.calls.get(i.addr, ())):
+                            for r, x in after_call(st, f.calls[i.addr], i.addr).items():
+                                if r in REGS:
+                                    early[pc, i.addr, r] = x
                         st = after_call(st, f.calls.get(i.addr, ()), i.addr) if not is_bios(i) else {r: None if r in bios_effect(i.target)[1] else x for r, x in st.items()}
                         continue
                     if mn in SAVES:
@@ -613,6 +687,8 @@ def solve_known(funcs):
                     st = after_call(st, ts, None)
                 for r in REGS:
                     result[r] = meet(result.get(r, TOP), st[r])
+            for (_, _, r), x in early.items():
+                result[r] = meet(result.get(r, TOP), x)
             if result != f.known_now:
                 f.known_now = result
                 changed = True
@@ -621,10 +697,31 @@ def solve_known(funcs):
         del f.known_now
 
 
+def registers():
+    """decomp/config/registers.tsv, what check.py found out: (function, "changes", "wants" or "gives") -> registers.
+    changes: it doesn't keep them, as it seemed to. wants: what calls leave in them does matter to it.
+    gives: what it leaves in them matters to some caller."""
+    path = Path(__file__).resolve().parents[1] / "config" / "registers.tsv"
+    out = {}
+    if path.exists():
+        for line in path.read_text().split("\n"):
+            if line and line[0] != "#":
+                name, what, rs = line.split("\t")
+                out[name, what] = out.get((name, what), F()) | F(rs)
+    return out
+
+
 def solve(funcs, grant=True):
     """what every function may set, takes (uses) and gives back (out), over the whole program"""
     for f in funcs:
         stack_depths(f)
+    more = True
+    while more:                           # ending in one that returns twice is returning twice
+        more = False
+        for f in funcs:
+            if not f.twice and any(g.twice for b, k, ts, card in exits(f) for g in ts or ()):
+                f.twice = more = True
+    for f in funcs:
         f.maydef, f.mustdef, f.uses, f.out, f.known = F(), ALL, F(), F(), {}
         f.fx = {i.addr: effects(f, i) for i in f.ins.values()}
         f.kept = F()
@@ -651,6 +748,7 @@ def solve(funcs, grant=True):
                 changed = True
     solve_known(funcs)
     seen, ran = flow()
+    told = registers()
     of = lambda m: F(r for n, r in enumerate(REGS) if m >> n & 1)
     for f in funcs:
         got = [seen[b, pc, f.raw[pc, h]["ins"][0][1]] for pc, h in f.places for b in f.raw[pc, h]["banks"]
@@ -660,7 +758,7 @@ def solve(funcs, grant=True):
         if got:
             f.seen = tuple(of(m) for m in (reduce(or_, (g[n] for g in got)) for n in range(3))) + (sum(g[3] for g in got),)
             for r in "axy":
-                if r in f.maydef and r not in f.seen[2] and f.known.get(r) != ("in", r):
+                if r in f.maydef and r not in f.seen[2] and f.known.get(r, ("m",))[0] == "m" and r not in told.get((f.id, "changes"), ""):
                     f.known[r] = ("in", r)
                     f.kept |= {r}                   # by what was seen: check.c has to confirm it
     for f in funcs:
@@ -676,7 +774,7 @@ def solve(funcs, grant=True):
             again = True
             while again:
                 again = False
-                OUT = {}
+                OUT, early = {}, ALL
                 for pc in sorted(f.blocks):
                     b = f.blocks[pc]
                     s = set(IN[pc])
@@ -685,6 +783,8 @@ def solve(funcs, grant=True):
                             s |= df
                         if i.flow == CALL:
                             s |= bios_effect(i.target)[1] if is_bios(i) else group_effect(f.calls.get(i.addr, ()))[2]
+                            if any(t.twice for t in f.calls.get(i.addr, ())):
+                                early = early & s
                     OUT[pc] = s
                     for k, t in enumerate(b.succ):
                         if k not in b.tail and t != f.pc and not IN[t] <= s:
@@ -693,7 +793,7 @@ def solve(funcs, grant=True):
             result = ALL
             for b, k, ts, card in exits(f):
                 result &= OUT[b.pc] | (bios_effect(card)[1] if card else group_effect(ts)[2] if ts is not None else F())
-            result = F(result) & f.maydef
+            result = F(result) & f.maydef & early
             if result != f.mustdef:
                 f.mustdef = result
                 changed = True
@@ -713,9 +813,10 @@ def solve(funcs, grant=True):
         for g in ts:
             ask = {r for r in (s | {q for q, o in w}) & g.maydef if r not in known}
             if g.seen:
-                for r in ask - g.seen[1]:
+                no = ask - g.seen[1] - told.get((f.id, "wants"), F()) - told.get((g.id, "gives"), F())
+                for r in no:
                     g.refused.setdefault(r, set()).add((f, site))
-                ask &= g.seen[1]
+                ask -= no
             for r in ask - g.out:
                 g.asked.setdefault(r, (f, site))
             want[g] |= ask
@@ -821,7 +922,8 @@ def solve(funcs, grant=True):
                                     u, dd = bios_effect(i.target)
                                     s, w = (s - dd) | u, {q for q in w if q[0] not in dd}
                                 else:
-                                    s, w = through(f, i.addr, f.calls.get(i.addr, ()), s, w, want)
+                                    ts = f.calls.get(i.addr, ())
+                                    s, w = through(f, i.addr, ts, s, w | own if any(t.twice for t in ts) else w, want)
                                 continue
                             now, noww, kill = set(), set(), set()
                             move = i.mnemonic in SAVES or i.mnemonic in PULLS or i.mnemonic in ("PHP", "PLP", "TAX", "TAY", "TXA", "TYA", "SAX", "SAY", "SXY")
@@ -842,7 +944,7 @@ def solve(funcs, grant=True):
                             again = True
                 s, w = live[f.pc]
                 f.live = live
-                n = (s | {r for r, o in w if o not in (r, "*") or o == "*" and f.seen and r in f.seen[0]}) & ALL
+                n = (s | {r for r, o in w if o not in (r, "*") or o == "*" and (f.seen and r in f.seen[0] or r in told.get((f.id, "wants"), F()))}) & ALL
                 f.hands = F(r for r, o in w if r == o and r not in n)
                 if n != f.uses:
                     f.uses = n
@@ -874,7 +976,8 @@ def solve(funcs, grant=True):
 def program():
     """The solved program, from work/decomp/program.pickle when neither the map nor this file is newer."""
     kept = WORK / "program.pickle"
-    if kept.exists() and kept.stat().st_mtime > max((WORK / "map.pickle").stat().st_mtime, Path(__file__).stat().st_mtime,
+    config = Path(__file__).resolve().parents[1] / "config" / "registers.tsv"
+    if kept.exists() and kept.stat().st_mtime > max(config.stat().st_mtime if config.exists() else 0, (WORK / "map.pickle").stat().st_mtime, Path(__file__).stat().st_mtime,
                                                           *((d / "insns.bin").stat().st_mtime for d in parts())):
         funcs, links = pickle.loads(kept.read_bytes())
     else:
