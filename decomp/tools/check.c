@@ -35,6 +35,7 @@ static u8 leftover;
 static struct Left { const char *function, *r; bool matters; } lefts[4096];
 static bool used_now[4096];
 static int n_lefts, flip = -1;
+static bool other;                       /* all of them hold something else */
 static struct { const char *function; int r; } changes[4096];
 static int n_changes;
 
@@ -47,7 +48,10 @@ u8 left(const char *function, const char *r)
         lefts[n_lefts++] = (struct Left){function, r, false};
     }
     used_now[i] = true;
-    return i == flip ? 0 : leftover;
+    static const char FLAGS[] = "cznv";
+    const char *flag = r[1] ? NULL : strchr(FLAGS, r[0]);          /* a flag is as often on as off */
+    u8 value = flag ? leftover >> (flag - FLAGS + 1) & 1 : leftover;
+    return i == flip || other ? flag ? !value : 0 : value;
 }
 extern void (*original_stuck)(void);
 static jmp_buf stuck;
@@ -604,10 +608,11 @@ int main(int argc, char **argv)
                 pce_state_restore(G, st);
                 places_changed();
                 G->cpu.p |= HU_FLAG_I;
-                leftover = 0;
+                other = true;
                 now_name = f->name;
                 at->run(&again);
                 now_name = "";
+                other = false;
                 for (int i = 0; i < 7; i++) loose |= (u8)((reg(&again, i) != reg(&mine, i)) << i);
                 bool regs_only = was && same(f, s);
                 keep(&B, again);
@@ -617,7 +622,6 @@ int main(int argc, char **argv)
                 }
                 bool matters = total(&B) != sum;
                 snprintf(why, sizeof why, "%s%s", matters ? "(leftover) " : "", first_why);
-                leftover = (u8)(w >> 8 ^ w >> 19) | 1;
                 for (int i = 0; matters && t[1] < 3 && i < n_lefts; i++) {      /* which one? */
                     if (!used_now[i] || lefts[i].matters) continue;
                     Regs one = in;

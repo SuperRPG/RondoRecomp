@@ -13,7 +13,7 @@ bool f_76_B645_1a7b(u8 x)
             /* the table holds the handlers' addresses less one: the original gets there with RTS */
             u8 at = (u8)((command - FIRST_SPECIAL) * 2);
             Regs r = call_regs((u16)((rd(HANDLERS + at) | rd(HANDLERS + 1 + at) << 8) + 1), (Regs){.x = B_2052});
-            if (r.leave) return r.c;
+            if (r.leave) return true;                        /* the end of the data (or of a part played by itself) */
             x = r.x;
         } else if (command == 0xE0) {
             f_75_8AB0_9060(x);
