@@ -7,7 +7,8 @@
  * with OBJECTS, what is in the room at each picture;
  * with WARP=part:room,entrance,l or r the area's room of that number (hex) in place of the recorded part;
  * with KEYS, writes a key_NN.bin at the start of each room and every 1,500 frames into that folder, and a
- * door_NN.bin when it is left; with ALL, pictures of what isn't play too. */
+ * door_NN.bin when it is left; with ALL, pictures of what isn't play too; with POKE=frame:address=value (hex),
+ * that written to work RAM then; with OPEN, open arenas. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -25,14 +26,17 @@ static uint32_t n_pads, logic;
 static bool open_frame;
 
 /* WARP=part:room,entrance[,l or r]: on into another room of the area, as that part of the stage has it, and
- * through it to the left or right */
+ * through it to the left or right; lb, rb: and after a while there and back */
 static const char *warped;
 static uint32_t warped_at;
 static uint8_t walking(void)
 {
     uint32_t t = logic - warped_at;
     const char *way = strrchr(warped, ',');
-    uint8_t pad = t < 90 || !way ? 0 : way[1] == 'l' ? 0x80 : way[1] == 'r' ? 0x20 : 0;
+    if (t < 90 || !way) return 0;
+    bool back = way[2] == 'b' && t >= 900 && (t - 900) / 200 % 2 == 0;
+    uint8_t pad = way[1] == 'l' ? 0x80 : way[1] == 'r' ? 0x20 : 0;
+    if (back) pad ^= 0xA0;
     return pad && t % 50 < 25 ? pad | 0x01 : pad;
 }
 
@@ -209,7 +213,10 @@ int main(int argc, char **argv)
                 warped_at = logic;
             }
         }
-        view_frame(&m, &(ViewOptions){.side = side});
+        const char *poke = getenv("POKE");
+        unsigned at, value, when;
+        if (poke && sscanf(poke, "%u:%x=%x", &when, &at, &value) == 3 && (unsigned)i == when) m.wram[at & 0x1FFF] = (uint8_t)value;
+        view_frame(&m, &(ViewOptions){.side = side, .open_arenas = getenv("OPEN")});
         pce_run_frame(&m);
         pce_audio_render(&m, out, 737);
         bool playing = m.wram[0x30] == 5 && (m.wram[0x31] == 1 || getenv("ALL"));

@@ -499,10 +499,10 @@ static void render_bg(Vdc *d, int y, int x0, int w, uint16_t *out, int line)
     const uint16_t *sl = sides ? &side_left[(py >> 3) * VDC_SIDE_TILES] : NULL;
     const uint16_t *sr = sides ? &side_right[(py >> 3) * VDC_SIDE_TILES] : NULL;
     const uint16_t *own_map = map;
-    VdcSideLine beside;
+    VdcSideLine beside = {0};
     bool from_source = side_source && d->fb_wide && side_source(d, line, bxr, py, &beside);
     for (int x = 0; x < w; x++) {
-        if (from_source && (x0 + x < 0 || x0 + x >= 256)) {
+        if (from_source && (x0 + x < beside.from || x0 + x >= beside.to)) {
             int at = x0 + x - beside.x;
             uint16_t c = at >= 0 && at >> 3 < beside.n ? beside.cells[at >> 3] : VDC_SIDE_NONE;
             uint32_t base = ((uint32_t)(c & 0x7FF) * 16 + (uint32_t)beside.row) & 0x7FFF;

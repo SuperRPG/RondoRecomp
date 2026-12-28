@@ -12,8 +12,10 @@ enum {
     STATE = 0x30, SUBSTATE = 0x31, BUSY = 0x33, ROOM = 0x83, AREA = 0xA2,
     CAMERA_LOW = 0x1E08, CAMERA_HIGH = 0x1E10, CAMERA_PAGE = 0x1E96,
     CAMERA_Y_PAGE = 0x1E8E, GRID = 0x1D00,
+    KINDS = 0x0750, STATES = 0x07A8, FRAMES = 0x0A68,        /* what each object is, does, and the sprites it is drawn with */
+    OBJECTS = 0x58, BOSS = 0x10,
     LEFTMOST_PAGE = 0x1EBE, RIGHTMOST_PAGE = 0x1EC6, RIGHTMOST_LOW = 0x1EC7,         /* where the camera may go */
-    PLAYING = 5, LEAVING = 3,        /* the state; its substate: the picture scrolls on through a door */
+    PLAYING = 5, IN_ROOM = 1, LEAVING = 3,       /* the state; its substate: the picture scrolls on through a door */
     GAME_OVER = 7,                   /* (1-3: over the level as it was left) */
     WORLD = 4096,                    /* the level is as wide, and its ends meet */
     SETTLING = 8,                    /* frames after a room's start in which its limits may still be put right */
@@ -27,7 +29,8 @@ static ViewOptions options;
 /* What the picture shows of the room, kept in the game's unused work RAM: it goes with save states. */
 enum { IS_KNOWN = 0x5A };
 typedef struct {
-    uint8_t known, room, age, easing, leaving, unused;
+    uint8_t known, room, age, easing, leaving;
+    uint8_t arena;                   /* an open arena is on, or the camera is still where it was left */
     int16_t left, right;             /* the room's walls */
     int16_t old_left, old_right;     /* those before, while easing */
     int16_t side;                    /* how far the picture reaches past the game's screen on the left */
@@ -103,6 +106,43 @@ static bool half_a_screen_short(const uint8_t *r)
     return r[ROOM] == 1 && (r[AREA] == 0x06 || r[AREA] == 0x1C) && !r[RIGHTMOST_LOW];
 }
 
+/* Bosses fought on one screen, the camera held still, with more of the level at its sides and no wall between: opened,
+ * the hero can go wherever the picture shows, from one place in the level to another. */
+typedef struct {
+    uint8_t area, room, page;
+    int from, to;
+    uint8_t quiet[3], quiet_from;    /* objects that go, and the boss's state (slot $10) from which on */
+} Arena;
+static const Arena ARENAS[] = {
+    {0x14, 0, 3, 0, WORLD, {0x34, 0x35, 0x36}, 0},   /* Stage 3's skull; without the bats, that the 4:3 fight never sees */
+    {0x0E, 0, 2, 0, 0x300},                          /* Stage 1's wyvern: the ground ends there */
+    {0x10, 1, 3, 0, WORLD},                          /* the port's own (secret.c) */
+    /* Dracula, first and once more: his throne room and the hall, up to its steps; the hall's candles
+     * don't stay for his second form, which comes with a place of its own */
+    {0x2E, 1, 1, 0x100, 0x300, {0x81}, 3},
+    {0x2E, 5, 1, 0x100, 0x300, {0x81}, 3},
+};
+enum { NO_ARENA, ARENA_ON, ARENA_OVER };
+
+static const Arena *arena_here(const uint8_t *r, int lo, int hi)
+{
+    if (!options.open_arenas || hi != lo + 256) return NULL;
+    for (size_t i = 0; i < sizeof ARENAS / sizeof ARENAS[0]; i++) {
+        const Arena *a = &ARENAS[i];
+        if ((r[AREA] & 0xFE) == a->area && r[ROOM] == a->room && lo == a->page << 8) return a;
+    }
+    return NULL;
+}
+
+static void remove_quiet(const Arena *a)
+{
+    uint8_t *kind = machine->wram + KINDS, *frame = machine->wram + FRAMES;
+    if (machine->wram[STATES + BOSS] < a->quiet_from) return;
+    for (int i = BOSS; i < OBJECTS; i++)
+        for (size_t k = 0; k < sizeof a->quiet && a->quiet[k]; k++)
+            if (kind[i] == a->quiet[k]) kind[i] = frame[i] = 0;
+}
+
 /* The camera's place in the level. What shakes the picture moves its two scroll bytes, and not the page the level
  * goes by. */
 static int camera_at(const uint8_t *r)
@@ -130,11 +170,13 @@ static void camera_moved(bool room_starts)
     int lo = r[LEFTMOST_PAGE] << 8, hi = (r[RIGHTMOST_PAGE] << 8 | r[RIGHTMOST_LOW]) + 256;
     if (hi < lo + 256) hi = lo + 256;
     if (half_a_screen_short(r)) hi -= 128;
-    if (room_starts || room->known != IS_KNOWN || room->room != r[ROOM]) {
+    bool same_again = room->leaving && r[SUBSTATE] == IN_ROOM;                       /* (a door to the same room) */
+    if (room_starts || room->known != IS_KNOWN || room->room != r[ROOM] || same_again) {
         /* (scrolled into through a door: the picture goes on from where it is) */
         int moved = across(door_camera_now - room->door_camera), side = room->side;
         bool scrolled = room->known == IS_KNOWN && room->leaving && (moved > 200 || moved < -200);
         *room = (Room){.known = IS_KNOWN, .room = r[ROOM], .left = lo, .right = hi};
+        memset(LAYERS_AHEAD, 0, 8 * sizeof *LAYERS_AHEAD);
         if (!room_starts) room->age = SETTLING;
         if (scrolled) {
             room->easing = 1;
@@ -185,6 +227,25 @@ static void camera_moved(bool room_starts)
         left = least(left, old);
         right = most(right, old + room->old_right - room->old_left);
     }
+    const Arena *arena = room->leaving ? NULL : arena_here(r, lo, hi);
+    if (arena) room->arena = ARENA_ON;
+    else if (room->arena == ARENA_ON) room->arena = ARENA_OVER;
+    if (room->arena == ARENA_OVER && (room->leaving || (camera >= lo && camera <= hi - 256))) room->arena = NO_ARENA;
+    if (arena) {
+        /* the picture as it was with the camera in its place */
+        int then = side_for(room->left - lo, room->right - lo);
+        side = between(then + camera - lo, 0, 2 * wanted);
+        view.arena_left = least(camera, most(most(lo - then, room->left), arena->from));
+        view.arena_right = most(camera, least(least(lo - then + 256 + 2 * wanted, room->right), arena->to) - 256);
+        remove_quiet(arena);
+    } else {
+        /* (from where the camera was left it can only go back between the room's own walls) */
+        view.arena_left = least(camera, lo);
+        view.arena_right = most(camera, hi - 256);
+    }
+    view.arena = room->arena != NO_ARENA;
+    view.held = room->arena == ARENA_ON;
+    view.gone = view.held ? camera - lo : 0;
     if (runs_round()) {
         side = wanted;
         left = -wanted;
@@ -219,6 +280,7 @@ static void at_blank(Pce *p)
     level_at_blank(p);
     if (p->wram[BUSY] || !playing()) return;
     shown = next;
+    level_past_ends(ROOM_NOW->arena != NO_ARENA);
     if (runs_round()) {
         /* (the game shows the layer's own place in the level; its map holds the carriage and a screen of nothing) */
         level_runs_round(true, CARRIAGE_ROW, CARRIAGE_ROW_END, shown.carriage);

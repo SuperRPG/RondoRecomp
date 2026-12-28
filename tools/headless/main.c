@@ -210,7 +210,7 @@ int main(int argc, char **argv)
     int n_save_at = 0;
     struct { long frame; char path[256]; } mem_at[4];   /* --dump-mem: all 256 banks + MPRs */
     int n_mem = 0;
-    const char *load_state = NULL, *replay = NULL, *replay_pads = NULL;   /* --replay STATE PADS (replay.h) */
+    const char *load_state = NULL, *replay = NULL, *replay_pads = NULL, *keep = NULL;   /* --replay STATE PADS, --keep STATE: as a stage has started (replay.h) */
     unsigned long long state_disc = 0;   /* --state-disc HEX: the disc id a state was saved with (rondo.exe's) */
     const char *bram_file = NULL;        /* --bram FILE: backup RAM to start with (a player's bram.bin), not written */
     GameCheats cheats = {0};
@@ -315,6 +315,7 @@ int main(int argc, char **argv)
             replay_pads = argv[++i];
             no_native = true;
         }
+        else if (!strcmp(argv[i], "--keep") && i + 1 < argc) keep = argv[++i];
         else if (!strcmp(argv[i], "--load-state") && i + 1 < argc) load_state = argv[++i];
         else if (!strcmp(argv[i], "--state-disc") && i + 1 < argc) state_disc = strtoull(argv[++i], NULL, 16);
         else if (!strcmp(argv[i], "--bram") && i + 1 < argc) bram_file = argv[++i];
@@ -529,7 +530,7 @@ int main(int argc, char **argv)
         if (wide_off_at && f == wide_off_at) { wd.want = 0; wide_off(&wd, &pce); }
         game_fixes(&pce);
 #ifdef RONDO_DECOMP
-        ViewOptions vo = {.keep_centered = !wide_edges, .walls_black = no_room_sides, .near_spawns = near_spawns};
+        ViewOptions vo = {.keep_centered = !wide_edges, .walls_black = no_room_sides, .open_arenas = !no_open_arenas, .near_spawns = near_spawns};
         if (pce_native() == decomp_call && wide_out(&wd, &pce)) {   /* (as the port: main.c, widen) */
             vo.side = wd.want = wide_off_at && f >= wide_off_at ? 0 : wide;
             view_frame(&pce, &vo);
@@ -565,6 +566,11 @@ int main(int argc, char **argv)
                 printf("widescreen after frame %ld (state %02X/%02X, drawn %d px wider): %s\n%s", f + 1, pce.wram[0x30],
                        pce.wram[0x31], pce.vdc.fb_wide, wd.patched ? "every game change in" : "not every game change in", buf);
             }
+        if (keep && pce.wram[0x30] == 5 && pce.wram[0x31] == 1) {
+            replay_keep(&pce, keep);
+            printf("kept %s at frame %ld: area %02X room %02X part %02X stage %02X\n", keep, f + 1, pce.wram[0xA2], pce.wram[0x83], pce.wram[0x82], pce.wram[0x81]);
+            break;
+        }
         moves_after_frame(&moves, &pce, &move_opts, true);
         if (secret_on) secret_after_frame(&pce);
         game_apply_cheats(&pce, &cheats, &gw);

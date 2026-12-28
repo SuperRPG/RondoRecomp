@@ -1,9 +1,13 @@
 /* The objects' frame: everything in slots $10-$57 moves with the background and does its work. */
+#include "objects.h"
 #include "view.h"
 #include "lifted.h"
 
+bool (*object_works)(u8 x, Regs *r);
+long objects_took;
+
 enum {
-    FIRST = 0x10, SLOTS = 0x58,
+    FIRST = OBJECTS_START, SLOTS = OBJECTS_END,
     FIXED = 1, STAYS = 2, SLEEPS_OUTSIDE = 4,        /* A_30F0: doesn't scroll; never removed; works only near the screen */
     WORKS_WHILE_WAITING = 4,                         /* A_3148 */
     REMOVED_AT = 0x80, ASLEEP_AT = 0x40,             /* how far past the screen */
@@ -62,27 +66,38 @@ static bool works(u8 x)
     return !skips_this_frame(x);
 }
 
-void f_70_A000_d30f(u8 *r_y)
+u8 objects_from(u8 x, bool moved, u8 *r_y)
 {
-    u8 y = 0;
-    for (u8 x = FIRST; x < SLOTS; x++) {
+    enum { SLOT_TAKES = 23, OBJECT_TAKES = 240 };    /* cycles, in the original */
+    for (; x < SLOTS; x++, moved = false) {
+        objects_took += SLOT_TAKES;
         if (A_2750[x] == 0) continue;
         bool free_of_time = beyond_the_game(x);
-        long spent = accesses;
-        if (A_27A8[x] != 0) {
+        long spent = accesses, took = objects_took;
+        if (!moved && A_27A8[x] != 0) {
             if (!(A_30F0[x] & FIXED)) move_with_background(x);
             if (A_27A8[x] != 0 && !works(x)) continue;
         }
-        Regs r = call_regs(0xA313, (Regs){.x = x});
+        objects_took += OBJECT_TAKES;
+        Regs r;
+        if (!object_works) r = call_regs(0xA313, (Regs){.x = x});
+        else if (!object_works(x, &r)) return x;
         x = r.x;
-        y = r.y;
-        if (free_of_time) accesses = spent;
+        *r_y = r.y;
+        if (free_of_time) accesses = spent, objects_took = took;
     }
     if ((B_208B & 3) == 0) {
         /* one sound of ten (or none) every fourth frame */
-        y = rd(0xA13C + B_270F);
-        f_69_4018_3d7d(y, 0);
+        *r_y = rd(0xA13C + B_270F);
+        f_69_4018_3d7d(*r_y, 0);
         if (++B_270F >= 10) B_270F = 0;
     }
+    return SLOTS;
+}
+
+void f_70_A000_d30f(u8 *r_y)
+{
+    u8 y = 0;
+    objects_from(FIRST, false, &y);
     if (r_y) *r_y = y;
 }

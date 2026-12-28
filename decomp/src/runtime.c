@@ -189,10 +189,13 @@ Regs run_the_rest(u16 at, Regs r, int below, bool interrupt)
     return r;
 }
 
+void (*would_wait)(void);
+
 /* Where the game waits for an interrupt to change something. Here that is always the screen's end. */
 void idle(void)
 {
     enum { VBLANK = 0x4177, AT_THE_END = 0x20 };
+    if (would_wait) would_wait();
     HuC6280 *c = &G->cpu;
     Regs r = get();
     if ((++idles == idles_enough || idles > 400 || ++original_steps > original_limit) && original_stuck) original_stuck();

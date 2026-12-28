@@ -16,7 +16,7 @@ static bool table_full;                              /* what follows goes to the
 
 /* What is fixed to the screen's sides goes to the picture's: how far to the right. (Its pieces are marked with a
  * bit the video chip has no use for: shown past the room's walls too.) */
-enum { TO_THE_SIDES = 0x10 };
+enum { TO_THE_SIDES = 0x10, MOON = 0xA2 };
 static bool of_the_picture(u8 x) { return view.on && (x >= BOSS_BAR || (A_2750[x] == 0 && x > 4)); }
 static int moved_out(u8 x)
 {
@@ -24,6 +24,7 @@ static int moved_out(u8 x)
     if (x == BOSS_BAR && A_2A10[x] == HUD_TYPE && AT_X(x) >= BAR_FROM - 8 && AT_X(x) < 256 + 64) return view.side_right;
     if (A_2750[x] == 0 && x > 4) return (view.side_right - view.side_left) / 2;               /* the stage's title */
     if ((A_2F38[x] & 0x7F) == 1) return view.riding;
+    if (A_2750[x] == MOON) return -view.gone;
     return 0;
 }
 

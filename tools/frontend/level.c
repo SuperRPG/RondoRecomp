@@ -175,7 +175,7 @@ static const Screens *screens_of(int layer, int page, uint64_t rows)
 
 /* Where no two of a layer's screens are the same, what there is of it is repeated: from the part of it whose beginning looks most like what the end is followed by.
  * One answer for all rows a layer shows, so that they stay together. */
-typedef struct { uint64_t rows; int from, to, lo, hi, page, back, on; uint32_t gen; } Repeat;      /* screens; cells */
+typedef struct { uint64_t rows; int from, to, lo, hi, page, back, on; uint32_t gen; uint64_t since; } Repeat;      /* screens; cells */
 static uint64_t layer_rows[LAYERS], layer_rows_now[LAYERS];       /* level rows (mod 64) each shows: last picture's, this one's */
 
 static const Repeat *repeat_of(int layer, int x, int cy, const Screens *k)
@@ -194,7 +194,12 @@ static const Repeat *repeat_of(int layer, int x, int cy, const Screens *k)
     uint64_t rows = layer_rows[layer] | 1ull << (cy & 63);
     uint32_t gen = machine->cpu.page_gen[CODE_BANK];
     if (q->gen == gen && q->from == lo && q->to == hi && q->page == page && (q->rows & rows) == rows && q->back) return q;
-    *q = (Repeat){.rows = rows, .from = lo, .to = hi, .page = page, .gen = gen};
+    /* (more rows shown than before, as when the picture shakes: the answer stays, as long as it does for them too) */
+    bool again = q->gen == gen && q->from == lo && q->to == hi && q->page == page && q->back;
+    uint64_t since = again ? q->since : machine->frame;
+    again = again && machine->frame > since + 4;                  /* (the first picture's rows come one by one) */
+    int old_back = again ? q->back : 0, old_on = again ? q->on : 0, was_back = -1, was_on = -1;
+    *q = (Repeat){.rows = rows, .from = lo, .to = hi, .page = page, .gen = gen, .since = since};
     /* (its last screen, or first, can be left empty from some block on: like the empty one next to it) */
     int first = lo * 32, end = hi * 32;
     if (filled && screen_at(hi, page) && hi < 16) while (end > first + 32 && same_column(page, rows, end - 4, hi * 32)) end -= 4;
@@ -217,7 +222,11 @@ static const Repeat *repeat_of(int layer, int x, int cy, const Screens *k)
         /* (the longer the better, as long as it fits as well) */
         if (back >= best_back) best_back = back, q->back = p;
         if (on >= best_on) best_on = on, q->on = p;
+        if (p == old_back) was_back = back;
+        if (p == old_on) was_on = on;
     }
+    if (was_back * 2 >= best_back) q->back = old_back;
+    if (was_on * 2 >= best_on) q->on = old_on;
     return q;
 }
 
@@ -255,11 +264,16 @@ void level_runs_round(bool on, int lo, int hi, int at)
     round_map.at = at;
 }
 
+static bool past_ends;
+void level_past_ends(bool on) { past_ends = on; }
+
 static bool beside(const Vdc *d, int line, int bxr, int map_y, VdcSideLine *out)
 {
     static const int map_w[4] = {32, 64, 128, 128};
     static uint16_t cells[CELLS];
-    static struct { int bxr, row, layer, x, y, told; } last;
+    static struct { int bxr, row, layer, x, y, told, from, to; } last;
+    out->from = 0;
+    out->to = 256;
     int mw = map_w[(d->reg[9] >> 4) & 3];
     if (line == 0) {
         last.layer = LEVEL_MAP, last.row = -1;
@@ -271,7 +285,7 @@ static bool beside(const Vdc *d, int line, int bxr, int map_y, VdcSideLine *out)
         last.row = -1;
         if (map_y < round_map.lo || map_y >= round_map.hi) return false;
         for (int i = 0; i < 32; i++) cells[i] = drawn_cell(i, map_y >> 3);
-        *out = (VdcSideLine){.cells = cells, .n = 32, .x = round_map.at, .row = map_y & 7};
+        *out = (VdcSideLine){.cells = cells, .n = 32, .x = round_map.at, .row = map_y & 7, .to = 256};
         return true;
     }
     int told = (d->reg[7] >> (8 + OF_LAYER) & 15) - 1;
@@ -302,9 +316,17 @@ static bool beside(const Vdc *d, int line, int bxr, int map_y, VdcSideLine *out)
         last.layer = layer;
         last.x = wx;
         last.y = wy & ~7;
+        last.from = 0;
+        last.to = 256;
         if (layer != LEVEL_MAP) {
+            enum { WORLD = 4096 };
+            if (past_ends && layer && wx > WORLD - 512) last.x = wx -= WORLD;             /* (before the level's start) */
             int first = (wx - REACH) >> 3;
             for (int i = 0; i < CELLS; i++) cells[i] = cell_of(layer, wx, first + i, wy >> 3);
+            if (past_ends && layer) {
+                while (last.from < 256 && drawn_cell((wx + last.from) >> 3, wy >> 3) == VDC_SIDE_NONE) last.from += 8 - ((wx + last.from) & 7);
+                while (last.to > last.from && drawn_cell((wx + last.to - 1) >> 3, wy >> 3) == VDC_SIDE_NONE) last.to -= ((wx + last.to - 1) & 7) + 1;
+            }
             layer_rows_now[layer] |= 1ull << (wy >> 3 & 63);
         }
     }
@@ -314,6 +336,8 @@ static bool beside(const Vdc *d, int line, int bxr, int map_y, VdcSideLine *out)
     out->n = CELLS;
     out->x = ((last.x - REACH) >> 3) * 8 - last.x;
     out->row = map_y & 7;
+    out->from = last.from;
+    out->to = last.to;
     return true;
 }
 

@@ -9,6 +9,10 @@ typedef struct {
     int left, right;                 /* how far past the game's 256 pixels the room is shown now */
     int side_left, side_right;       /* and where the picture itself ends (past the room's walls it is black) */
     int riding;                      /* what goes with layer 1 is drawn this far over: the carriage, coming and going */
+    bool arena;                      /* an open arena: the hero can go all over it, and the camera along, as far as: */
+    int arena_left, arena_right;
+    bool held;                       /* and it stands still in the picture (no longer once the fight is over), */
+    int gone;                        /* the camera having gone this far */
     bool near;                       /* things are made where the 4:3 game makes them, not past the picture's edge */
 } View;
 extern View view;
@@ -27,6 +31,7 @@ extern void (*sprites_come)(int slot);
 /* What the wide picture has to remember goes with the save states: work RAM the game leaves alone. */
 #define VIEW_RAM (&ram[0x0600])
 enum { VIEW_RAM_SIZE = 0x80 };
+#define LAYERS_AHEAD ((int *)&VIEW_RAM[0x50])          /* the eight layers' (level/layers.c), in 256ths of a pixel */
 
 /* What the game moves round from one side of its screen to the other, every so many pixels (objects/scenery.c): the
  * next ones round are shown too, up to a place in the level. */

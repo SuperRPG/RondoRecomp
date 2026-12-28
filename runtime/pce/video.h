@@ -81,6 +81,7 @@ typedef struct VdcSideLine {
     const uint16_t *cells;  /* map entries, 8 pixels each (VDC_SIDE_NONE: nothing there) */
     int x, n;               /* screen X where the first one starts, how many */
     int row;                /* the line inside them, 0-7 */
+    int from, to;           /* the original picture's columns that the map has: 0 to 256, or fewer */
 } VdcSideLine;
 typedef bool (*VdcSideSource)(const Vdc *d, int line, int bxr, int map_y, VdcSideLine *out);
 void vdc_set_side_source(VdcSideSource source);

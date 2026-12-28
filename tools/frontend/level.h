@@ -20,6 +20,10 @@ void level_sides(Pce *p, bool on);
  * right of the game's screen, and nothing beside it. */
 void level_runs_round(bool on, int lo, int hi, int at);
 
+/* On: a layer can have been taken past its scenery's ends (an open arena, widescreen.c): the original picture's empty
+ * columns there are filled like the sides. */
+void level_past_ends(bool on);
+
 /* To be called at every vertical blank interrupt (pce_set_blank_hook) while they do. */
 void level_at_blank(Pce *p);
 /* and before every picture's first line (pce_set_top_hook) */

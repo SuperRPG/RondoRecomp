@@ -11,6 +11,7 @@ typedef struct {
     int side;                /* extra pixels wanted on each side (0: 4:3) */
     bool keep_centered;      /* Level ends off: past a room's end the picture goes on over what is beyond its wall */
     bool walls_black;        /* Room sides off: black past the walls, not the room mirrored */
+    bool open_arenas;        /* Open arenas: in a few bosses' the hero can go as far as the picture shows */
     bool near_spawns;        /* Spawn distance near: things are made where the 4:3 game makes them */
 } ViewOptions;
 

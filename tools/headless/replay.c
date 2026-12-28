@@ -58,4 +58,18 @@ const char *replay_start(Pce *p, const char *state_path, const char *pads_path)
     return NULL;
 }
 
+void replay_keep(Pce *p, const char *state_path)
+{
+    uint8_t *state = calloc(1, pce_state_size());
+    pce_state_capture(p, state);
+    pce_state_pack(state);
+    FILE *f = fopen(state_path, "wb");
+    if (f) {
+        fwrite((uint32_t[2]){at, open_frame}, 4, 2, f);
+        fwrite(state, 1, pce_state_packed_size(), f);
+        fclose(f);
+    }
+    free(state);
+}
+
 unsigned replay_frame(void) { return at; }

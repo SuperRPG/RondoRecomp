@@ -274,7 +274,7 @@ static void widen(void)
 #ifdef RONDO_DECOMP
     bool in_c = pce_native() == decomp_call && wide_out(&wide, &pce);
     ViewOptions o = {.side = in_c ? wide.want : 0, .keep_centered = !wide.edges, .walls_black = !wide.room_sides,
-                     .near_spawns = wide.near_spawns};
+                     .open_arenas = wide.open_arenas, .near_spawns = wide.near_spawns};
     view_frame(&pce, &o);
     if (in_c) {
         wide_screens(&wide, &pce);

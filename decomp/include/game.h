@@ -66,6 +66,7 @@ void tai(u16 from, u16 to, u16 n);
 void push(u8 v);                      /* on the game's own stack */
 u8 pull(void);
 void idle(void);                     /* until an interrupt has run */
+extern void (*would_wait)(void);     /* the port's (port.c): called there instead, not to come back */
 Regs run_interrupt(u16 at, Regs r);
 Regs run_the_rest(u16 at, Regs r, int below, bool interrupt);     /* one that pulls what is pushed now */
 extern long original_steps, original_limit;
