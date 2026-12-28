@@ -104,27 +104,38 @@ static bool screen_at(int sx, int page) { return machine->wram[GRID + (page & 15
  * screens away do, by how far apart the same ones are. (Not where the game does show it empty.) */
 typedef struct { uint64_t rows; int page, every; uint32_t gen, grid; bool filled[16]; } Screens;
 
+/* (nearly: the rows at a layer's edges can be half another's) */
 static bool same_rows(int page, uint64_t rows, int a, int b)       /* do screens a and b show the same there? */
 {
+    int n = 0, same = 0;
     for (int r = 0; r < 64; r++) {
         if (!(rows >> r & 1) || r >> 5 != (page & 1)) continue;
-        for (int i = 0; i < 32; i++) if (level_cell(machine, a * 32 + i, page * 32 + (r & 31)) != level_cell(machine, b * 32 + i, page * 32 + (r & 31))) return false;
+        for (int i = 0; i < 32; i++, n++) same += level_cell(machine, a * 32 + i, page * 32 + (r & 31)) == level_cell(machine, b * 32 + i, page * 32 + (r & 31));
     }
-    return true;
+    return same * 8 >= n * 7;
 }
 
 static bool has_something(int page, uint64_t rows, int s)
 {
-    int first = -1;
+    int n = 0, filled = 0;
     for (int r = 0; r < 64; r++) {
         if (!(rows >> r & 1) || r >> 5 != (page & 1)) continue;
-        for (int i = 0; i < 32; i++) {
-            int c = level_cell(machine, s * 32 + i, page * 32 + (r & 31));
-            if (first < 0) first = c;
-            if (c != first) return true;
-        }
+        int first = level_cell(machine, s * 32, page * 32 + (r & 31)), i = 1;
+        while (i < 32 && level_cell(machine, s * 32 + i, page * 32 + (r & 31)) == first) i++;
+        n++;
+        filled += i < 32;
     }
-    return false;
+    return filled * 4 > n;
+}
+
+/* and is a block's column at cell a like the one at b? */
+static bool same_column(int page, uint64_t rows, int a, int b)
+{
+    for (int r = 0; r < 64; r++) {
+        if (!(rows >> r & 1) || r >> 5 != (page & 1)) continue;
+        for (int i = 0; i < 4; i++) if (level_cell(machine, a + i, page * 32 + (r & 31)) != level_cell(machine, b + i, page * 32 + (r & 31))) return false;
+    }
+    return true;
 }
 
 static const Screens *screens_of(int layer, int page, uint64_t rows)
@@ -145,28 +156,36 @@ static const Screens *screens_of(int layer, int page, uint64_t rows)
     return q;
 }
 
-/* A slower layer's scenery goes on for as long as the game's own 256 pixels show it. Where the level has no
- * more of it, it is repeated: from the part of it whose beginning looks most like what the end is followed by.
+/* Where no two of a layer's screens are the same, what there is of it is repeated: from the part of it whose beginning looks most like what the end is followed by.
  * One answer for all rows a layer shows, so that they stay together. */
-typedef struct { uint64_t rows; int lo, hi, page, back, on; uint32_t gen; } Repeat;
+typedef struct { uint64_t rows; int from, to, lo, hi, page, back, on; uint32_t gen; } Repeat;      /* screens; cells */
 static uint64_t layer_rows[LAYERS], layer_rows_now[LAYERS];       /* level rows (mod 64) each shows: last picture's, this one's */
 
-static const Repeat *repeat_of(int layer, int x, int cy)
+static const Repeat *repeat_of(int layer, int x, int cy, const Screens *k)
 {
     static Repeat known[LAYERS];
     Repeat *q = &known[layer];
     int page = cy >> 5, lo = (x >> 8) + ((x & 255) >= 128 ? 1 : 0), hi;
     if (!screen_at(lo, page)) lo = x >> 8;
     if (!screen_at(lo, page)) return NULL;
+    bool filled = k->filled[lo & 15];
+#define GOES_ON(s) (filled ? (s) >= 0 && (s) < 16 && k->filled[s] : screen_at(s, page))
     hi = lo + 1;
-    while (hi - lo < 16 && screen_at(lo - 1, page)) lo--;
-    while (hi - lo < 16 && screen_at(hi, page)) hi++;
+    while (hi - lo < 16 && GOES_ON(lo - 1)) lo--;
+    while (hi - lo < 16 && GOES_ON(hi)) hi++;
+#undef GOES_ON
     uint64_t rows = layer_rows[layer] | 1ull << (cy & 63);
     uint32_t gen = machine->cpu.page_gen[CODE_BANK];
-    if (q->gen == gen && q->lo == lo && q->hi == hi && q->page == page && (q->rows & rows) == rows && q->back) return q;
-    *q = (Repeat){.rows = rows, .lo = lo, .hi = hi, .page = page, .gen = gen};
+    if (q->gen == gen && q->from == lo && q->to == hi && q->page == page && (q->rows & rows) == rows && q->back) return q;
+    *q = (Repeat){.rows = rows, .from = lo, .to = hi, .page = page, .gen = gen};
+    /* (its last screen, or first, can be left empty from some block on: like the empty one next to it) */
+    int first = lo * 32, end = hi * 32;
+    if (filled && screen_at(hi, page) && hi < 16) while (end > first + 32 && same_column(page, rows, end - 4, hi * 32)) end -= 4;
+    if (filled && lo > 0 && screen_at(lo - 1, page)) while (first < end - 32 && same_column(page, rows, first, lo * 32 - 4)) first += 4;
+    q->lo = first;
+    q->hi = end;
     enum { SEEN = 8 };
-    int n = (hi - lo) * 32, best_back = -1, best_on = -1;
+    int n = end - first, best_back = -1, best_on = -1;
     for (int p = 8; p <= n; p += 2) {
         int back = 0, on = 0;
         for (int r = 0; r < 64; r++) {
@@ -174,8 +193,8 @@ static const Repeat *repeat_of(int layer, int x, int cy)
             int y = (page << 5 & ~63) + r;
             if (y >> 5 != page) continue;
             for (int i = 0; i < SEEN; i++) {
-                if (p + i < n) back += level_cell(machine, lo * 32 + i, y) == level_cell(machine, lo * 32 + p + i, y);
-                if (n - p - 1 - i >= 0) on += level_cell(machine, hi * 32 - 1 - i, y) == level_cell(machine, hi * 32 - 1 - p - i, y);
+                if (p + i < n) back += level_cell(machine, first + i, y) == level_cell(machine, first + p + i, y);
+                if (n - p - 1 - i >= 0) on += level_cell(machine, end - 1 - i, y) == level_cell(machine, end - 1 - p - i, y);
             }
         }
         /* (the longer the better, as long as it fits as well) */
@@ -191,19 +210,21 @@ static uint16_t cell_of(int layer, int x, int cx, int cy)
     if (!layer) return c;
     int page = cy >> 5, s = cx >> 5;
     const Screens *k = screens_of(layer, page, layer_rows[layer] | 1ull << (cy & 63));
-    if (k->every && !k->filled[s & 15]) {
-        bool shown_empty = c != VDC_SIDE_NONE && x < s * 256 + 256 - 8 && x + 256 > s * 256 + 8;
-        for (int n = 1; n < 16 && !shown_empty; n++)
+    bool filled = s >= 0 && s < 16 && k->filled[s];
+    if (k->every) {
+        if (filled || (c != VDC_SIDE_NONE && x < s * 256 + 256 - 8 && x + 256 > s * 256 + 8)) return c;       /* (shown empty) */
+        for (int n = 1; n < 16; n++)
             for (int way = -1; way <= 1; way += 2) {
                 int t = s + way * n * k->every;
                 if (t >= 0 && t < 16 && k->filled[t]) return level_cell(machine, t * 32 + (cx & 31), cy);
             }
     }
-    if (c != VDC_SIDE_NONE) return c;
-    const Repeat *q = repeat_of(layer, x, cy);
-    if (!q) return c;
-    while (cx < q->lo * 32) cx += q->back;
-    while (cx >= q->hi * 32) cx -= q->on;
+    const Repeat *q = repeat_of(layer, x, cy, k);
+    if (!q || (cx >= q->lo && cx < q->hi)) return c;
+    if (c != VDC_SIDE_NONE && (!k->filled[q->lo >> 5] || (cx < q->lo ? x < q->lo * 8 - 8 : x + 256 > q->hi * 8 + 8))) return c;
+    if (filled && s != q->lo >> 5 && s != (q->hi - 1) >> 5) return c;
+    while (cx < q->lo) cx += q->back;
+    while (cx >= q->hi) cx -= q->on;
     return level_cell(machine, cx, cy);
 }
 
