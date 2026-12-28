@@ -313,7 +313,39 @@ int main(int argc, char **argv)
             printf("%u limits %02X00-%02X%02X room %02X_%02X state %02X hero %d life %02X slots %d sprites %d left %d walls %d-%d picture %d side %d\n", logic, w[0x1EBE], w[0x1EC6], w[0x1EC7], w[0xA2], w[0x83], w[0x31],
                    (int16_t)(w[0x0B70] << 8 | w[0x0BC8]), w[0x13B0], slots, sprites, w[0x17], v.wall_left, v.wall_right, v.picture_left, v.side);
         }
-        if (every && i % every == 0) {
+        if (getenv("FLICKER")) {
+            /* places beside the game's screen that look different for one frame only, when few on it do */
+            static uint32_t old[2][PCE_FB_MAX_H][PCE_FB_MAX_W];
+            static int w_was[2], n_seen;
+            int blocks = 0, within = 0, bx = 0, by = 0, at = view_place().side;
+            if (w_was[0] == m.vdc.fb_w && w_was[1] == m.vdc.fb_w)
+                for (int y = 32; y + 16 <= m.vdc.fb_h; y += 16) for (int x = 0; x + 16 <= m.vdc.fb_w; x += 16) {
+                    int odd = 0;
+                    bool beside = x + 16 <= at || x >= at + 256;
+                    for (int k = 0; k < 256; k++) {
+                        uint32_t c = m.vdc.fb[(y + k / 16) * PCE_FB_MAX_W + x + k % 16];
+                        odd += c == old[0][y + k / 16][x + k % 16] && c != old[1][y + k / 16][x + k % 16];
+                    }
+                    if (odd <= 100) continue;
+                    if (beside) blocks++, bx = x, by = y;
+                    else within++;
+                }
+            if (blocks >= 6 && within * 4 < blocks && n_seen++ < 40) {
+                printf("FLICKER %u room %02X_%02X: %d blocks, one at %d, %d\n", logic, m.wram[0xA2], m.wram[0x83], blocks, bx, by);
+                if (n_seen <= 2) {
+                    char path[600];
+                    snprintf(path, sizeof path, "%s_flicker%d_%u_%02X_%02X.png", argv[7], n_seen, logic, m.wram[0xA2], m.wram[0x83]);
+                    png_write_argb(path, old[1][0], m.vdc.fb_w, m.vdc.fb_h, PCE_FB_MAX_W);
+                }
+            }
+            memcpy(old[0], old[1], sizeof old[0]);
+            memcpy(old[1], m.vdc.fb, sizeof old[1]);
+            w_was[0] = w_was[1];
+            w_was[1] = m.vdc.fb_w;
+        }
+        unsigned from = 0, to = ~0u;     /* ONLY=from:to: pictures of these frames alone */
+        if (getenv("ONLY")) sscanf(getenv("ONLY"), "%u:%u", &from, &to);
+        if (every && i % every == 0 && logic >= from && logic <= to) {
             char path[600];
             snprintf(path, sizeof path, "%s_%u_%02X_%02X.png", argv[7], logic, m.wram[0xA2], m.wram[0x83]);
             png_write_argb(path, m.vdc.fb, m.vdc.fb_w, m.vdc.fb_h, PCE_FB_MAX_W);

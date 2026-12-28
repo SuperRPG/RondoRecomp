@@ -96,6 +96,13 @@ static int screens_beyond(const uint8_t *r, int wall, int way)
     return n;
 }
 
+/* Two boss rooms (the minotaur's, the succubus's) have half a screen of nothing before their right wall, until the
+ * game moves it in: the wall is where the room is drawn to. */
+static bool half_a_screen_short(const uint8_t *r)
+{
+    return r[ROOM] == 1 && (r[AREA] == 0x06 || r[AREA] == 0x1C) && !r[RIGHTMOST_LOW];
+}
+
 /* The camera's place in the level. What shakes the picture moves its two scroll bytes, and not the page the level
  * goes by. */
 static int camera_at(const uint8_t *r)
@@ -122,6 +129,7 @@ static void camera_moved(bool room_starts)
     int camera = camera_at(r);
     int lo = r[LEFTMOST_PAGE] << 8, hi = (r[RIGHTMOST_PAGE] << 8 | r[RIGHTMOST_LOW]) + 256;
     if (hi < lo + 256) hi = lo + 256;
+    if (half_a_screen_short(r)) hi -= 128;
     if (room_starts || room->known != IS_KNOWN || room->room != r[ROOM]) {
         /* (scrolled into through a door: the picture goes on from where it is) */
         int moved = across(door_camera_now - room->door_camera), side = room->side;

@@ -45,13 +45,13 @@ static bool find_tables(const Pce *p, int *blocks, int *bits)
     return *bits >= 0 && *blocks >= 0;
 }
 
-uint16_t level_cell(const Pce *p, int cx, int cy)
+static uint16_t cell_in(const Pce *p, const uint8_t *grid, int cx, int cy)
 {
     int blocks, bits;
     if (!find_tables(p, &blocks, &bits)) return VDC_SIDE_NONE;
     cx &= 511;
     cy &= 511;
-    int screen = p->wram[GRID + (cy >> 5) * 16 + (cx >> 5)];
+    int screen = grid[(cy >> 5) * 16 + (cx >> 5)];
     if (!screen) return VDC_SIDE_NONE;
     int bx = (cx & 31) >> 2, by = (cy & 31) >> 2;
     blocks += screen * 64 + by * 8 + bx;
@@ -63,12 +63,17 @@ uint16_t level_cell(const Pce *p, int cx, int cy)
     return (uint16_t)(t[0] | t[1] << 8);
 }
 
+uint16_t level_cell(const Pce *p, int cx, int cy) { return cell_in(p, p->wram + GRID, cx, cy); }
+
 /* ---- the sides of a widened picture --------------------------------------------------------- */
 
 static Pce *machine;
+static uint8_t grid[256];                        /* the screens of the room in the picture: the next one's come while it is still shown */
 static struct { int x, y; } shown[LAYERS];       /* where each layer is in the picture being drawn */
 static int8_t line_layer[PCE_FB_MAX_H];
 const int8_t *level_line_layers(void) { return line_layer; }
+
+static uint16_t drawn_cell(int cx, int cy) { return cell_in(machine, grid, cx, cy); }
 
 /* (level.h) The game hands the layers' places on to the raster splits first thing in its vertical blank interrupt,
  * then moves them on for the next picture. */
@@ -76,6 +81,7 @@ void level_at_blank(Pce *p)
 {
     const uint8_t *r = p->wram;
     if (r[BUSY]) return;
+    memcpy(grid, r + GRID, sizeof grid);
     for (int k = 0; k < LAYERS; k++) {
         shown[k].x = (r[X_PAGE + k] & 15) << 8 | r[X_LOW + k];
         shown[k].y = (r[Y_PAGE + k] & 15) << 8 | r[Y_LOW + k];
@@ -91,13 +97,13 @@ static int agreeing(const Vdc *d, int mw, int bxr, int map_y, int x, int y)
 {
     const uint16_t *row = &d->vram[(map_y >> 3) * mw];
     int n = 0;
-    for (int i = 0; i < 32; i++) n += row[((bxr >> 3) + i) & (mw - 1)] == level_cell(machine, (x >> 3) + i, y >> 3);
+    for (int i = 0; i < 32; i++) n += row[((bxr >> 3) + i) & (mw - 1)] == drawn_cell((x >> 3) + i, y >> 3);
     return n;
 }
 
 /* ---- scenery past its ends ---- */
 
-static bool screen_at(int sx, int page) { return machine->wram[GRID + (page & 15) * 16 + (sx & 15)] != 0; }
+static bool screen_at(int sx, int page) { return grid[(page & 15) * 16 + (sx & 15)] != 0; }
 
 /* The game leaves out what its own screen never comes to: the scenery of a slower layer can have empty screens, and
  * then go on. So where a layer's rows have an empty screen, or none, they show what the ones a whole number of
@@ -110,7 +116,7 @@ static bool same_rows(int page, uint64_t rows, int a, int b)       /* do screens
     int n = 0, same = 0;
     for (int r = 0; r < 64; r++) {
         if (!(rows >> r & 1) || r >> 5 != (page & 1)) continue;
-        for (int i = 0; i < 32; i++, n++) same += level_cell(machine, a * 32 + i, page * 32 + (r & 31)) == level_cell(machine, b * 32 + i, page * 32 + (r & 31));
+        for (int i = 0; i < 32; i++, n++) same += drawn_cell(a * 32 + i, page * 32 + (r & 31)) == drawn_cell(b * 32 + i, page * 32 + (r & 31));
     }
     return same * 8 >= n * 7;
 }
@@ -120,8 +126,8 @@ static bool has_something(int page, uint64_t rows, int s)
     int n = 0, filled = 0;
     for (int r = 0; r < 64; r++) {
         if (!(rows >> r & 1) || r >> 5 != (page & 1)) continue;
-        int first = level_cell(machine, s * 32, page * 32 + (r & 31)), i = 1;
-        while (i < 32 && level_cell(machine, s * 32 + i, page * 32 + (r & 31)) == first) i++;
+        int first = drawn_cell(s * 32, page * 32 + (r & 31)), i = 1;
+        while (i < 32 && drawn_cell(s * 32 + i, page * 32 + (r & 31)) == first) i++;
         n++;
         filled += i < 32;
     }
@@ -133,7 +139,7 @@ static bool same_column(int page, uint64_t rows, int a, int b)
 {
     for (int r = 0; r < 64; r++) {
         if (!(rows >> r & 1) || r >> 5 != (page & 1)) continue;
-        for (int i = 0; i < 4; i++) if (level_cell(machine, a + i, page * 32 + (r & 31)) != level_cell(machine, b + i, page * 32 + (r & 31))) return false;
+        for (int i = 0; i < 4; i++) if (drawn_cell(a + i, page * 32 + (r & 31)) != drawn_cell(b + i, page * 32 + (r & 31))) return false;
     }
     return true;
 }
@@ -142,10 +148,10 @@ static const Screens *screens_of(int layer, int page, uint64_t rows)
 {
     static Screens known[LAYERS];
     Screens *q = &known[layer];
-    uint32_t gen = machine->cpu.page_gen[CODE_BANK], grid = 0;
-    for (int s = 0; s < 16; s++) grid = grid * 31 + machine->wram[GRID + (page & 15) * 16 + s];
-    if (q->gen == gen && q->grid == grid && q->page == page && q->rows == rows) return q;
-    *q = (Screens){.rows = rows, .page = page, .gen = gen, .grid = grid};
+    uint32_t gen = machine->cpu.page_gen[CODE_BANK], these = 0;
+    for (int s = 0; s < 16; s++) these = these * 31 + grid[(page & 15) * 16 + s];
+    if (q->gen == gen && q->grid == these && q->page == page && q->rows == rows) return q;
+    *q = (Screens){.rows = rows, .page = page, .gen = gen, .grid = these};
     for (int s = 0; s < 16; s++) q->filled[s] = screen_at(s, page) && has_something(page, rows, s);
     for (int d = 1; d < 8 && !q->every; d++) {
         int same = 0, other = 0;
@@ -193,8 +199,8 @@ static const Repeat *repeat_of(int layer, int x, int cy, const Screens *k)
             int y = (page << 5 & ~63) + r;
             if (y >> 5 != page) continue;
             for (int i = 0; i < SEEN; i++) {
-                if (p + i < n) back += level_cell(machine, first + i, y) == level_cell(machine, first + p + i, y);
-                if (n - p - 1 - i >= 0) on += level_cell(machine, end - 1 - i, y) == level_cell(machine, end - 1 - p - i, y);
+                if (p + i < n) back += drawn_cell(first + i, y) == drawn_cell(first + p + i, y);
+                if (n - p - 1 - i >= 0) on += drawn_cell(end - 1 - i, y) == drawn_cell(end - 1 - p - i, y);
             }
         }
         /* (the longer the better, as long as it fits as well) */
@@ -206,7 +212,7 @@ static const Repeat *repeat_of(int layer, int x, int cy, const Screens *k)
 
 static uint16_t cell_of(int layer, int x, int cx, int cy)
 {
-    uint16_t c = level_cell(machine, cx, cy);
+    uint16_t c = drawn_cell(cx, cy);
     if (!layer) return c;
     int page = cy >> 5, s = cx >> 5;
     const Screens *k = screens_of(layer, page, layer_rows[layer] | 1ull << (cy & 63));
@@ -216,7 +222,7 @@ static uint16_t cell_of(int layer, int x, int cx, int cy)
         for (int n = 1; n < 16; n++)
             for (int way = -1; way <= 1; way += 2) {
                 int t = s + way * n * k->every;
-                if (t >= 0 && t < 16 && k->filled[t]) return level_cell(machine, t * 32 + (cx & 31), cy);
+                if (t >= 0 && t < 16 && k->filled[t]) return drawn_cell(t * 32 + (cx & 31), cy);
             }
     }
     const Repeat *q = repeat_of(layer, x, cy, k);
@@ -225,7 +231,7 @@ static uint16_t cell_of(int layer, int x, int cx, int cy)
     if (filled && s != q->lo >> 5 && s != (q->hi - 1) >> 5) return c;
     while (cx < q->lo) cx += q->back;
     while (cx >= q->hi) cx -= q->on;
-    return level_cell(machine, cx, cy);
+    return drawn_cell(cx, cy);
 }
 
 static struct { bool on; int lo, hi, at; } round_map;
@@ -253,7 +259,7 @@ static bool beside(const Vdc *d, int line, int bxr, int map_y, VdcSideLine *out)
         line_layer[line] = LEVEL_MAP;
         last.row = -1;
         if (map_y < round_map.lo || map_y >= round_map.hi) return false;
-        for (int i = 0; i < 32; i++) cells[i] = level_cell(machine, i, map_y >> 3);
+        for (int i = 0; i < 32; i++) cells[i] = drawn_cell(i, map_y >> 3);
         *out = (VdcSideLine){.cells = cells, .n = 32, .x = round_map.at, .row = map_y & 7};
         return true;
     }
