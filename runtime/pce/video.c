@@ -464,6 +464,9 @@ void vdc_set_sprite_move(int pattern_lo, int pattern_hi, int dx)
 
 static bool walls_hide;
 void vdc_set_walls_hide(bool on) { walls_hide = on; }
+static bool walls_mirror;
+void vdc_set_walls_mirror(bool on) { walls_mirror = on; }
+enum { MIRROR_FROM = 176, MIRROR_FADE = 224 };   /* its brightness at the wall (of 256), and pixels to black at most */
 static VdcSideSource side_source;
 void vdc_set_side_source(VdcSideSource source) { side_source = source; }
 
@@ -793,11 +796,20 @@ void vdc_line_end(Vdc *d, const Vce *vce, int line)
         for (int x = 0; x < w; x++) {
             if (x >= c0 && x < c1) continue;
             uint16_t s = walls_hide && !(sp[x] & OUTSIDE_PX) ? 0 : sp[x];
+            uint32_t past = 0xFF000000u;
+            if (walls_mirror) {
+                int d = x < c0 ? c0 - 1 - x : x - c1, m = x < c0 ? c0 + d : c1 - 1 - d, far = x < c0 ? c0 : w - c1;
+                if (far > MIRROR_FADE) far = MIRROR_FADE;
+                if (d < far && m >= c0 && m < c1) {
+                    uint32_t c = bg[m] ? pal[bg[m]] : back, k = (uint32_t)(MIRROR_FROM * (far - d) / far);
+                    past |= ((c & 0xFF00FF) * k >> 8 & 0xFF00FF) | ((c & 0xFF00) * k >> 8 & 0xFF00);
+                }
+            }
             spx[x] = s != 0;
-            dst[x] = s ? pal[s & 0x1FF] : 0xFF000000u;
+            dst[x] = s ? pal[s & 0x1FF] : past;
             if (notes_on) {
                 ent[x] = spx[x] ? line_entry[x] : VDC_ENTRY_NONE;
-                under[x] = 0xFF000000u;
+                under[x] = past;
             }
         }
         if (notes_on && (w < c0 || w >= c1)) under[w] = 0xFF000000u;

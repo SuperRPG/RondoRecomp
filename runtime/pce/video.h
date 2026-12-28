@@ -92,6 +92,8 @@ enum { VDC_MORE_SPRITES = 256 };
  * console has no use for: a game's screen furniture, moved out to the widened picture's edges). */
 enum { VDC_ATTR_OUTSIDE = 0x10 };
 void vdc_set_walls_hide(bool on);
+/* On, with that: past the walls the room's background again, mirrored, fading to black (else black). */
+void vdc_set_walls_mirror(bool on);
 void vdc_more_sprite(int y, int x, uint16_t pattern, uint16_t attr);
 
 void vdc_reset(Vdc *d);

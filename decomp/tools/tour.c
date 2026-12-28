@@ -4,7 +4,8 @@
  *
  * Prints how many of the pictures' lines came from each scroll layer, and from the map in VRAM. With LISTS set
  * in the environment, also every room's list of what appears in it; with STATE, where things are every second;
- * with KEYS, writes a key_NN.bin at the start of each room and every 1,500 frames into that folder. */
+ * with KEYS, writes a key_NN.bin at the start of each room and every 1,500 frames into that folder, and a
+ * door_NN.bin when it is left; with ALL, pictures of what isn't play too. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -63,14 +64,16 @@ static void print_list(Pce *p)
 
 static void write_key(void)
 {
-    static int last = -1;
+    static int last = -1, now;
     static uint32_t at;
-    int room = m.wram[0xA2] << 8 | m.wram[0x83];
-    if (m.wram[0x30] != 5 || m.wram[0x31] != 1 || (room == last && logic < at + 1500)) return;
+    int room = m.wram[0xA2] << 8 | m.wram[0x83], was = now;
+    now = m.wram[0x31];
+    bool leaves = now == 3 && was == 1;
+    if (m.wram[0x30] != 5 || (!leaves && (now != 1 || (room == last && logic < at + 1500)))) return;
     last = room;
     at = logic;
     char path[600];
-    snprintf(path, sizeof path, "%s/key_%06u_%02X_%02X.bin", getenv("KEYS"), logic, room >> 8, room & 255);
+    snprintf(path, sizeof path, "%s/%s_%06u_%02X_%02X.bin", getenv("KEYS"), leaves ? "door" : "key", logic, room >> 8, room & 255);
     FILE *f = fopen(path, "wb");
     uint8_t *state = calloc(1, pce_state_size());
     pce_state_capture(&m, state);
@@ -136,7 +139,7 @@ int main(int argc, char **argv)
         view_frame(&m, side);
         pce_run_frame(&m);
         pce_audio_render(&m, out, 737);
-        bool playing = m.wram[0x30] == 5 && m.wram[0x31] == 1;
+        bool playing = m.wram[0x30] == 5 && (m.wram[0x31] == 1 || getenv("ALL"));
         if (getenv("KEYS")) write_key();
         if (playing && getenv("LISTS")) print_list(&m);
         if (!playing || !m.vdc.fb_wide) continue;
@@ -147,13 +150,14 @@ int main(int argc, char **argv)
             ViewPlace v = view_place();
             for (int k = 0; k < 0x58; k++) slots += w[0x0750 + k] != 0;
             for (int k = 0; k < 64; k++) sprites += (m.vdc.satb[k * 4] & 0x3FF) != 0;
-            printf("%u room %02X_%02X state %02X hero %d life %02X slots %d sprites %d left %d walls %d-%d picture %d side %d\n", logic, w[0xA2], w[0x83], w[0x31],
+            printf("%u limits %02X00-%02X%02X room %02X_%02X state %02X hero %d life %02X slots %d sprites %d left %d walls %d-%d picture %d side %d\n", logic, w[0x1EBE], w[0x1EC6], w[0x1EC7], w[0xA2], w[0x83], w[0x31],
                    (int16_t)(w[0x0B70] << 8 | w[0x0BC8]), w[0x13B0], slots, sprites, w[0x17], v.wall_left, v.wall_right, v.picture_left, v.side);
         }
         if (every && i % every == 0) {
             char path[600];
             snprintf(path, sizeof path, "%s_%u_%02X_%02X.png", argv[7], logic, m.wram[0xA2], m.wram[0x83]);
             png_write_argb(path, m.vdc.fb, m.vdc.fb_w, m.vdc.fb_h, PCE_FB_MAX_W);
+            if (getenv("ALL")) printf("state %02X side %d walls %d-%d limits %02X00-%02X%02X camera %02X%02X\n", m.wram[0x31], view_place().side, view_place().wall_left, view_place().wall_right, m.wram[0x1EBE], m.wram[0x1EC6], m.wram[0x1EC7], m.wram[0x1E96], m.wram[0x1E08]);
             if (getenv("SPRITES")) {
                 for (int k = 0; k < 64; k++) {
                     const uint16_t *s = &m.vdc.satb[k * 4];

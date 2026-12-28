@@ -11,11 +11,12 @@ enum {
     /* work RAM */
     STATE = 0x30, SUBSTATE = 0x31, BUSY = 0x33, ROOM = 0x83, AREA = 0xA2,
     CAMERA_LOW = 0x1E08, CAMERA_HIGH = 0x1E10, CAMERA_PAGE = 0x1E96,
+    CAMERA_Y_PAGE = 0x1E8E, GRID = 0x1D00,
     LEFTMOST_PAGE = 0x1EBE, RIGHTMOST_PAGE = 0x1EC6, RIGHTMOST_LOW = 0x1EC7,         /* where the camera may go */
-    PLAYING = 5,
+    PLAYING = 5, LEAVING = 3,        /* the state; its substate: the picture scrolls on through a door */
     WORLD = 4096,                    /* the level is as wide, and its ends meet */
     SETTLING = 8,                    /* frames after a room's start in which its limits may still be put right */
-    EASE = 4,                        /* pixels a frame the picture moves over when the walls change */
+    EASE = 6,                        /* pixels a frame the picture moves over when the walls change */
 };
 
 static Pce *machine;
@@ -24,10 +25,11 @@ static int wanted;                   /* the picture's extra pixels on each side 
 /* What the picture shows of the room, kept in the game's unused work RAM: it goes with save states. */
 enum { IS_KNOWN = 0x5A };
 typedef struct {
-    uint8_t known, room, age, easing;
+    uint8_t known, room, age, easing, leaving, unused;
     int16_t left, right;             /* the room's walls */
     int16_t old_left, old_right;     /* those before, while easing */
     int16_t side;                    /* how far the picture reaches past the game's screen on the left */
+    int16_t door_camera, door_side;  /* leaving: the camera's place and `side` as it began */
 } Room;
 #define ROOM_NOW ((Room *)(machine->wram + 0x0600 + 0x30))
 
@@ -52,6 +54,15 @@ static int side_for(int left, int right)
     return between(-from, 0, 2 * wanted);
 }
 
+/* How many screens the level goes on for beyond a wall: for a door, the next room's first ones. */
+static int screens_beyond(const uint8_t *r, int wall, int way)
+{
+    const uint8_t *row = r + GRID + (r[CAMERA_Y_PAGE] & 15) * 16;
+    int n = 0;
+    while (n < 4 && row[((way > 0 ? wall >> 8 : (wall >> 8) - 1) + n * way) & 15]) n++;
+    return n;
+}
+
 /* The camera's place in the level. What shakes the picture moves its two scroll bytes, and not the page the level
  * goes by. */
 static int camera_at(const uint8_t *r)
@@ -61,9 +72,14 @@ static int camera_at(const uint8_t *r)
     return page << 8 | low;
 }
 
+static int door_camera_now;          /* while leaving: the camera's place at the last frame */
+
 static void camera_moved(bool room_starts)
 {
+    static uint64_t frame;
     const uint8_t *r = machine->wram;
+    bool in_a_new_frame = machine->frame != frame;
+    frame = machine->frame;
     if (!playing()) {
         view = (View){0};
         next.side = 0;
@@ -74,13 +90,30 @@ static void camera_moved(bool room_starts)
     int lo = r[LEFTMOST_PAGE] << 8, hi = (r[RIGHTMOST_PAGE] << 8 | r[RIGHTMOST_LOW]) + 256;
     if (hi < lo + 256) hi = lo + 256;
     if (room_starts || room->known != IS_KNOWN || room->room != r[ROOM]) {
+        /* (scrolled into through a door: the picture goes on from where it is) */
+        int moved = across(door_camera_now - room->door_camera), side = room->side;
+        bool scrolled = room->known == IS_KNOWN && room->leaving && (moved > 200 || moved < -200);
         *room = (Room){.known = IS_KNOWN, .room = r[ROOM], .left = lo, .right = hi};
         if (!room_starts) room->age = SETTLING;
+        if (scrolled) {
+            room->easing = 1;
+            room->side = side;
+            room->old_left = lo;
+            room->old_right = hi;
+        }
+    } else if (r[SUBSTATE] == LEAVING) {
+        if (!room->leaving) {
+            room->leaving = 1;
+            room->easing = 0;
+            room->door_camera = camera;
+            room->door_side = room->side;
+        }
     } else if (room->left != lo || room->right != hi) {
         if (room->age < SETTLING) {
             room->left = lo;
             room->right = hi;
-        } else if (lo < room->left || hi > room->right) {      /* on into the next part (else: only the camera is held) */
+        } else if (hi - lo > 256 || lo < room->left || hi > room->right) {
+            /* on into the next part, or the room closed off (else: only the camera is held, for a boss) */
             room->old_left = room->left;
             room->old_right = room->right;
             room->left = lo;
@@ -88,9 +121,22 @@ static void camera_moved(bool room_starts)
             room->easing = 1;
         }
     }
+    if (in_a_new_frame && room->age < SETTLING) room->age++;
     int left = across(room->left - camera), right = left + room->right - room->left;
     int side = side_for(left, right);
-    if (room->easing) {
+    if (room->leaving) {
+        /* on the way through a door: over the 256 pixels the camera goes, the picture moves to where the next
+         * room will want it, and the wall it goes through opens */
+        int moved = across(camera - room->door_camera), way = moved > 0 ? 1 : -1, gone = least(moved * way, 256);
+        door_camera_now = camera;
+        if (gone > 0) {
+            int next = screens_beyond(r, way > 0 ? room->right : room->left, way) * 256;
+            int then = way > 0 ? side_for(0, most(next, 256)) : side_for(256 - most(next, 256), 256);
+            side = room->door_side + (then - room->door_side) * gone / 256;
+            if (way > 0) right = most(right, least(right + next, 256 + (2 * wanted - side) * gone / 256));
+            else left = least(left, most(left - next, -side * gone / 256));
+        }
+    } else if (room->easing) {
         int step = side - room->side;
         if (step >= -EASE && step <= EASE) room->easing = 0;
         side = room->side + between(step, -EASE, EASE);
@@ -139,6 +185,7 @@ void view_frame(Pce *p, int side)
     view_camera_moved = on ? camera_moved : NULL;
     view_cell = on ? cell_at : NULL;
     vdc_set_walls_hide(on);
+    vdc_set_walls_mirror(on);
     if (!playing()) {
         view = (View){0};
         p->vdc.wide = 0;
