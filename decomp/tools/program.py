@@ -1,0 +1,873 @@
+"""The game's functions as the other tools see them: map.py's result joined, cut into blocks, with the
+registers each function takes and gives. Those come from the code and from all its callers; where a function
+ran in the traces, a register it gives has to have been used after it (flow.h), or leftovers that nobody
+wants would be handed all the way up.
+
+A routine that the disc repeats at other addresses (stages carry their own copies) is one Function with
+several Places; the addresses that differ between the places are its parameters (`varies`).
+"""
+import os
+import pickle
+import sys
+from collections import defaultdict
+from functools import reduce
+from operator import or_
+from pathlib import Path
+
+sys.path[:0] = [str(Path(__file__).parent), str(Path(__file__).resolve().parents[2] / "tools")]
+from pce.huc6280 import BRANCH, CALL, HALT, INDIRECT, JUMP, OPCODES, RET, decode  # noqa: E402
+from tracedata import WORK, flow, parts  # noqa: E402
+
+REGS = ("a", "x", "y", "c", "z", "n", "v")
+ALL = frozenset(REGS)
+NZ = frozenset("zn")
+F = frozenset
+
+# System Card calls: registers read, registers set (runtime/pce/bios_hle.c)
+BIOS = {3: ("", "a"), 6: ("a", "a"), 7: ("a", "a"), 8: ("", "a"), 9: ("a", "a"), 15: ("a", "a"), 17: ("", "a"), 18: ("", "a"),
+        20: ("", "a"), 21: ("", "a"), 22: ("", "a"), 23: ("", "a"), 24: ("", "a"), 25: ("", "a"), 26: ("", "a"), 27: ("", "a"),
+        28: ("", "a"), 30: ("", "xy"), 31: ("axy", ""), 32: ("", "a"), 33: ("", ""), 35: ("a", ""), 36: ("a", ""), 37: ("axy", "c"),
+        54: ("", ""), 63: ("", "")}
+
+
+class Block:
+    __slots__ = ("pc", "ins", "succ", "term", "tail")
+
+    def __init__(self, pc):
+        self.pc = pc
+        self.ins = []      # Instr
+        self.succ = []     # block addresses: [target] or [taken, not taken]
+        self.term = None   # 'goto' 'if' 'ret' 'rti' 'dispatch' 'halt'
+        self.tail = {}     # succ index -> address in another function
+
+
+class Function:
+    def __init__(self, places, raw):
+        self.places = places          # [(pc, hash)] , the first is the one shown
+        self.raw = raw                # {(pc, hash): map.py's record}
+        f = raw[places[0]]
+        self.pc = f["pc"]
+        self.f = f
+        self.bank = min(f["banks"])
+        self.ins = {}
+        mem = {}
+        for pc, b in f["ins"]:
+            for k, v in enumerate(b):
+                mem[pc + k & 0xFFFF] = v
+        self.mem = mem
+        for pc, b in f["ins"]:
+            self.ins[pc] = decode(mem.get, pc)
+        self.ran = any(raw[p]["ran"] for p in places)
+        self.size = sum(len(b) for _, b in f["ins"])
+        self.varies = {}              # instruction address -> index of the parameter holding its operand
+        self.values = {}              # place -> [operand values]
+        self._vary()
+        self.blocks = {}
+        self._blocks()
+        self.calls = {}               # call or jump site -> set of Function
+        self.targets = {}             # dispatch site -> set of Function
+        self.unknown = set()          # sites with a target no function is known for
+        self.maydef = F()
+        self.uses = F()
+        self.out = F()
+        self.name = None
+
+    @property
+    def id(self):
+        return f"{self.bank:02X}_{self.pc:04X}_{self.places[0][1][:4]}"
+
+    def _vary(self):
+        """operands that are not the same in every place"""
+        base = self.pc
+        rows = {}
+        for p in self.places:
+            for (pc0, b0), (pc, b) in zip(self.f["ins"], self.raw[p]["ins"]):
+                if b != b0:
+                    rows.setdefault(pc0, {})
+        keys = []
+        for pc0 in sorted(rows):
+            i = self.ins[pc0]
+            vals = []
+            for p in self.places:
+                b = dict(self.raw[p]["ins"])[p[0] + pc0 - base]
+                vals.append(b[1] | b[2] << 8)
+            inside = all(any(p[0] + q - base == v for q in self.ins) for p, v in zip(self.places, vals))
+            if (i.flow in (CALL, JUMP)) and inside:
+                continue                              # jumps within itself
+            keys.append((pc0, tuple(vals)))
+        params = {}
+        for pc0, vals in keys:
+            i = self.ins[pc0]
+            if i.flow in (CALL, JUMP):
+                continue                              # which function it calls: see link()
+            params.setdefault(vals, len(params))
+            self.varies[pc0] = params[vals]
+        self.params = list(params)
+
+    def _blocks(self):
+        ins = self.ins
+        heads = {self.pc}
+        for pc, i in ins.items():
+            if i.flow == BRANCH:
+                heads |= {i.target, i.next_addr}
+            elif i.flow == JUMP:
+                heads.add(i.target)
+        for pc in sorted(h for h in heads if h in ins):
+            b = Block(pc)
+            q = pc
+            while True:
+                i = ins[q]
+                b.ins.append(i)
+                if i.flow in (RET, HALT):
+                    b.term = "rti" if i.mnemonic == "RTI" else "halt" if i.flow == HALT else "ret"
+                    break
+                if i.flow == INDIRECT:
+                    b.term = "dispatch"
+                    break
+                if i.flow == BRANCH:
+                    b.term = "if"
+                    b.succ = [i.target, i.next_addr]
+                    break
+                if i.flow == JUMP:
+                    b.term = "goto"
+                    b.succ = [i.target]
+                    break
+                q = i.next_addr
+                if q in heads or q not in ins:
+                    b.term = "goto"
+                    b.succ = [q]
+                    break
+            for k, s in enumerate(b.succ):
+                if s not in ins:
+                    b.tail[k] = s
+            self.blocks[pc] = b
+
+
+def operand(i):
+    return i.operands[0] if i.operands else None
+
+
+def effect(i):
+    """registers an instruction reads and sets (calls apart)"""
+    mn, md = i.mnemonic, i.mode
+    use, d = set(), set()
+    if md in ("zpx", "izx", "abx", "iax", "imzpx", "imabx"):
+        use.add("x")
+    if md in ("zpy", "izy", "aby"):
+        use.add("y")
+    if mn in ("LDA", "PLA", "CLA", "TXA", "TYA", "TMA"):
+        d.add("a")
+    if mn in ("LDX", "PLX", "CLX", "TAX", "INX", "DEX", "TSX"):
+        d.add("x")
+    if mn in ("LDY", "PLY", "CLY", "TAY", "INY", "DEY"):
+        d.add("y")
+    if mn in ("LDA", "LDX", "LDY", "PLA", "PLX", "PLY", "TAX", "TAY", "TXA", "TYA", "TSX", "INX", "DEX", "INY", "DEY", "AND", "ORA", "EOR",
+              "ADC", "SBC", "CMP", "CPX", "CPY", "ASL", "LSR", "ROL", "ROR", "INC", "DEC", "BIT", "TSB", "TRB", "TST"):
+        d |= NZ
+    if mn in ("STA", "TAX", "TAY", "PHA", "AND", "ORA", "EOR", "ADC", "SBC", "CMP", "BIT", "TSB", "TRB", "TAM", "SAX", "SAY"):
+        use.add("a")
+    if mn in ("STX", "TXA", "PHX", "CPX", "INX", "DEX", "SAX", "SXY", "TXS"):
+        use.add("x")
+    if mn in ("STY", "TYA", "PHY", "CPY", "INY", "DEY", "SAY", "SXY"):
+        use.add("y")
+    if mn in ("AND", "ORA", "EOR", "ADC", "SBC"):
+        d.add("a")
+    if mn == "SAX":
+        d |= {"a", "x"}
+    if mn == "SAY":
+        d |= {"a", "y"}
+    if mn == "SXY":
+        d |= {"x", "y"}
+    if mn in ("ADC", "SBC", "ROL", "ROR"):
+        use.add("c")
+    if mn in ("ADC", "SBC", "CMP", "CPX", "CPY", "ASL", "LSR", "ROL", "ROR", "CLC", "SEC"):
+        d.add("c")
+    if mn in ("ADC", "SBC", "BIT", "TSB", "TRB", "TST", "CLV"):
+        d.add("v")
+    if md == "acc":
+        use.add("a")
+        d.add("a")
+    if mn == "PHP":
+        use |= {"c", "z", "n"}
+    if mn == "PLP":
+        d |= {"c", "z", "n", "v"}
+    if mn in ("BEQ", "BNE"):
+        use.add("z")
+    if mn in ("BPL", "BMI"):
+        use.add("n")
+    if mn in ("BCS", "BCC"):
+        use.add("c")
+    if mn in ("BVS", "BVC"):
+        use.add("v")
+    if mn in ("TII", "TDD", "TIN", "TIA", "TAI"):
+        pass                                          # keeps A, X and Y (pushed and pulled)
+    return F(use), F(d)
+
+
+SAVES = {"PHA": "a", "PHX": "x", "PHY": "y"}
+PULLS = {"PLA": "a", "PLX": "x", "PLY": "y"}
+
+
+def stack_depths(f):
+    """How deep the stack is before each instruction, counted from the function's entry (None: not one
+    depth on every way), and what each pull takes: f.depth, f.odd (pulls below the entry, mixed uses)."""
+    f.depth, f.odd = {}, set()
+    kind = {}
+    todo = [(f.pc, 0)]
+    while todo:
+        pc, d = todo.pop()
+        b = f.blocks[pc]
+        if b.ins[0].addr in f.depth:
+            if f.depth[b.ins[0].addr] != d:
+                f.odd.add(("depth", pc))
+            continue
+        for i in b.ins:
+            f.depth[i.addr] = d
+            mn = i.mnemonic
+            if mn in SAVES or mn == "PHP":
+                kind.setdefault(d, set()).add("p" if mn == "PHP" else "v")
+                d += 1
+            elif mn in PULLS or mn == "PLP":
+                d -= 1
+                if d < 0:
+                    f.odd.add(("below", i.addr))
+            elif mn == "TXS":
+                f.odd.add(("txs", i.addr))
+        if b.term in ("ret", "rti") and d != 0:
+            f.odd.add(("exit", d))
+        for k, t in enumerate(b.succ):
+            if k not in b.tail:
+                todo.append((t, d))
+            elif d != 0:
+                f.odd.add(("tail", d))
+    if any(len(k) > 1 for k in kind.values()):
+        f.odd.add(("mixed", 0))
+
+
+def effects(f, i):
+    """[(set, read, pure)] of an instruction, with stack places as registers of their own. What a pure one
+    reads only counts if something it sets is used."""
+    mn = i.mnemonic
+    d = f.depth.get(i.addr, 0)
+    if mn in SAVES:
+        return [(F([f"s{d}"]), F(SAVES[mn]), True)]
+    if mn == "PHP":
+        return [(F([f"s{d}{r}"]), F(r), True) for r in "cznv"]
+    if mn in PULLS:
+        return [(F([PULLS[mn]]) | NZ, F([f"s{d - 1}"]), True)]
+    if mn == "PLP":
+        return [(F(r), F([f"s{d - 1}{r}"]), True) for r in "cznv"]
+    if mn == "SAX":
+        return [(F("a"), F("x"), True), (F("x"), F("a"), True)]
+    if mn == "SAY":
+        return [(F("a"), F("y"), True), (F("y"), F("a"), True)]
+    if mn == "SXY":
+        return [(F("x"), F("y"), True), (F("y"), F("x"), True)]
+    u, df = effect(i)
+    pure = bool(df) and mn not in ("TSB", "TRB", "INC", "DEC", "ASL", "LSR", "ROL", "ROR") or i.mode == "acc"
+    if not pure and df and mn in ("INC", "DEC", "ASL", "LSR", "ROL", "ROR"):
+        return [(F(), u, False), (df, F(), True)]
+    return [(df, u, pure)]
+
+
+def is_bios(i):
+    return i.flow in (CALL, JUMP) and i.target is not None and i.target >= 0xE000
+
+
+def whereabouts(raw):
+    """(part, state, bank, address) -> the function the same context has there"""
+    here = {}
+    for k, f in raw.items():
+        for part, st, area in f["contexts"]:
+            for b in f["banks"]:
+                here.setdefault((part, st, b, f["pc"]), k)
+    return here
+
+
+def leaves(f, k, t, here):
+    """functions reached by jumping or falling from f to address t"""
+    return {here[(c[0], c[1], m[t >> 13], t)] for c in f["contexts"] for m in f["mprs"] if (c[0], c[1], m[t >> 13], t) in here}
+
+
+def ways(f):
+    """(address of the instruction, Instr, addresses it goes on to inside the function, those outside)"""
+    code = dict(f["ins"])
+    mem = {pc + n & 0xFFFF: v for pc, b in f["ins"] for n, v in enumerate(b)}
+    for pc, b in f["ins"]:
+        i = decode(mem.get, pc)
+        outs = [i.target] if i.flow in (BRANCH, JUMP) else []
+        if i.flow not in (JUMP, INDIRECT, RET, HALT):
+            outs.append(i.next_addr)
+        yield pc, i, [t for t in outs if t in code], [t for t in outs if t not in code]
+
+
+def fold_endings(raw, here):
+    """An ending that several routines share and that pulls what they pushed is part of each of them."""
+    count = 0
+    for k in list(raw):
+        while True:
+            f = raw[k]
+            if not any(b[0] in (0x48, 0xDA, 0x5A, 0x08) for _, b in f["ins"]):
+                break
+            w = {pc: (i, ins, outs) for pc, i, ins, outs in ways(f)}
+            depth, todo, take = {}, [(f["pc"], 0)], None
+            while todo:
+                pc, d = todo.pop()
+                if pc in depth:
+                    continue
+                depth[pc] = d
+                i, ins, outs = w[pc]
+                d += (i.mnemonic in ("PHA", "PHX", "PHY", "PHP")) - (i.mnemonic in ("PLA", "PLX", "PLY", "PLP"))
+                todo += [(t, d) for t in ins]
+                for t in outs:
+                    ts = leaves(f, k, t, here) if t < 0xE000 else ()
+                    if d > 0 and len(ts) == 1:
+                        take = next(iter(ts))
+            if take is None or take == k:
+                break
+            g = raw[take]
+            have = dict(f["ins"])
+            if all(pc in have for pc, _ in g["ins"]):
+                break
+            new = dict(f)
+            new["ins"] = sorted({**have, **dict(g["ins"])}.items())
+            for what in ("calls", "targets"):
+                new[what] = {**f[what], **{s: v for s, v in g[what].items() if s not in f[what]}}
+            new["mprs"] = list(dict.fromkeys(list(f["mprs"]) + list(g["mprs"])))
+            raw[k] = new
+            count += 1
+    return count
+
+
+def reached(raw, here):
+    reach = {}
+    for k, f in raw.items():
+        r = reach[k] = {}
+        code = dict(f["ins"])
+        for site, tos in f["calls"].items():
+            if code[site][0] not in (0x20, 0x44, 0x6C, 0x7C):
+                continue
+            got = r.setdefault(site - k[0], set())
+            for b, t in tos:
+                if t < 0xE000:
+                    got |= {here[(c[0], c[1], b, t)] for c in f["contexts"] if (c[0], c[1], b, t) in here}
+        for pc, i, ins, outs in ways(f):
+            for t in outs:
+                if t < 0xE000:
+                    r.setdefault(("tail", pc - k[0], t if i.mnemonic == "JMP" else t - k[0]), set()).update(leaves(f, k, t, here))
+    return reach
+
+
+def load_functions():
+    raw = pickle.loads((WORK / "map.pickle").read_bytes())
+
+    def shape(f):
+        out = []
+        for pc, b in f["ins"]:
+            md = OPCODES[b[0]][1]
+            if len(b) == 3 and md in ("abs", "abx", "aby", "ind", "iax"):
+                a = b[1] | b[2] << 8
+                if 0x4000 <= a < 0xE000:
+                    out.append((pc - f["pc"], b[0]))
+                    continue
+            out.append((pc - f["pc"], b))
+        return tuple(out)
+
+    here = whereabouts(raw)
+    fold_endings(raw, here)
+    reach = reached(raw, here)            # function -> {site offset, or ("tail", site, target offset): raw keys}
+    # copies of one routine: the same instructions apart from addresses, reaching the same routines
+    cls = {k: shape(f) for k, f in raw.items()}
+    n = 0
+    while True:
+        ids = {}
+        num = {k: ids.setdefault(v, len(ids)) for k, v in cls.items()}
+        if len(ids) == n:
+            break
+        n = len(ids)
+
+        def sig(k):
+            row = []
+            for site, ts in reach[k].items():
+                s = site if not isinstance(site, tuple) else ("tail", site[1])
+                row.append((repr(s), frozenset("self" if t == k else num[t] for t in ts)))
+            return num[k], frozenset(row)
+        cls = {k: sig(k) for k in raw}
+    groups = defaultdict(list)
+    for k in raw:
+        groups[num[k]].append(k)
+    funcs, at = [], {}
+    for ks in groups.values():
+        ks.sort(key=lambda k: (not raw[k]["ran"], min(raw[k]["banks"]), k))
+        fn = Function(ks, raw)
+        funcs.append(fn)
+        for k in ks:
+            at[k] = fn
+    for fn in funcs:
+        for p in fn.places:
+            for site, ts in reach[p].items():
+                got = {at[t] for t in ts}
+                if isinstance(site, tuple):
+                    last = fn.pc + site[1]
+                    i = fn.ins[last]
+                    t0 = site[2] if i.mnemonic == "JMP" else fn.pc + site[2]
+                    if i.mnemonic == "JMP":
+                        t0 = i.target
+                    fn.calls.setdefault(("tail", last, t0), set()).update(got)
+                elif fn.ins[fn.pc + site].flow == INDIRECT:
+                    fn.targets.setdefault(fn.pc + site, set()).update(got)
+                else:
+                    fn.calls.setdefault(fn.pc + site, set()).update(got)
+    # a routine that is only a jump stands for the one it jumps to
+    def thunk(fn):
+        seen = set()
+        while len(fn.ins) == 1 and fn not in seen and fn.blocks[fn.pc].term == "goto" and 0 in fn.blocks[fn.pc].tail:
+            seen.add(fn)
+            ts = fn.calls.get(("tail", fn.pc, fn.blocks[fn.pc].tail[0]), ())
+            if len(ts) != 1:
+                break
+            fn = next(iter(ts))
+        return fn
+    for fn in funcs:
+        fn.calls = {k: {thunk(g) for g in v} for k, v in fn.calls.items() if isinstance(k, tuple) or fn.ins[k].flow == CALL}
+        fn.targets = {k: {thunk(g) for g in v} for k, v in fn.targets.items()}
+    for fn in funcs:
+        for site, got in list(fn.calls.items()):
+            if not got:
+                fn.unknown.add(site)
+    return funcs
+
+
+def bios_effect(t):
+    u, d = BIOS[(t - 0xE000) // 3]
+    return F(u), F(d)
+
+
+def group_effect(ts):
+    """(takes, may set, always sets, known) of a call that reaches one of ts; `known`: what a register holds
+    afterwards, where that can be said: ("in", r) what r held before, ("m", address) that variable, ("k", n)"""
+    if not ts:
+        return F("axyc"), ALL, F(), {}
+    ts = list(ts)
+    may = F().union(*(t.maydef for t in ts))
+    must = F.intersection(*(t.mustdef for t in ts))
+    known = {}
+    for r in may:
+        vals = {t.known.get(r, None) if r in t.maydef else ("in", r) for t in ts}
+        if len(vals) == 1 and None not in vals:
+            known[r] = vals.pop()
+    return F().union(*(t.uses for t in ts)), may, must, known
+
+
+def tail_targets(f, b, k):
+    return f.calls.get(("tail", b.ins[-1].addr, b.tail[k]), ())
+
+
+def exits(f):
+    """(block, successor index or None, functions reached or None for a return, System Card address or None)"""
+    for b in f.blocks.values():
+        for k in b.tail:
+            if b.tail[k] >= 0xE000:
+                yield b, k, (), b.tail[k]
+            else:
+                yield b, k, tail_targets(f, b, k), None
+        if b.term in ("ret", "rti"):
+            yield b, None, None, None
+        elif b.term == "dispatch":
+            yield b, None, f.targets.get(b.ins[-1].addr, ()), None
+
+
+def variable(i):
+    """the fixed RAM address an instruction works on, or None"""
+    if i.mode in ("zp", "zpr"):
+        return 0x2000 | i.operands[0]
+    if i.mode == "abs" and i.flow == "seq" and 0x2000 <= i.operands[0] < 0x4000:
+        return i.operands[0]
+    return None
+
+
+WRITES = {"STA", "STX", "STY", "STZ", "TSB", "TRB"} | {f"RMB{k}" for k in range(8)} | {f"SMB{k}" for k in range(8)}
+MODIFY = {"INC", "DEC", "ASL", "LSR", "ROL", "ROR"}
+
+
+def solve_known(funcs):
+    """f.writes: fixed variables a function may write (itself or below); f.known: see group_effect()"""
+    for f in funcs:
+        f.writes = set()
+        for i in f.ins.values():
+            if i.mnemonic in WRITES or i.mnemonic in MODIFY:
+                v = variable(i)
+                if v is not None:
+                    f.writes.add(v)
+                elif i.mode in ("zpx", "zpy"):
+                    f.writes.add(-1)               # any zero-page variable
+                elif i.mode in ("izp", "izx", "izy"):
+                    f.writes.add(-2)               # through a pointer: not the zero page, by all that is seen
+        f.below = set()
+        for ts in list(f.calls.values()) + list(f.targets.values()):
+            f.below |= set(ts)
+    changed = True
+    while changed:
+        changed = False
+        for f in funcs:
+            n = len(f.writes)
+            for g in f.below:
+                f.writes |= g.writes
+            changed |= len(f.writes) != n
+    TOP = "top"
+
+    def meet(a, b):
+        return b if a == TOP else a if b == TOP or a == b else None
+
+    def after_call(st, ts, i_site):
+        if not ts:
+            return {r: None for r in st}
+        w = set().union(*(t.writes for t in ts))
+        old = {r: (None if v and v != TOP and v[0] == "m" and (v[1] in w or (-1 in w and v[1] < 0x2100)) else v) for r, v in st.items()}
+        new = dict(old)
+        for r in F().union(*(t.maydef for t in ts)):
+            got = TOP
+            for t in ts:
+                k = t.known_now.get(r, TOP) if r in t.maydef else ("in", r)
+                if k != TOP and k is not None and k[0] == "in":
+                    k = old[k[1]]
+                got = meet(got, k)
+            new[r] = got
+        return new
+
+    for f in funcs:
+        f.known_now = {}
+    changed = True
+    while changed:
+        changed = False
+        for f in funcs:
+            IN = {f.pc: {r: ("in", r) for r in REGS}}
+            todo = [f.pc]
+            result = {}
+            outs = {}
+            while todo:
+                pc = todo.pop()
+                b = f.blocks[pc]
+                st = dict(IN[pc])
+                for i in b.ins:
+                    mn = i.mnemonic
+                    v = variable(i)
+                    d = f.depth.get(i.addr, 0)
+                    if i.flow == CALL:
+                        st = after_call(st, f.calls.get(i.addr, ()), i.addr) if not is_bios(i) else {r: None if r in bios_effect(i.target)[1] else x for r, x in st.items()}
+                        continue
+                    if mn in SAVES:
+                        st[f"s{d}"] = st[SAVES[mn]]
+                        continue
+                    if mn == "PHP":
+                        for r in "cznv":
+                            st[f"s{d}{r}"] = st[r]
+                        continue
+                    if mn == "PLP":
+                        for r in "cznv":
+                            st[r] = st.get(f"s{d - 1}{r}")
+                        continue
+                    if mn in PULLS:
+                        st[PULLS[mn]] = st.get(f"s{d - 1}")
+                        st["z"] = st["n"] = None
+                        continue
+                    if mn in ("SAX", "SAY", "SXY"):
+                        q, r = {"SAX": "ax", "SAY": "ay", "SXY": "xy"}[mn]
+                        st[q], st[r] = st[r], st[q]
+                        continue
+                    if (mn in WRITES or mn in MODIFY) and i.mode != "acc":
+                        for r, x in st.items():
+                            if x and x != TOP and x[0] == "m" and (x[1] == v or (v is None and i.mode in ("zpx", "zpy") and x[1] < 0x2100) or
+                                                                  (v is None and i.mode in ("abx", "aby") and x[1] >= i.operands[0] and x[1] < i.operands[0] + 0x100)):
+                                st[r] = None
+                    for r in effect(i)[1]:
+                        st[r] = None
+                    if mn in ("LDA", "LDX", "LDY"):
+                        r = mn[2].lower()
+                        st[r] = ("m", v) if v is not None else ("k", i.operands[0]) if i.mode == "imm" else None
+                    elif mn in ("CLA", "CLX", "CLY"):
+                        st[mn[2].lower()] = ("k", 0)
+                    elif mn in ("TAX", "TAY", "TXA", "TYA"):
+                        st[mn[2].lower()] = st[mn[1].lower()]
+                    elif mn in ("STA", "STX", "STY") and v is not None and st[mn[2].lower()] is None:
+                        st[mn[2].lower()] = ("m", v)
+                outs[pc] = st
+                for k, t in enumerate(b.succ):
+                    if k in b.tail:
+                        continue
+                    if t not in IN:
+                        IN[t] = dict(st)
+                        todo.append(t)
+                    else:
+                        m = {r: meet(IN[t].get(r), st.get(r)) for r in set(IN[t]) | set(st)}
+                        if m != IN[t]:
+                            IN[t] = m
+                            todo.append(t)
+            for b, k, ts, card in exits(f):
+                st = outs.get(b.pc)
+                if st is None:
+                    continue
+                if card:
+                    st = {r: None if r in bios_effect(card)[1] else x for r, x in st.items()}
+                elif ts is not None:
+                    st = after_call(st, ts, None)
+                for r in REGS:
+                    result[r] = meet(result.get(r, TOP), st[r])
+            if result != f.known_now:
+                f.known_now = result
+                changed = True
+    for f in funcs:
+        f.known = {r: v for r, v in f.known_now.items() if r in f.maydef and v not in (None, TOP)}
+        del f.known_now
+
+
+def solve(funcs):
+    """what every function may set, takes (uses) and gives back (out), over the whole program"""
+    for f in funcs:
+        stack_depths(f)
+        f.maydef, f.mustdef, f.uses, f.out, f.known = F(), ALL, F(), F(), {}
+        f.fx = {i.addr: effects(f, i) for i in f.ins.values()}
+        f.kept = F()
+        f.refused = {}
+    order = list(funcs)
+    changed = True
+    while changed:
+        changed = False
+        for f in order:
+            d = set()
+            for i in f.ins.values():
+                for df, u, pure in f.fx[i.addr]:
+                    d |= df
+                if i.flow == CALL:
+                    d |= bios_effect(i.target)[1] if is_bios(i) else group_effect(f.calls.get(i.addr, ()))[1]
+            for b, k, ts, card in exits(f):
+                if card:
+                    d |= bios_effect(card)[1]
+                elif ts is not None:
+                    d |= group_effect(ts)[1]
+            d = F(d) & ALL
+            if d != f.maydef:
+                f.maydef = d
+                changed = True
+    solve_known(funcs)
+    seen = flow()
+    of = lambda m: F(r for n, r in enumerate(REGS) if m >> n & 1)
+    for f in funcs:
+        got = [seen[b, pc, f.raw[pc, h]["ins"][0][1]] for pc, h in f.places for b in f.raw[pc, h]["banks"]
+               if (b, pc, f.raw[pc, h]["ins"][0][1]) in seen]
+        f.seen = None
+        if got:
+            f.seen = tuple(of(m) for m in (reduce(or_, (g[n] for g in got)) for n in range(3))) + (sum(g[3] for g in got),)
+            for r in "axy":
+                if r in f.maydef and r not in f.seen[2] and f.known.get(r) != ("in", r):
+                    f.known[r] = ("in", r)
+                    f.kept |= {r}                   # by what was seen: check.c has to confirm it
+    for f in funcs:
+        f.maydef -= {r for r, v in f.known.items() if v == ("in", r)}      # kept as it was
+        f.known = {r: v for r, v in f.known.items() if r in f.maydef}
+    # what is set on every way through
+    changed = True
+    while changed:
+        changed = False
+        for f in order:
+            IN = {pc: ALL for pc in f.blocks}
+            IN[f.pc] = F()
+            again = True
+            while again:
+                again = False
+                OUT = {}
+                for pc in sorted(f.blocks):
+                    b = f.blocks[pc]
+                    s = set(IN[pc])
+                    for i in b.ins:
+                        for df, u, pure in f.fx[i.addr]:
+                            s |= df
+                        if i.flow == CALL:
+                            s |= bios_effect(i.target)[1] if is_bios(i) else group_effect(f.calls.get(i.addr, ()))[2]
+                    OUT[pc] = s
+                    for k, t in enumerate(b.succ):
+                        if k not in b.tail and t != f.pc and not IN[t] <= s:
+                            IN[t] = IN[t] & s
+                            again = True
+            result = ALL
+            for b, k, ts, card in exits(f):
+                result &= OUT[b.pc] | (bios_effect(card)[1] if card else group_effect(ts)[2] if ts is not None else F())
+            result = F(result) & f.maydef
+            if result != f.mustdef:
+                f.mustdef = result
+                changed = True
+
+    for f in funcs:
+        f.asked = {}                      # register given back -> (caller, site) that first asked for it
+
+    def through(f, site, ts, after, want):
+        """registers live before a call reaching ts, given those live after it"""
+        u, may, must, known = group_effect(ts)
+        for g in ts:
+            w = {r for r in after & g.maydef if r not in known}
+            if g.seen:
+                for r in w - g.seen[1]:
+                    g.refused.setdefault(r, set()).add((f, site))
+                w &= g.seen[1]
+            for r in w - g.out:
+                g.asked.setdefault(r, (f, site))
+            want[g] |= w
+        s = after - must - F(known)
+        for r in after & F(known):
+            if known[r][0] == "in":
+                s |= {known[r][1]}
+        return s | u
+
+    changed = True
+    while changed:
+        changed = False
+        want = defaultdict(set)
+        for f in order:
+            f.refused = {}
+        for f in order:
+            live = {pc: F() for pc in f.blocks}
+            again = True
+            while again:
+                again = False
+                for pc in sorted(f.blocks, reverse=True):
+                    b = f.blocks[pc]
+                    s = set()
+                    for k, t in enumerate(b.succ):
+                        if k not in b.tail:
+                            s |= live[t]
+                        elif t >= 0xE000:
+                            u, dd = bios_effect(t)
+                            s |= u | (f.out - dd)
+                        else:
+                            s |= through(f, b.ins[-1].addr, tail_targets(f, b, k), f.out, want)
+                    if b.term == "ret":
+                        s |= f.out
+                    elif b.term == "dispatch":
+                        s |= through(f, b.ins[-1].addr, f.targets.get(b.ins[-1].addr, ()), f.out, want)
+                    for i in reversed(b.ins):
+                        if i.flow == CALL:
+                            if is_bios(i):
+                                u, dd = bios_effect(i.target)
+                                s = (s - dd) | u
+                            else:
+                                s = set(through(f, i.addr, f.calls.get(i.addr, ()), F(s), want))
+                            continue
+                        now = set()
+                        kill = set()
+                        for df, u, pure in f.fx[i.addr]:
+                            if not pure or df & s:
+                                now |= u
+                            kill |= df
+                        s = (s - kill) | now
+                    s = F(s)
+                    if s != live[pc]:
+                        live[pc] = s
+                        again = True
+            f.live = live
+            n = live[f.pc] & ALL
+            if n != f.uses:
+                f.uses = n
+                changed = True
+        for g, w in want.items():
+            if not F(w) <= g.out:
+                g.out = g.out | F(w)
+                changed = True
+    return funcs
+
+
+def program():
+    """The solved program, from work/decomp/program.pickle when neither the map nor this file is newer."""
+    kept = WORK / "program.pickle"
+    if kept.exists() and kept.stat().st_mtime > max((WORK / "map.pickle").stat().st_mtime, Path(__file__).stat().st_mtime,
+                                                          *((d / "insns.bin").stat().st_mtime for d in parts())):
+        funcs, links = pickle.loads(kept.read_bytes())
+    else:
+        funcs = solve(load_functions())
+        num = {f: n for n, f in enumerate(funcs)}
+        links = []
+        for f in funcs:                   # written as numbers: the web of functions is too deep to pickle
+            links.append(({k: [num[g] for g in v] for k, v in f.calls.items()}, {k: [num[g] for g in v] for k, v in f.targets.items()},
+                          {r: (num[g], site) for r, (g, site) in f.asked.items()},
+                          {r: [(num[g], site) for g, site in v] for r, v in f.refused.items()}))
+            f.calls = f.targets = f.asked = f.refused = f.below = None
+        new = kept.with_suffix(f".{os.getpid()}")
+        new.write_bytes(pickle.dumps((funcs, links), 4))
+        new.replace(kept)
+    for f, (calls, targets, asked, refused) in zip(funcs, links):
+        f.calls = {k: {funcs[n] for n in v} for k, v in calls.items()}
+        f.targets = {k: {funcs[n] for n in v} for k, v in targets.items()}
+        f.asked = {r: (funcs[n], site) for r, (n, site) in asked.items()}
+        f.refused = {r: [(funcs[n], site) for n, site in v] for r, v in refused.items()}
+    return funcs
+
+
+def write_effects(path):
+    """effects.h for flow.h: what each opcode does to the registers"""
+    bit = {r: 1 << n for n, r in enumerate(REGS)}
+    mask = lambda rs: sum(bit[r] for r in rs)
+    num = {r: n for n, r in enumerate(REGS)}
+    rows = []
+    for op in range(256):
+        mn, md = OPCODES[op][:2] if OPCODES[op] else ("NOP", "imp")
+        i = decode(lambda a: op if a == 0x4000 else 0, 0x4000)
+        u, d = effect(i)
+        k, r1, r2 = "PLAIN", 0, 0
+        if mn in SAVES:
+            k, r1, u = "PUSH", num[SAVES[mn]], ()
+        elif mn in PULLS:
+            k, r1 = "PULL", num[PULLS[mn]]
+        elif mn in ("PHP", "PLP", "RTS", "RTI"):
+            k, u = mn, ()
+        elif mn in ("TAX", "TAY", "TXA", "TYA"):
+            k, r1, r2, u = "MOVE", num[mn[2].lower()], num[mn[1].lower()], ()
+        elif mn in ("SAX", "SAY", "SXY"):
+            r1, r2 = {"SAX": (0, 1), "SAY": (0, 2), "SXY": (1, 2)}[mn]
+            k, u = "SWAP", ()
+        elif mn in ("JSR", "BSR"):
+            k = "CALL"
+        rows.append(f"    {{K_{k}, {r1}, {r2}, {mask(u)}, {mask(d)}}},   /* {op:02X} {mn} */")
+    cards = [f"    {{K_PLAIN, 0, 0, {mask(BIOS[n][0]) if n in BIOS else 0}, {mask(BIOS[n][1]) if n in BIOS else 0}}}," for n in range(80)]
+    text = ["/* written by program.py --effects */", "static const Effect effect_of[256] = {", *rows, "};",
+            "static const Effect card_calls[80] = {", *cards, "};", ""]
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    Path(path).write_text("\n".join(text), newline="\n")
+
+
+def write_entries(path):
+    """where routines start, by bank and offset, for flow.h"""
+    raw = pickle.loads((WORK / "map.pickle").read_bytes())
+    m = bytearray(256 * 0x2000)
+    for f in raw.values():
+        for b in f["banks"]:
+            m[b << 13 | f["pc"] & 0x1FFF] = 1
+    Path(path).write_bytes(m)
+
+
+def main():
+    if "--effects" in sys.argv:
+        return write_effects(WORK / "gen" / "effects.h")
+    if "--entries" in sys.argv:
+        return write_entries(WORK / "entries.bin")
+    import time
+    t = time.time()
+    fs = program()
+    print(f"{len(fs)} functions, {sum(len(f.places) for f in fs)} places, {sum(f.size for f in fs)} bytes, {time.time() - t:.1f} s")
+    from collections import Counter
+    show = lambda s: "".join(r for r in REGS if r in s) or "-"
+    print("takes", Counter(show(f.uses) for f in fs).most_common(24))
+    print("gives", Counter(show(f.out) for f in fs).most_common(30))
+    print("sites with no known target", sum(len(f.unknown) for f in fs), "in", sum(bool(f.unknown) for f in fs), "functions;",
+          "e.g.", [(f.id, s if isinstance(s, tuple) else hex(s)) for f in fs if f.unknown for s in f.unknown][:12])
+    print("known at exit", Counter((r, v) for f in fs for r, v in f.known.items()).most_common(14))
+    ran = [f for f in fs if f.seen]
+    print(len(ran), "functions seen running; takes more than was seen", Counter(show(f.uses - f.seen[0]) for f in ran).most_common(8),
+          "less", Counter(show(f.seen[0] - f.uses) for f in ran).most_common(8))
+    print("gives less than was seen", Counter(show(f.seen[1] - f.out) for f in ran).most_common(8))
+    print("kept, by what was seen", Counter(show(f.kept) for f in ran).most_common(5), "refused", sum(len(v) for f in fs for v in f.refused.values()),
+          Counter(r for f in fs for r in f.refused))
+    print("odd stacks", sum(bool(f.odd) for f in fs), Counter(o[0] for f in fs for o in f.odd))
+    print("functions with address parameters", sum(bool(f.params) for f in fs), Counter(len(f.params) for f in fs if f.params).most_common(10))
+
+
+if __name__ == "__main__":
+    main()

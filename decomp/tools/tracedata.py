@@ -8,6 +8,7 @@ ROOT = Path(__file__).resolve().parents[2]
 WORK = ROOT / "work" / "decomp"
 TRACE = WORK / "trace"
 INSN = struct.Struct("<HBB7sBII4xQ6H4x")   # trace.c's Insn
+FLOW = struct.Struct("<HBB7sBII4B24x")       # the same, with what flow.h found
 CHUNK = 1024
 
 
@@ -43,6 +44,22 @@ class Part:
     def image(self, i):
         self._im.seek(i * 0x2000)
         return self._im.read(0x2000)
+
+
+def flow():
+    """(bank, address, first instruction's bytes) -> [takes, gives, changed (masks of program.py's REGS), times called],
+    for every routine entered in any part"""
+    out = {}
+    for d in parts():
+        raw = (d / "insns.bin").read_bytes()
+        for pc, bank, ln, b, _, _, called, takes, gives, entered, changed in FLOW.iter_unpack(raw):
+            if entered:
+                e = out.setdefault((bank, pc, b[:ln]), [0, 0, 0, 0])
+                e[0] |= takes
+                e[1] |= gives
+                e[2] |= changed
+                e[3] += called
+    return out
 
 
 class States:

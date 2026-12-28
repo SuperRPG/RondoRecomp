@@ -38,6 +38,7 @@ typedef struct {
     uint8_t b[7], n_mpr;
     uint32_t image;          /* bank image it was first seen in */
     uint32_t called;         /* times entered by a call, a jump through a table or a vector */
+    uint8_t takes, gives, entered, changed;   /* flow.h: registers a routine starting here takes and gives */
     uint64_t count;
     uint16_t mpr[MAX_MPR];   /* mappings it ran under (the first few) */
 } Insn;
@@ -203,6 +204,8 @@ static uint8_t prev_op;
 
 static void feed(uint16_t pc);
 
+#include "flow.h"
+
 static void on_step(Pce *q, void *ctx)
 {
     (void)ctx;
@@ -210,8 +213,15 @@ static void on_step(Pce *q, void *ctx)
     uint16_t pc = c->pc;
     uint8_t bank = c->mpr[pc >> 13];
     feed(pc);
-    if (c->irq_pending && !(c->p & HU_FLAG_I)) { prev = 0; prev_op = 0xFF; return; }   /* the interrupt is taken instead */
-    if (!c->page_ram[bank] || bank == 0) { prev = 0; prev_op = 0; return; }
+    if (c->irq_pending && !(c->p & HU_FLAG_I)) { flow_irq(c->s); prev = 0; prev_op = 0xFF; return; }   /* the interrupt is taken instead */
+    if (!c->page_ram[bank] || bank == 0) {
+        uint8_t b[3];
+        for (int i = 0; i < 3; i++) b[i] = pce_read8(q, (uint16_t)(pc + i));
+        flow_step(q, 0, b);
+        prev = 0;
+        prev_op = 0;
+        return;
+    }
     uint16_t off = pc & 0x1FFF;
     uint32_t gen = c->page_gen[bank] + 1, v = cur[bank][off];
     if (cur_gen[bank][off] != gen || !v || ins[v - 1].pc != pc) {
@@ -221,6 +231,7 @@ static void on_step(Pce *q, void *ctx)
     }
     Insn *n = &ins[v - 1];
     n->count++;
+    flow_step(q, v, n->b);
     uint16_t m = (uint16_t)mpr_id(c->mpr);
     int i = 0;
     while (i < n->n_mpr && n->mpr[i] != m) i++;
@@ -299,6 +310,7 @@ static bool start(const char *cue)
     memset(cur_gen, 0, sizeof cur_gen);
     prev = 0;
     prev_op = 0;
+    flow_reset();
     logic = 0;
     open_frame = false;
     playing = true;
@@ -488,6 +500,8 @@ int main(int argc, char **argv)
     OPEN(idx, "states.idx")
     OPEN(edges_f, "edges.bin")
     bool ok = false;
+    snprintf(path, sizeof path, "%s/../../entries.bin", out);   /* program.py --entries: without it, no takes and gives */
+    flow_start(path);
     if (!strcmp(argv[3], "--input")) ok = run_part(argv[1], out, argv[4], (uint32_t)atoi(argv[6]));
     else if (!strcmp(argv[3], "--groups")) ok = run_groups(argv[1], out);
     else if (!strcmp(argv[3], "--auto"))
@@ -503,6 +517,8 @@ int main(int argc, char **argv)
     fclose(chunks.f);
     fclose(idx);
     fclose(edges_f);
+    if (flow_on) fprintf(stderr, "registers followed: %llu crossings, %llu lost, %llu too deep\n", (unsigned long long)n_nodes,
+                         (unsigned long long)flow_lost, (unsigned long long)flow_deep);
     report("done");
     return ok ? 0 : 1;
 }
