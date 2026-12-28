@@ -101,9 +101,10 @@ typedef struct {
     uint64_t hash;                   /* of the code in those spans, counted from pc */
     void (*run)(Regs *r);            /* NULL: not in C */
 } Place;
-/* takes, gives, kept: registers, bits a x y c z n v. flags: 1 it ends an interrupt. below: how many bytes
+/* own: scratch bytes it may leave as it likes, bits $2000-$2017 and $26FF-$2704: nobody reads them after it (tools/scratch.py).
+ * takes, gives, kept: registers, bits a x y c z n v. flags: 1 it ends an interrupt. below: how many bytes
    it pulls that those before it pushed */
-typedef struct { const char *name; u8 takes, gives, kept, flags, below; void *code; int calls; u16 time, per_access; } Function;
+typedef struct { const char *name; u8 takes, gives, kept, flags, below; void *code; int calls; u16 time, per_access; uint32_t own; } Function;
 /* time: in cycles, what the original took for a call; per_access: and for each time it went to memory, in 16ths (config/time.tsv).
    FN_WAITS: it may wait for the next screen (idle). */
 enum { FN_RTI = 1, FN_IN_C = 2, FN_WAITS = 4 };

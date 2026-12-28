@@ -22,14 +22,14 @@ def declared(lines):
     """{local: its type}"""
     out = {}
     for l in lines[1:]:
-        if m := re.fullmatch(r"    (u8|int|bool|Regs) ([\w, ]+);", l):
+        if m := re.fullmatch(r"    (u8|u16|int|bool|Regs) ([\w, ]+);", l):
             for v in m[2].split(", "):
                 out[v] = m[1]
     return out
 
 
 def body(lines):
-    return [l for l in lines[1:] if not re.fullmatch(r"    (u8|int|bool|Regs) [\w, ]+;", l)]
+    return [l for l in lines[1:] if not re.fullmatch(r"    (u8|u16|int|bool|Regs) [\w, ]+;", l)]
 
 
 def assigned(lines, v):
@@ -54,7 +54,7 @@ def offsets(lines):
             if back and w in local and back.strip().split(" ")[2] in params:
                 u = back.strip().split(" ")[2]
                 del lines[i]
-                lines = [re.sub(rf"(?<![\w.]){v}\b", u, q) if not re.fullmatch(r"    (u8|int|bool|Regs) [\w, ]+;", q) else q for q in lines]
+                lines = [re.sub(rf"(?<![\w.]){v}\b", u, q) if not re.fullmatch(r"    (u8|u16|int|bool|Regs) [\w, ]+;", q) else q for q in lines]
                 changed = True
                 break
             rest = [q for q in body(lines) if q is not l and count([q], v)]
@@ -242,7 +242,7 @@ def first_use(lines):
     lines = list(lines)
     labels = any(re.fullmatch(r"\w+:;", l) for l in lines)
     for v, kind in declared(lines).items():
-        at = [i for i, l in enumerate(lines) if i and count([l], v) and not re.fullmatch(r"    (u8|int|bool|Regs) [\w, ]+;", l)]
+        at = [i for i, l in enumerate(lines) if i and count([l], v) and not re.fullmatch(r"    (u8|u16|int|bool|Regs) [\w, ]+;", l)]
         if not at:
             continue
         i = at[0]
@@ -256,7 +256,7 @@ def first_use(lines):
             continue                       # a jump past it
         lines[i] = f"{m[1]}{kind} {v} = {m[2]};"
         for k, l in enumerate(lines[1:], 1):
-            if (q := re.fullmatch(r"    (u8|int|bool|Regs) ([\w, ]+);", l)) and v in q[2].split(", "):
+            if (q := re.fullmatch(r"    (u8|u16|int|bool|Regs) ([\w, ]+);", l)) and v in q[2].split(", "):
                 rest = [w for w in q[2].split(", ") if w != v]
                 if rest:
                     lines[k] = f"    {q[1]} {', '.join(rest)};"
@@ -268,8 +268,57 @@ def first_use(lines):
     return lines
 
 
+def local_cells(lines, cells):
+    """scratch bytes that are only the function's own become variables: m2; two that make an address: p0"""
+    text = "\n".join(lines[1:])
+    new = {"u16": [], "u8": []}
+    done = set()
+    for a in cells:
+        if a + 1 in cells and f"B_{a:04X}" in text and a not in done:
+            rest = re.sub(rf"\bPTR\(B_{a:04X}\)|\bSET16\(B_{a:04X}, ", "", text)
+            if not re.search(rf"\bB_({a:04X}|{a + 1:04X})\b", rest):
+                p = f"p{a & 0xFF:X}".lower()
+                out = []
+                for l in text.split("\n"):
+                    if m := re.fullmatch(rf"( *)SET16\(B_{a:04X}, (.*)\);", l):
+                        l = f"{m[1]}{p} = {m[2]};"
+                    out.append(l)
+                text = re.sub(rf"\bPTR\(B_{a:04X}\)", p, "\n".join(out))
+                if f"SET16(B_{a:04X}" in text:
+                    raise ValueError("SET16 in the middle of a line")
+                new["u16"].append(p)
+                done |= {a, a + 1}
+    for a in cells:
+        if a in done or not re.search(rf"\bB_{a:04X}\b", text):
+            continue
+        if re.search(rf"\b(?:PTR|SET16)\(B_({a:04X}|{a - 1:04X})\b", text):
+            continue                       # half of an address that is put together by bytes
+        v = f"m{a & 0xFF:X}".lower()
+        text = re.sub(rf"\bB_{a:04X}\b", v, text)
+        new["u8"].append(v)
+    decls = [f"    {t} {', '.join(vs)};" for t, vs in new.items() if vs]
+    if not decls:
+        return lines
+    out = [lines[0], *text.split("\n")]
+    at = 2 if out[1] == "{" else 1
+    old = re.fullmatch(r"    (u8|u16|int|bool|Regs) [\w, ]+;", out[at])
+    return out[:at] + decls + ([] if old else [""]) + out[at:]
+
+
+def negatives(lines):
+    """(v ^ 0xFF) + 1 is -v in a byte"""
+    kinds = declared(lines)
+    one = r"[\w.]+(?:\[[^][]*\])?"
+    out = []
+    for l in lines:
+        if (m := re.fullmatch(rf"( *)({one}) = \(({one}) \^ 0xFF\) \+ 1;", l)) and kinds.get(m[2], "u8") == "u8":
+            l = f"{m[1]}{m[2]} = -{m[3]};"
+        out.append(l)
+    return out
+
+
 def plainer(lines):
-    for step in (offsets, step_and_ask, words, routines, truths):
+    for step in (offsets, step_and_ask, words, negatives, routines, truths):
         lines = step(lines)
     return lines
 

@@ -57,7 +57,7 @@
 20FF	1	bios.dh
 26D0	2	room_list.at	the room's list of what appears (objects/spawn.c)
 26D2	1	room_list.way	0 across, 1 down
-26D3	20	room_room_list.gone	a bit for each that isn't to be made again
+26D3	20	room_list.gone	a bit for each that isn't to be made again
 26F3	4	probes.kind	what the level has at the places asked for
 26F7	4	probes.x
 26FB	4	probes.y
@@ -117,18 +117,21 @@
 3A38	58	obj.box_h
 3A90	58	obj.v11
 3AE8	58	obj.palette_kept
-3C00	C	sounds.command	what the sound driver is asked for, by channel
-3C0C	C	sounds.number
-3C18	C	sounds.b18
-3C24	C	sounds.b24
-3C30	C	sounds.b30
-3C3C	C	sounds.b3c
-3C48	C	sounds.b48
-3C54	C	sounds.b54
-3C80	8	sounds.fade	what is asked of a channel's volume
-3C88	8	sounds.fade_by
-3C90	8	sounds.b90
-3C98	8	sounds.b98
+3C00	C	colors.effect	twelve color effects at a time: 1 an animation, 2 fades to black, 3 comes from black, 4 sets one color, 5 the whole screen flashes
+3C0C	C	colors.number	which one
+3C18	C	colors.at	its step
+3C24	C	colors.rounds
+3C30	C	colors.wait	frames until its next step
+3C3C	C	colors.b3c
+3C48	C	colors.b48
+3C54	C	colors.b54
+3C60	20	color_line	16 colors on their way
+3C80	8	tiles.effect	eight changes of tiles in the video RAM at a time: 1 an animation, 2 puts some there once, 3 copies by a script
+3C88	8	tiles.number	which one
+3C90	8	tiles.at	its step
+3C98	8	tiles.wait
+3CA0	8	tiles.list	where its list of steps is
+3CA8	8	tiles.list_high
 3D00	100	level_grid	the area's screens, 16 by 16: which picture of 256x256 each is
 3E00	8	layers.x_part	the eight scroll layers: places in the level (x_page), as the video chip gets them (x_high)
 3E08	8	layers.x

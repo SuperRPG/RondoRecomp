@@ -8,6 +8,8 @@
 #define arg at_ram(0x0010)
 /* a pointer to what an object reads */
 #define script at_ram(0x007E)
+/* 16 colors on their way */
+#define color_line at_ram(0x1C60)
 /* the area's screens, 16 by 16: which picture of 256x256 each is */
 #define level_grid at_ram(0x1D00)
 /* what the save file remembers */
@@ -100,13 +102,9 @@ _Static_assert(sizeof(RamBios) == 0x8, "bios");
 typedef struct {
     u8 at[2];                       /* 26D0: the room's list of what appears (objects/spawn.c) */
     u8 way;                         /* 26D2: 0 across, 1 down */
-} RamRoomList;
-_Static_assert(sizeof(RamRoomList) == 0x3, "room_list");
-
-typedef struct {
     u8 gone[0x20];                  /* 26D3: a bit for each that isn't to be made again */
-} RamRoomRoomList;
-_Static_assert(sizeof(RamRoomRoomList) == 0x20, "room_room_list");
+} RamRoomList;
+_Static_assert(sizeof(RamRoomList) == 0x23, "room_list");
 
 typedef struct {
     u8 kind[4];                     /* 26F3: what the level has at the places asked for */
@@ -181,21 +179,26 @@ typedef struct {
 _Static_assert(sizeof(RamObj) == 0x13F0, "obj");
 
 typedef struct {
-    u8 command[0xC];                /* 3C00: what the sound driver is asked for, by channel */
-    u8 number[0xC];                 /* 3C0C */
-    u8 b18[0xC];                    /* 3C18 */
-    u8 b24[0xC];                    /* 3C24 */
-    u8 b30[0xC];                    /* 3C30 */
+    u8 effect[0xC];                 /* 3C00: twelve color effects at a time: 1 an animation, 2 fades to black, 3 comes from black, 4 sets one color, 5 the whole screen flashes */
+    u8 number[0xC];                 /* 3C0C: which one */
+    u8 at[0xC];                     /* 3C18: its step */
+    u8 rounds[0xC];                 /* 3C24 */
+    u8 wait[0xC];                   /* 3C30: frames until its next step */
     u8 b3c[0xC];                    /* 3C3C */
     u8 b48[0xC];                    /* 3C48 */
     u8 b54[0xC];                    /* 3C54 */
-    u8 at_3C60[0x20];
-    u8 fade[8];                     /* 3C80: what is asked of a channel's volume */
-    u8 fade_by[8];                  /* 3C88 */
-    u8 b90[8];                      /* 3C90 */
-    u8 b98[8];                      /* 3C98 */
-} RamSounds;
-_Static_assert(sizeof(RamSounds) == 0xA0, "sounds");
+} RamColors;
+_Static_assert(sizeof(RamColors) == 0x60, "colors");
+
+typedef struct {
+    u8 effect[8];                   /* 3C80: eight changes of tiles in the video RAM at a time: 1 an animation, 2 puts some there once, 3 copies by a script */
+    u8 number[8];                   /* 3C88: which one */
+    u8 at[8];                       /* 3C90: its step */
+    u8 wait[8];                     /* 3C98 */
+    u8 list[8];                     /* 3CA0: where its list of steps is */
+    u8 list_high[8];                /* 3CA8 */
+} RamTiles;
+_Static_assert(sizeof(RamTiles) == 0x30, "tiles");
 
 typedef struct {
     u8 x_part[8];                   /* 3E00: the eight scroll layers: places in the level (x_page), as the video chip gets them (x_high) */
@@ -230,9 +233,9 @@ _Static_assert(sizeof(RamLayers) == 0xC8, "layers");
 #define driver (*(RamDriver *)at_ram(0x0050))
 #define bios (*(RamBios *)at_ram(0x00F8))
 #define room_list (*(RamRoomList *)at_ram(0x06D0))
-#define room_room_list (*(RamRoomRoomList *)at_ram(0x06D3))
 #define probes (*(RamProbes *)at_ram(0x06F3))
 #define weapons (*(RamWeapons *)at_ram(0x0710))
 #define obj (*(RamObj *)at_ram(0x0750))
-#define sounds (*(RamSounds *)at_ram(0x1C00))
+#define colors (*(RamColors *)at_ram(0x1C00))
+#define tiles (*(RamTiles *)at_ram(0x1C80))
 #define layers (*(RamLayers *)at_ram(0x1E00))

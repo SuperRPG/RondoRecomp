@@ -18,7 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path[:0] = [str(Path(__file__).parent)]
-from tracedata import ROOT, WORK, parts  # noqa: E402
+from tracedata import ROOT, WORK, parts, put  # noqa: E402
 
 JOBS = int(os.environ.get("JOBS", 10))
 CC = os.environ.get("CC", "clang")
@@ -90,6 +90,9 @@ def compile_all(todo, flags=()):
         sys.exit(1)
 
 
+FUNCTION = re.compile(r"^(?:[a-z]\w* )+\*?(\w+)\([^;{}]*\)\n\{.*?^\}\n", re.S | re.M)
+
+
 def defined(path, names):
     from lift import DEFINED
     return {names.symbol(n) for n in DEFINED.findall(Path(path).read_text(encoding="utf-8"))}
@@ -101,7 +104,7 @@ def build_mine(mine):
     names = Names()
     names.write_header(LIFTED / "names.h")
     old = lambda f, o: not o.exists() or o.stat().st_mtime < f.stat().st_mtime
-    finished = [ROOT / p for p in subprocess.run(["git", "ls-files", "decomp/src"], cwd=ROOT, capture_output=True, text=True).stdout.split() if p.endswith(".c")]
+    finished = [ROOT / p for p in (WORK / "draft/finished.txt").read_text().split()]      # (the drafts are of what isn't in these)
     finished = [p for p in finished if p.exists() and p.name != "runtime.c" and p not in mine]
     base = [(ROOT / r, WORK / "obj_draft/base" / (Path(r).stem + ".o")) for r in RUNTIME + ["decomp/tools/check.c"]]
     base += [(LIFTED / "glue.c", WORK / "obj_draft/base/glue.o")]
@@ -116,13 +119,16 @@ def build_mine(mine):
     in_src = set().union(*(defined(p, names) for p in finished)) if finished else set()
     def link(exe, extra, own):
         there = in_src | own
-        keep = [o for _, o in base + done] + extra
-        for o, fs in has.items():
-            if not fs & there:
+        keep, rest = [o for _, o in base + done] + extra, []
+        for f, o in drafts:
+            if not has[o] & there:
                 keep.append(o)
-            elif fs - there:
-                print("functions of", o.stem, "that are missing:", ", ".join(names.shown(n) for n in sorted(fs - there)[:20]))
-                sys.exit(1)
+            elif has[o] - there:              # some of a draft's: what is left of it
+                part = WORK / "obj_mine" / f"{exe.stem}__{f.name}"
+                put(part, FUNCTION.sub(lambda m: "" if names.symbol(m[1]) in there else m[0], f.read_text(encoding="utf-8")))
+                rest.append((part, part.with_suffix(".o")))
+        compile_all(rest)
+        keep += [o for _, o in rest]
         rsp = exe.with_suffix(".rsp")
         rsp.write_text("\n".join(str(o).replace("\\", "/") for o in keep))
         r = subprocess.run([CC, "@" + str(rsp), "-o", str(exe)], cwd=ROOT, capture_output=True, text=True)

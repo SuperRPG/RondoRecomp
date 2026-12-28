@@ -23,9 +23,10 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 sys.path[:0] = [str(Path(__file__).parent)]
+import scratch  # noqa: E402
 from program import (BIOS, BRANCH, CALL, F, HALT, INDIRECT, JUMP, REGS, RET, bios_effect, group_effect, is_bios, program,  # noqa: E402
                      tail_targets)
-from tracedata import WORK  # noqa: E402
+from tracedata import patiently, put, WORK  # noqa: E402
 
 K = lambda n: ("k", n)
 V = lambda s: ("v", s)
@@ -1342,14 +1343,15 @@ DEFINED = re.compile(r"^(?:static )?[a-zA-Z]\w*(?: \*?|\* )(\w+)\([^;{}]*\)\n\{"
 
 
 class Names:
-    """the functions' names, from decomp/config/functions.tsv (id, name, file). While they are being given, the code's symbols
+    """the functions' names, from decomp/config/functions.tsv (id, name). While they are being given, the code's symbols
     stay f_<id> and names.h turns each name into that; with REAL_NAMES set, they are the names."""
 
     def __init__(self):
         cfg = Path(__file__).resolve().parents[1] / "config"
-        rows = lambda n: [r.split("\t") for r in (cfg / n).read_text().split("\n") if r and r[0] != "#"] if (cfg / n).exists() else []
+        rows = lambda n: [r.split("\t") for r in patiently((cfg / n).read_text).split("\n") if r and r[0] != "#"] if (cfg / n).exists() else []
         self.fn = {r[0]: r[1] for r in rows("functions.tsv")}
-        self.id = {n: i for i, n in self.fn.items()}
+        self.before = {r[0]: r[2].split() for r in rows("functions.tsv") if len(r) > 2}      # names it had: still good
+        self.id = {n: i for i, ns in self.before.items() for n in ns} | {n: i for i, n in self.fn.items()}
         self.real = bool(os.environ.get("REAL_NAMES"))
         self.used = set()
         # functions written by hand in decomp/src take the place of lifted ones; and what they use of the RAM
@@ -1377,9 +1379,9 @@ class Names:
 
     def write_header(self, path):
         text = "/* The functions' names while they are being given (functions.tsv). Written by the tools. */\n#pragma once\n"
-        text += "".join(f"#define {n} f_{i}\n" for i, n in sorted(self.fn.items())) if not self.real else ""
-        if not path.exists() or path.read_text() != text:
-            path.write_text(text, newline="\n")
+        text += "".join(f"#define {n} f_{i}\n" for n, i in sorted(self.id.items(), key=lambda q: (q[1], q[0]))) if not self.real else ""
+        if not path.exists() or patiently(path.read_text) != text:
+            put(path, text)
 
 
 def signature(uses, out, hands=(), twice=False):
@@ -1733,7 +1735,7 @@ def write(fs, names, out, files=16):
         ret, ptrs, args = form(f)
         first = len(calls)
         calls += sorted({order[g] for ts in [*f.calls.values(), *f.targets.values()] for g in ts if g in order})
-        rows.append(f'    {{"{names.function(f)}", {bits(f.uses)}, {bits(set(f.out) | {r for r, v in f.known.items() if r in f.maydef and v[0] in "kmin"})}, {bits(f.kept)}, {int(f.interrupts) | (n in lifted) * 2 | (f in waits) * 4}, {f.pulls}, (void *){names.function(f)}, {first}, {times.get(f.id, USUAL_TIME)}}},')
+        rows.append(f'    {{"{names.function(f)}", {bits(f.uses)}, {bits(set(f.out) | {r for r, v in f.known.items() if r in f.maydef and v[0] in "kmin"})}, {bits(f.kept)}, {int(f.interrupts) | (n in lifted) * 2 | (f in waits) * 4}, {f.pulls}, (void *){names.function(f)}, {first}, {times.get(f.id, USUAL_TIME)}, 0x{f.clobbers & ~f.gives:X}}},')
         for j, p in enumerate(f.places):
             code = [(pc, b) for pc, b in f.raw[p]["ins"] if pc >> 13 == p[0] >> 13]
             sp = []
@@ -1756,13 +1758,13 @@ def write(fs, names, out, files=16):
     twice = [k for k, v in twice.items() if v > 1]
     save("glue.c", "\n".join(['#include "lifted.h"', "", "#ifdef CHECK", "#define LOST(q) r->q = LEFTOVER(q)", "#else", "#define LOST(q) (void)0      /* nobody is known to want it: as it was */", "#endif", "", *glue, "", "const Span spans[] = {", *(f"    {{0x{o & 0xFFFF:04X}, {l}}}," for o, l in spans), "};", "",
                               "const Place places[] = {", *(f"    {{0x{pc:04X}, {s}, {m}, {n}, 0x{b:02X}, 0x{h:016X}ull, {g}}}," for pc, s, m, n, h, g, b in places), "};",
-                              f"const int n_places = {len(places)}, n_functions = {len(fs)};", "const Function functions[] = {", *rows, f'    {{"", 0, 0, 0, 0, 0, 0, {len(calls)}, 0, 0}}', "};",
+                              f"const int n_places = {len(places)}, n_functions = {len(fs)};", "const Function functions[] = {", *rows, f'    {{"", 0, 0, 0, 0, 0, 0, {len(calls)}, 0, 0, 0}}', "};",
                               "const u16 calls[] = {", *("    " + ", ".join(map(str, calls[k:k + 20])) + "," for k in range(0, len(calls), 20)), "};", ""]))
     print(len(lifted), "of", len(fs), "functions written to", out, "; same code in two functions:", len(twice), [hex(k[0]) for k in twice[:8]])
 
 
 def main():
-    fs = program()
+    fs = scratch.solve(program())
     names = Names()
     if "--write" in sys.argv:
         return write(fs, names, WORK / "gen" / "lifted")
@@ -1788,7 +1790,7 @@ def main():
 
 
 def some(which):
-    fs, names, out = program(), Names(), []
+    fs, names, out = scratch.solve(program()), Names(), []
     for n in range(which[0], len(fs), which[1]):
         try:
             out.append((n, lift(fs[n], names), None))

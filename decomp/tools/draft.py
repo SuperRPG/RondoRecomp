@@ -12,18 +12,20 @@ from pathlib import Path
 
 sys.path[:0] = [str(Path(__file__).parent)]
 from lift import Names, everything, for_wide  # noqa: E402
-from plainer import layout, plainer  # noqa: E402
+import scratch  # noqa: E402
+from plainer import layout, local_cells, plainer  # noqa: E402
 from program import program  # noqa: E402
-from tracedata import ROOT, WORK  # noqa: E402
+from tracedata import ROOT, WORK, patiently, put  # noqa: E402
 
 DRAFT = WORK / "draft"
+LIFTED = WORK / "gen" / "lifted"
 
 
 # ---- the RAM ---------------------------------------------------------------------------------------------
 
 def ram_rows():
     out = []
-    for r in (ROOT / "decomp/config/ram.tsv").read_text().split("\n"):
+    for r in patiently((ROOT / "decomp/config/ram.tsv").read_text).split("\n"):
         if r and r[0] != "#":
             q = r.split("\t")
             out.append((int(q[0], 16), int(q[1], 16) if len(q) > 1 else 1, q[2], q[3] if len(q) > 3 else ""))
@@ -61,7 +63,7 @@ def write_ram_h():
         use.append(f"#define {g} (*({kind} *)at_ram(0x{base & 0x1FFF:04X}))")
     out += use
     out.append("")
-    (ROOT / "decomp/include/ram.h").write_text("\n".join(out), newline="\n")
+    put(ROOT / "decomp/include/ram.h", "\n".join(out))
 
 
 def ram_names():
@@ -91,7 +93,7 @@ OBJ_NAMES = {}
 def plus(e, n):
     if n and re.search(r"[|&^?]|<<|>>|[<>=]=?", re.sub(r"\([^()]*(\([^()]*(\([^()]*\)[^()]*)*\)[^()]*)*\)|\[[^][]*\]", "", e)):
         e = f"({e})"
-    return e if n == 0 else f"{e} + {n}" if n < 10 else f"{e} + 0x{n:X}"
+    return e if n == 0 else f"{e} - {-n}" if n < 0 else f"{e} + {n}" if n < 10 else f"{e} + 0x{n:X}"
 
 
 def name_ram(t, names):
@@ -101,6 +103,11 @@ def name_ram(t, names):
         a = int(m[2], 16)
         out.append(t[i:m.start()])
         i = m.end()
+        if 0x2740 <= a < 0x2750 and m[1] == "A" and t[i:i + 1] == "[":      # the slots before x
+            end = bracket(t, i)
+            out.append(f"obj.kind[{name_ram(t[i + 1:end], names)} - {0x2750 - a}]")
+            i = end + 1
+            continue
         if a not in names:
             out.append(m[0])
             continue
@@ -113,6 +120,8 @@ def name_ram(t, names):
             end = bracket(t, i)
             inside = name_ram(t[i + 1:end], names)
             i = end + 1
+            if k is not None and k >= 0x48 and name.startswith("obj.") and names.get(a + 0x58 - k, ("",))[0].startswith("obj."):
+                name, k = names[a + 0x58 - k][0], k - 0x58        # the slot before x, of what comes next in memory
             out.append(f"(&{name})[{inside}]" if k is None else f"{name}[{plus(inside, k)}]")
         else:
             out.append(f"&{name}" if k is None else name if k == 0 else f"&{name}[{k}]")
@@ -240,6 +249,15 @@ def slots(l):
     return re.sub(r"\b(B)_(\w{4})()\b|\b(A)_(\w{4})\[(\w+)\]", lambda m: one([m[0], m[1], m[2], ""] if m[1] else [m[0], m[4], m[5], m[6]]), l)
 
 
+def even(lines):
+    """(u8)(v + 1) of an even v is v + 1"""
+    for v in {m[1] for l in lines for m in re.finditer(r"\(u8\)\((\w+) \+ 1\)", l)}:
+        sets = [l for l in lines if re.search(rf"(?<![\w.]){v} [-+*/|&^]?=(?!=)|(?:\+\+|--){v}\b|\b{v}(?:\+\+|--)|&{v}\b", l) or l and not l[0].isspace() and re.search(rf"\bu8 {v}\b", l)]
+        if len(sets) == 1 and re.fullmatch(rf" *{v} = [^;?]* << [1-7];", sets[0]) and balanced(sets[0]):
+            lines = [l.replace(f"(u8)({v} + 1)", f"{v} + 1") for l in lines]
+    return lines
+
+
 def balanced(s):
     d = 0
     for c in s:
@@ -327,7 +345,7 @@ def calls(lines):
 
 def decl(lines):
     """where a declaration line is"""
-    return [i for i, l in enumerate(lines[1:], 1) if re.fullmatch(r"    (u8|int|bool|Regs) [\w, ]+;", l)]
+    return [i for i, l in enumerate(lines[1:], 1) if re.fullmatch(r"    (u8|u16|int|bool|Regs) [\w, ]+;", l)]
 
 
 def results(lines):
@@ -444,11 +462,13 @@ def table_notes(lines, f):
     return out
 
 
-def polish(c, f, names):
+def polish(c, f, names, fn):
     lines = [slots(l) for l in c.split("\n")]
     lines = [re.sub(r"0x000([1-9A-F]) \+ (PTR\(B_\w+\))(?=\))", lambda m: f"{m[2]} + {int(m[1], 16)}" if int(m[1], 16) > 1 else m[0], l) for l in lines]
-    for step in (calls, fold, tables, calls, results, plainer):
+    for step in (even, calls, fold, tables, calls, results, plainer):
         lines = step(lines)
+    lines = local_cells(lines, [a for a in scratch.CELLS if f.local & scratch.BIT[a]])
+    lines = fold(lines)
     lines = [re.sub(r"0x0001 \+ (PTR\(B_\w+\))(?=\))", r"\1 + 1", l) for l in lines]
     lines = table_notes(lines, f)
     lines = prune(lines)
@@ -456,8 +476,11 @@ def polish(c, f, names):
         del lines[-2]
     lines = layout(shorter(prune(lines)))
     t = name_ram("\n".join(lines), names)
+    t = re.sub(r"\bf_\w\w_\w{4}_\w{4}\b", lambda m: fn.shown(m[0]), t)
     t = re.sub(r"(obj\.speed_[xy]\[[^]]*\] = )0x([89A-F][0-9A-F]);", lambda m: f"{m[1]}{int(m[2], 16) - 256};", t)
-    return re.sub(r"\(&(\w+\.\w+)\)\[0\]", r"\1", t)
+    t = re.sub(r"\(&(\w+\.\w+)\)\[0\]", r"\1", t)
+    hands = [w + ", ".join(scratch.named(b, names)) for w, b in (("takes ", f.takes), ("gives ", f.gives)) if b]
+    return (f"/* {'; '.join(hands)} */\n" if hands else "") + t
 
 
 # ---- which file ------------------------------------------------------------------------------------------
@@ -507,7 +530,7 @@ def main():
     write_ram_h()
     if "--ram" in sys.argv:
         return
-    fs, names, ram = program(), Names(), ram_names()
+    fs, names, ram = scratch.solve(program()), Names(), ram_names()
     where, roots = units(fs)
     entries(fs)
     DRAFT.mkdir(parents=True, exist_ok=True)
@@ -521,7 +544,7 @@ def main():
             continue
         c = for_wide(f, c, found)
         lines_was += c.count("\n") + 1
-        c = polish(c, f, ram)
+        c = polish(c, f, ram, names)
         lines_now += c.count("\n") + 1
         text[where.get(f, f"bank_{f.id[:2]}")].append((f.pc, f, c))
     for u, rows in text.items():
@@ -543,6 +566,8 @@ def main():
                     kinds[f"{t} (areas {areas})"].append(k)
                 head.insert(0, f"/* f_{r.id}: " + "; ".join(f"{t} kind {', '.join(k)}" for t, k in kinds.items()) + " */")
             (DRAFT / f"{name}.c").write_text("\n".join(head) + "\n" + "\n\n".join(q[2] for q in part) + "\n", newline="\n")
+    (DRAFT / "finished.txt").write_text("\n".join(str(p.relative_to(ROOT)).replace("\\", "/") for p in sorted((ROOT / "decomp/src").rglob("*.c"))), newline="\n")
+    names.write_header(LIFTED / "names.h")
     print(sum(map(len, text.values())), "functions in", len(list(DRAFT.glob("*.c"))), "drafts;", lines_was, "lines are", lines_now)
 
 

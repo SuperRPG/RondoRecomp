@@ -104,11 +104,12 @@ static u8 reg(const Regs *r, int k)
 
 static u8 loose;                         /* registers given that only hold a leftover */
 static u8 differs;                       /* the first register that is wrong, + 1 */
+static bool own(const Function *f, int i) { return i < 0x18 ? f->own >> i & 1 : i >= 0x6FF && i < 0x705 && f->own >> (i - 0x6FF + 0x18) & 1; }
 static bool same(const Function *f, u8 s)
 {
     differs = 0;
     for (int i = 0; i < 0x2000; i++)
-        if (A.wram[i] != B.wram[i] && !(i >= 0x100 && i <= 0x100 + s)) {
+        if (A.wram[i] != B.wram[i] && !(i >= 0x100 && i <= 0x100 + s) && !own(f, i)) {
             snprintf(why, sizeof why, "$%04X is %02X, not %02X", 0x2000 + i, B.wram[i], A.wram[i]);
             return false;
         }

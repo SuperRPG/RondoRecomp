@@ -2,6 +2,7 @@
 import mmap
 import os
 import struct
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -10,6 +11,23 @@ TRACE = WORK / "trace"
 INSN = struct.Struct("<HBB7sBII4xQ6H4x")   # trace.c's Insn
 FLOW = struct.Struct("<HBB7sBII4B24x")       # the same, with what flow.h found
 CHUNK = 1024
+
+
+def patiently(read):
+    """does it again while another process is just putting the file there"""
+    for _ in range(200):
+        try:
+            return read()
+        except (PermissionError, FileNotFoundError):
+            time.sleep(0.02)
+    return read()
+
+
+def put(path, text):
+    """a whole new file at once: others may be reading it"""
+    tmp = Path(path).with_suffix(f".{os.getpid()}.tmp")
+    tmp.write_text(text, encoding="utf-8", newline="\n")
+    patiently(lambda: os.replace(tmp, path))
 
 
 def parts():
