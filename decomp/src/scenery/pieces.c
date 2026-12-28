@@ -64,7 +64,7 @@ void moves_with_layer_exactly(u8 x)
                 - (layers.shown_x[layer] << 8 | layers.shown_x_part[layer]);
     s16 moved_y = (layers.y[layer] << 8 | layers.y_part[layer])
                 - (layers.shown_y[layer] << 8 | layers.shown_y_part[layer]);
-    A_3EE6[layer] = moved_y;
+    layers.moved_y_part[layer] = moved_y;
     subtract_exactly(&obj.x_page[x], &obj.x[x], &obj.x_part[x], moved_x);
     obj.y_part[x] -= moved_y;
     add_y(x, -(moved_y >> 8));

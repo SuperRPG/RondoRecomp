@@ -5,7 +5,7 @@
 #include "disc.h"
 
 /* 0 once something has been read; nobody asks for it */
-#define samples_pending B_25FB
+#define samples_pending driver.samples_pending
 
 /* ---- the samples of an area ---- */
 

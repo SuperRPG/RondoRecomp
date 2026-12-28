@@ -1711,10 +1711,11 @@ def write(fs, names, out, files=16, port=False):
     by_hand = {f.id[:7] for f in fs if names.function(f) in names.by_hand}
     if not port:
         names.write_header(out / "names.h")
+        put(out / "functions.h", '#include "lifted.h"\n#include "names.h"\n')
     if lost := [r for r in WIDE_PLACES if tuple(r) not in found and r[0] not in by_hand]:
         raise SystemExit(f"wide.tsv: not in the code: {lost}")
     heads = [f"/* {'All functions, by address. Written by tools/lift.py --port' if port else 'written by lift.py --write'} */", '#pragma once', '#include "game.h"', ""]
-    heads += [f"#define {k}_{a:04X} {f'(*at_ram(0x{a & 0x1FFF:04X}))' if k == 'B' else f'at_ram(0x{a & 0x1FFF:04X})'}" for k, a in sorted(used)]
+    heads += [f"#define {k}_{a:04X} {f'(*at_ram(0x{a & 0x1FFF:04X}))' if k == 'B' else f'at_ram(0x{a & 0x1FFF:04X})'}" for k, a in sorted(used) if not port]
     heads.append("#define call_at(at) ((void)call_regs(at, (Regs){0}))")
     heads += [call_form(q) for q in sorted(forms)]
     for n, (u, d) in BIOS.items():

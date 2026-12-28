@@ -26,8 +26,8 @@ enum { NEAR = 0x78, FLOOR = 0xB8 };
 
 void eye_works(u8 x)
 {
-    f_70_BA0E_95ec(x, 0xBA4C);
-    /* 0 eye_set_up, 1 eye_sleeps, 2 eye_opens, 3 eye_flies, 4 f_70_A9FC_1cbb, 5 eye_drops_in */
+    eye_dies_when_beaten(x, 0xBA4C);
+    /* 0 eye_set_up, 1 eye_sleeps, 2 eye_opens, 3 eye_flies, 4 object_ends_after_v1, 5 eye_drops_in */
     run_nth(0xBA02, obj.state[x], x);
 }
 
@@ -138,7 +138,7 @@ void eye_pupil_works(u8 x)
 
 void eye_orb_works(u8 x, u16 table1)
 {
-    /* 0 f_70_B23D_8a4f, 1 eye_orb_comes_out, 2 eye_orb_swings */
+    /* 0 object_set_up_only, 1 eye_orb_comes_out, 2 eye_orb_swings */
     run_nth(table1, obj.state[x], x);
 }
 

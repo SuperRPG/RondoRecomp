@@ -13,7 +13,7 @@ enum { STAGE_6 = 0x0C, LAST_STAGE = 0x10 };                  /* game.stage */
 enum { ROWS = 0x10, TILE_BYTES = 0x80 };                     /* of a sprite 16 dots wide and high */
 
 /* where a tile is kept meanwhile, upside down: its last word comes first */
-#define tile A_3B40
+#define tile buffer
 
 /* ---- the name crumbles ---- */
 

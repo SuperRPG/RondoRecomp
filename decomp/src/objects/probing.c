@@ -17,7 +17,7 @@ enum { HERO_RIGHT = 1, HERO_BELOW = 2 };                             /* way_to_h
 enum { SINKING = 0x0040 };
 
 /* (the second probing may use it, so it has to be there and not in a variable) */
-#define floor_was_found B_26FF
+#define floor_was_found spare[0]
 
 /* ---- probing ---- */
 
@@ -124,18 +124,18 @@ bool fall_to_floor(u8 places, u8 x, u8 *r_a)
 {
     arg[4] = places;
     object_moves(x);
-    B_2700 = 0;
+    spare[1] = 0;
     gravity_to_limit(x);
     if ((s8)obj.speed_y[x] >= 0) {
         probe_level(FLOOR | STAND_ON_IT, x);
         if (arg[3] & ON_FLOOR) {
-            B_2700++;
+            spare[1]++;
             set_speed_y(x, 0);
         }
     }
     probe_level(WALLS | KEEP_OUT, x);
     bool at_wall = arg[3] & AT_WALL;
-    if (r_a) *r_a = B_2700 | (at_wall ? 2 : 0);
+    if (r_a) *r_a = spare[1] | (at_wall ? 2 : 0);
     return at_wall;
 }
 

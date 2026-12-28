@@ -143,7 +143,7 @@ bool laura_falls(u8 x)
 {
     arg[4] = 4;                                              /* for fall_probes: where to feel for the ground */
     object_moves(x);
-    B_26FF = 0;                                              /* no floor found yet */
+    spare[0] = 0;                                              /* no floor found yet */
     add_speed_y(x, 0x20);
     return fall_probes(x, NULL);
 }

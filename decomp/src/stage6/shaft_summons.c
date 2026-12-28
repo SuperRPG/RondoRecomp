@@ -199,7 +199,7 @@ void magic_circle_brings_boss(u8 x)
     }
     if (--obj.timer[x] != 0) return;
     u8 area = rd(BOSS_AREAS + bosses_beaten);
-    if (area != 0) area_load(area + game.character);
+    if (area != 0) samples_load(area + game.character);
     play_sound(0x74);
     colors_animate(0x88, 5);
     colors_flash(0, FLASH_SLOT);

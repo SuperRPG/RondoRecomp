@@ -15,7 +15,7 @@ enum { SOUND_COUNTS = 1, SOUND_LIFE = 0x52, MUSIC_CLEAR = 0x5D, MUSIC_LAST = 0x5
 
 /* The signs: their numbers in the font, from 1 on, and in the two high bits the plane that comes next; 0: all there.
  * The first ten are the big ones of STAGE CLEAR, the others small, 8 in a row. */
-#define signs A_3B40
+#define signs buffer
 enum { BIG_SIGNS = 10, SIGNS = 0x3E, SIGN = 0x3F, A_PLANE = 0x40, LAST_PLANE = 0xC0, DIGITS = 1 };
 enum { LIFE_TENS = 0x11, LIFE_ONES, HEARTS_TENS = 0x21, HEARTS_ONES };
 

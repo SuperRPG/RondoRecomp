@@ -13,8 +13,8 @@ enum { RECORD_SIZE = 10, LIST_END = 0xFFFF };       /* the place of a record bef
 #define place PTR(arg[2])                                    /* the record's */
 #define distance PTR(arg[4])
 /* the walk through all of a room: how many pixels are left, how far to go each time */
-#define pixels_left (B_26FF << 8 | B_2700)
-#define pixels_each (B_2702 << 8 | B_2701)
+#define pixels_left (spare[0] << 8 | spare[1])
+#define pixels_each (spare[3] << 8 | spare[2])
 
 static void take_record(u16 at)
 {
@@ -31,8 +31,8 @@ void list_scan_room(void)
         else list_scan_on();
         SET16(tmp[4], line + pixels_each);
         int left = pixels_left - 1;
-        B_2700 = left;
-        B_26FF = left >> 8;
+        spare[1] = left;
+        spare[0] = left >> 8;
     } while (pixels_left != 0);
 }
 

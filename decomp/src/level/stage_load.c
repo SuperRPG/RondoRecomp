@@ -26,7 +26,7 @@ void stage_goes_on(void)
     game.part = 0;
     game.switches = 0;
     game.life_taken = 0;
-    B_2091 = 0;
+    game.not_read_too = 0;
     game.stage_flag = 0;
     game.health_shown = 0;
     game.hearts_shown = 5;

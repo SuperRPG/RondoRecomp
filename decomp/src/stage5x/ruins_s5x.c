@@ -130,7 +130,7 @@ void raft_s5x_moves_with_layer(u8 x)
     u8 layer = obj.layer[x] & 0x7F;
     s16 moved = (layers.x[layer] << 8 | layers.x_part[layer])
               - (layers.shown_x[layer] << 8 | layers.shown_x_part[layer]);
-    A_3EE6[layer] = layers.y_part[layer] - layers.shown_y_part[layer];
+    layers.moved_y_part[layer] = layers.y_part[layer] - layers.shown_y_part[layer];
 
     int at = (obj.x_page[x] << 16 | obj.x[x] << 8 | obj.x_part[x]) - moved;
     obj.x_part[x] = at;

@@ -21,8 +21,8 @@ enum { TEXTS = 0xA230 };
 
 /* The letter being drawn: 16 rows of 16 dots, two bytes each. The font's are 12 by 12, from the third row on. */
 enum { ROWS = 16, LETTER = 0x3B40, FONT_ROW = 2, FONT_ROWS = 12 };
-#define left_half (&A_3B40[0])
-#define right_half (&A_3B41[0])
+#define left_half (&buffer[0])
+#define right_half (&(&buffer[1])[0])
 /* tmp[8]: the bit of the color it is drawn into: the letter's, the shadow's */
 enum { LETTER_PLANE = 0, SHADOW_PLANE = ROWS };
 /* bios.al: rows down, 1 for the shadow */

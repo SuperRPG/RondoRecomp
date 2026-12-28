@@ -72,7 +72,7 @@ void richter_forgets_buttons(void)
 {
     hero.kept_select = 0;
     hero.kept_buttons = 0;
-    B_20D3 = 0;                                              /* (nobody reads it) */
+    hero.not_read = 0;                                              /* (nobody reads it) */
 }
 
 /* ---- standing ---- */

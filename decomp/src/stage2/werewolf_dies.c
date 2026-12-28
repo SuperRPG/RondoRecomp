@@ -154,7 +154,7 @@ void werewolf_man_dissolves(u8 x)
 
 /* The picture is two cells wide and four high, each of 16 x 16 dots in four planes. From nine below `row` on eight rows
  * lose dots by chance, and the first of the eight all it has left. */
-#define rows_dots A_3B40                                     /* what the eight keep, in each byte */
+#define rows_dots buffer                                     /* what the eight keep, in each byte */
 #define cells_at bios.bl                                     /* a list: the cells in video RAM, two for 16 rows */
 #define first_row bios.al
 #define row_at bios.dl

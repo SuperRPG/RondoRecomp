@@ -20,7 +20,7 @@ void raven_climbs(u8 x, u16 table)
     if (obj.y_page[x] != 0) return;
     if (obj.y[x] >= 0x10) {
         if (raven_counts[x] & 1) return;
-        menu_flame_half_speed(x);
+        object_half_as_fast(x);
         s16 speed_y = obj.speed_y[x] << 8 | obj.speed_y_part[x];
         if (speed_y != 0 && speed_y != -1) return;
     }

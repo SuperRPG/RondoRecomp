@@ -22,6 +22,8 @@
 203B	1	game.holds	bit 0: paused; bit 1: the panel with the score and the hearts turns around
 203C	1	game.cannot_pause	START does nothing
 203E	1	game.next_demo	0 the story, 1-4 a hero in a stage
+203F	1	game.not_read
+2040	1	game.not_read_either
 2045	1	game.raster	which routine splits the screen; 0: none
 2046	1	game.raster_line	where it starts
 2047	1	game.screens	all of them, counted; game.ticks only those whose frame was done in time
@@ -62,6 +64,7 @@
 208E	1	game.flags	1: the stage's title has been shown; 4: the boss's bar is there
 208F	1	game.switches	bits that objects set for each other
 2090	1	game.life_taken	the stage's extra life has been taken: there is a big heart in its place
+2091	1	game.not_read_too
 2092	1	game.stage_flag	each stage's own use
 2093	1	game.subweapon
 2094	1	game.hearts	decimal
@@ -94,6 +97,7 @@
 20D0	1	hero.crash	Maria's item crash: 0 phoenix, 1 tiger, 2 turtle, 3 dragon, 4 egg, 5 key, 6 song
 20D1	1	hero.crash_step
 20D2	1	hero.crash_sign	between Maria and the animal of her crash: 1 it is where she is, 2 she is on it
+20D3	1	hero.not_read
 20D5	1	hero.over_falls	from the pool over the waterfall into the river (stage 4'): bit 0: they face left, bit 1: they are on a raft
 20D9	1	game.self	the slot at work, kept
 20DA	1	game.other	another slot or value, kept
@@ -215,6 +219,7 @@
 25F0	8	channel.priority	of its sound: one with less doesn't get it
 25F8	1	driver.voice_priority
 25F9	1	driver.voice_flags	1 it waits for the one before it to stop, $80 it is in the table for stages 6 and 7
+25FB	1	driver.samples_pending
 25FC	1	driver.voice	which one
 26D0	2	room_list.at	the room's list of what appears (objects/spawn.c)
 26D2	1	room_list.way	0 across, 1 down
@@ -222,6 +227,8 @@
 26F3	4	probes.kind	what the level has at the places asked for
 26F7	4	probes.x
 26FB	4	probes.y
+26FF	6	spare	six more of these
+270F	1	game.flicker_turn	which of its ten colors what flickers has
 2710	10	weapons.x	the middles of the hero's and the weapons' boxes (objects/hits.c)
 2720	10	weapons.y
 2730	10	weapons.outside
@@ -283,6 +290,7 @@
 3A38	58	obj.box_h
 3A90	58	obj.v11
 3AE8	58	obj.palette_kept
+3B40	40	buffer	letters, tiles and dots on their way to video RAM
 3B80	1	select_line	the hidden stage select: the stage chosen, 0 to 0x16
 3B81	1	select_character	the character chosen there
 3BC3	5	hero.ground	what the level has below the hero's middle, front, back, and further in front (15 and 23 pixels)
@@ -310,6 +318,10 @@
 3BE8	1	hero.slowed	they work every other frame only, so many frames
 3BE9	1	hero.slowed_rounds	and as many times 256
 3BEA	1	hero.kept_sprite_order	game.sprite_order from before Richter's rain or Maria's phoenix
+3BEB	1	hero.whip_hit_x	the middle of what the whip hit last
+3BEC	1	hero.whip_hit_y
+3BED	1	hero.whip_tip_x	and the whip's tip then
+3BEE	1	hero.whip_tip_y
 3BEF	1	hero.key_used	the subweapon key has opened a door: it is gone
 3BF0	1	hero.in_scene	a scene has them stand still, looking
 3BF1	1	hero.backflip	Richter's: $80 not from this jump, 1 under way
@@ -370,6 +382,7 @@
 3ECE	1	layers.top_page	how high the camera goes: this page's beginning
 3ED6	1	layers.bottom_page	and how low: this page
 3ED7	1	layers.bottom_y	at this height
+3EE6	8	layers.moved_y_part	kept, but nobody reads it
 3F0C	3	game.kept_banks	windows 4-6 as they were before the sound driver's
 3F24	1	game.choice	GAME OVER's menu: 0 on with the stage, 1 to the title, 2 on as the other hero; the file menu: what is wrong with the backup RAM
 3F30	1	game.vdc_control_now	game.vdc_control as this frame's picture has it

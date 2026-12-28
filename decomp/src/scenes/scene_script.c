@@ -90,17 +90,17 @@ void annette_scene_starts(void)
  * of the scenes that is the middle of an instruction, of the three routines above. */
 void prologue_starts_askew(void)
 {
-    B_2040 <<= 1;
+    game.not_read_either <<= 1;
     start_script(0x8AA3);
 }
 void captive_scene_starts_askew(void)
 {
-    B_2040 <<= 1;
+    game.not_read_either <<= 1;
     start_script(0x838D);
 }
 void annette_scene_starts_askew(void)
 {
-    B_2040 <<= 1;
+    game.not_read_either <<= 1;
     annette_is_free();
 }
 

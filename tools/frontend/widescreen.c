@@ -38,7 +38,8 @@ typedef struct {
     int16_t side;                    /* how far the picture reaches past the game's screen on the left */
     int16_t door_camera, door_side;  /* leaving: the camera's place and `side` as it began */
 } Room;
-#define ROOM_NOW ((Room *)(machine->wram + 0x0600 + 0x30))
+_Static_assert(sizeof(Room) <= VIEW_LAYERS - VIEW_ROOM, "it runs into the next one's (view.h)");
+#define ROOM_NOW ((Room *)(machine->wram + 0x0600 + VIEW_ROOM))
 
 static struct { int side, x0, x1, left, room_left, room_right, carriage, carriage_dx, wanted; bool runs_round, moon, past_ends; } next, shown;       /* the picture being made; on the screen */
 

@@ -30,8 +30,15 @@ extern void (*sprites_come)(int slot);
 
 /* What the wide picture has to remember goes with the save states: work RAM the game leaves alone. */
 #define VIEW_RAM (&ram[0x0600])
-enum { VIEW_RAM_SIZE = 0x80 };
-#define LAYERS_AHEAD ((int *)&VIEW_RAM[0x50])          /* the eight layers' (level/layers.c), in 256ths of a pixel */
+enum {                                                 /* whose they are */
+    VIEW_REACH = 0,                                    /* objects/spawn.c */
+    VIEW_HITS = 0x10,                                  /* objects/hits.c */
+    VIEW_ROOM = 0x30,                                  /* tools/frontend/widescreen.c */
+    VIEW_LAYERS = 0x50,                                /* level/layers.c */
+    VIEW_WAITING = 0x70,                               /* objects/spawn.c */
+    VIEW_RAM_SIZE = 0x90
+};
+#define LAYERS_AHEAD ((int *)&VIEW_RAM[VIEW_LAYERS])   /* the eight layers', in 256ths of a pixel */
 
 /* The slots an object needs beside its own, and where it can go when that is taken (objects/parts.c). BY_SIXTEENS: to one
  * with the same low four bits. */
@@ -48,8 +55,8 @@ void goes_round_until(u8 x, int every, int level_end);
 #define goes_round(x, every) goes_round_until(x, every, 0x7FFF)
 
 /* an object's place on the game's screen, which starts at 0, 0 */
-#define AT_X(x) ((s16)(A_2B70[x] << 8 | A_2BC8[x]))
-#define AT_Y(x) ((s16)(A_2C78[x] << 8 | A_2CD0[x]))
+#define AT_X(i) ((s16)(obj.x_page[i] << 8 | obj.x[i]))
+#define AT_Y(x) ((s16)(obj.y_page[x] << 8 | obj.y[x]))
 
 /* An object's X as the picture shows it, for code that asks whether it is on the screen (config/wide.tsv): what
  * is beside the game's 256 pixels but in the picture counts as at their nearer edge, what is outside the
@@ -64,7 +71,7 @@ static inline s16 seen_at(int x)
 #define SEEN_LOW(x) ((u8)seen_at(AT_X(x)))
 
 /* The object was put just past the screen's edge, to come in from there (config/wide.tsv): past the picture's. */
-#define from_the_edge(x) from_the_edge_(&A_2B70[x], &A_2BC8[x])
+#define from_the_edge(i) from_the_edge_(&obj.x_page[i], &obj.x[i])
 static inline void from_the_edge_(u8 *page, u8 *low)
 {
     int at = (s16)(*page << 8 | *low);

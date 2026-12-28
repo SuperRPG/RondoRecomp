@@ -49,7 +49,7 @@ static bool files_are_read(void)
     return false;
 }
 
-/* gives B_26FF, B_2700 */
+/* gives spare[0], spare[1] */
 void file_menu_finds_files(void)
 {
     screen_start_over();

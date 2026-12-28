@@ -1,19 +1,18 @@
 /* Dracula, the last boss. */
-#include "view.h"
-#include "lifted.h"
+#include "objects.h"
 
 enum { PLACES = 0xB305, FLOOR = 0x76, LIGHT = 0x26, LIGHT_SLOT = 0x18 };
 
-/* Gone for a while (A_3510): then the pillar of light he comes back in, at one of eight places on the screen. */
-void f_70_B2DE_fd5d(u8 x)
+/* Gone for a while (obj.v1): then the pillar of light he comes back in, at one of eight places on the screen. */
+void count_is_away(u8 x)
 {
-    if (--A_3510[x] != 0) return;
-    f_69_5A9A_c478(NULL);
-    A_2BC8[x] = rd(PLACES + (B_2023 & 7));
-    if (view.arena) A_2B70[x] = 0;               /* (4:3: he can't have left the screen) */
-    A_2CD0[x] = FLOOR;
-    f_69_405D_7b08(LIGHT_SLOT);
-    f_6A_615C_0cc6(LIGHT, x, LIGHT_SLOT);
-    A_3568[x]++;
-    A_2800[x]++;
+    if (--obj.v1[x] != 0) return;
+    random_next(NULL);
+    obj.x[x] = rd(PLACES + (game.random & 7));
+    if (view.arena) obj.x_page[x] = 0;               /* (4:3: he can't have left the screen) */
+    obj.y[x] = FLOOR;
+    object_clear_y(LIGHT_SLOT);
+    object_make(LIGHT, x, LIGHT_SLOT);
+    obj.v2[x]++;
+    obj.step[x]++;
 }

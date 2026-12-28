@@ -20,6 +20,10 @@
 #define pads_held at_ram(0x0228)
 /* what each of the five pads has pressed anew (System Card): up $10, right $20, down $40, left $80, I 1, II 2, SELECT 4, RUN 8 */
 #define pads_pressed at_ram(0x022D)
+/* six more of these */
+#define spare at_ram(0x06FF)
+/* letters, tiles and dots on their way to video RAM */
+#define buffer at_ram(0x1B40)
 /* the hidden stage select: the stage chosen, 0 to 0x16 */
 #define select_line (*at_ram(0x1B80))
 /* the character chosen there */
@@ -55,7 +59,9 @@ typedef struct {
     u8 cannot_pause;                /* 203C: START does nothing */
     u8 at_203D[0x1];
     u8 next_demo;                   /* 203E: 0 the story, 1-4 a hero in a stage */
-    u8 at_203F[0x6];
+    u8 not_read;                    /* 203F */
+    u8 not_read_either;             /* 2040 */
+    u8 at_2041[0x4];
     u8 raster;                      /* 2045: which routine splits the screen; 0: none */
     u8 raster_line;                 /* 2046: where it starts */
     u8 screens;                     /* 2047: all of them, counted; game.ticks only those whose frame was done in time */
@@ -89,7 +95,7 @@ typedef struct {
     u8 flags;                       /* 208E: 1: the stage's title has been shown; 4: the boss's bar is there */
     u8 switches;                    /* 208F: bits that objects set for each other */
     u8 life_taken;                  /* 2090: the stage's extra life has been taken: there is a big heart in its place */
-    u8 at_2091[0x1];
+    u8 not_read_too;                /* 2091 */
     u8 stage_flag;                  /* 2092: each stage's own use */
     u8 subweapon;                   /* 2093 */
     u8 hearts;                      /* 2094: decimal */
@@ -122,7 +128,9 @@ typedef struct {
     u8 self;                        /* 20D9: the slot at work, kept */
     u8 other;                       /* 20DA: another slot or value, kept */
     u8 first_bank;                  /* 20DB: of the area's data */
-    u8 at_20DC[0x664];
+    u8 at_20DC[0x633];
+    u8 flicker_turn;                /* 270F: which of its ten colors what flickers has */
+    u8 at_2710[0x30];
     u8 wiped_out;                   /* 2740: all that it can kill dies: 1 the room is over, 2 the rosary */
     u8 rosary;                      /* 2741: one is at work */
     u8 boss_health_shown;           /* 2742: how long the boss's bar is: goes after the boss's health, one a frame */
@@ -178,7 +186,8 @@ typedef struct {
     u8 at_22EF[0x309];
     u8 voice_priority;              /* 25F8 */
     u8 voice_flags;                 /* 25F9: 1 it waits for the one before it to stop, $80 it is in the table for stages 6 and 7 */
-    u8 at_25FA[0x2];
+    u8 at_25FA[0x1];
+    u8 samples_pending;             /* 25FB */
     u8 voice;                       /* 25FC: which one */
 } RamDriver;
 _Static_assert(sizeof(RamDriver) == 0x5AD, "driver");
@@ -194,7 +203,8 @@ typedef struct {
     u8 crash;                       /* 20D0: Maria's item crash: 0 phoenix, 1 tiger, 2 turtle, 3 dragon, 4 egg, 5 key, 6 song */
     u8 crash_step;                  /* 20D1 */
     u8 crash_sign;                  /* 20D2: between Maria and the animal of her crash: 1 it is where she is, 2 she is on it */
-    u8 at_20D3[0x2];
+    u8 not_read;                    /* 20D3 */
+    u8 at_20D4[0x1];
     u8 over_falls;                  /* 20D5: from the pool over the waterfall into the river (stage 4'): bit 0: they face left, bit 1: they are on a raft */
     u8 at_20D6[0x1AED];
     u8 ground[5];                   /* 3BC3: what the level has below the hero's middle, front, back, and further in front (15 and 23 pixels) */
@@ -222,7 +232,10 @@ typedef struct {
     u8 slowed;                      /* 3BE8: they work every other frame only, so many frames */
     u8 slowed_rounds;               /* 3BE9: and as many times 256 */
     u8 kept_sprite_order;           /* 3BEA: game.sprite_order from before Richter's rain or Maria's phoenix */
-    u8 at_3BEB[0x4];
+    u8 whip_hit_x;                  /* 3BEB: the middle of what the whip hit last */
+    u8 whip_hit_y;                  /* 3BEC */
+    u8 whip_tip_x;                  /* 3BED: and the whip's tip then */
+    u8 whip_tip_y;                  /* 3BEE */
     u8 key_used;                    /* 3BEF: the subweapon key has opened a door: it is gone */
     u8 in_scene;                    /* 3BF0: a scene has them stand still, looking */
     u8 backflip;                    /* 3BF1: Richter's: $80 not from this jump, 1 under way */
@@ -483,8 +496,10 @@ typedef struct {
     u8 at_3ECF[0x7];
     u8 bottom_page;                 /* 3ED6: and how low: this page */
     u8 bottom_y;                    /* 3ED7: at this height */
+    u8 at_3ED8[0xE];
+    u8 moved_y_part[8];             /* 3EE6: kept, but nobody reads it */
 } RamLayers;
-_Static_assert(sizeof(RamLayers) == 0xD8, "layers");
+_Static_assert(sizeof(RamLayers) == 0xEE, "layers");
 
 #define game (*(RamGame *)at_ram(0x0020))
 #define driver (*(RamDriver *)at_ram(0x0050))

@@ -96,7 +96,7 @@ void object_set_up_entry(u8 x)
 /* Stage 0, the ride's state 7: the carriage only sways. */
 void carriage_only_sways(u8 x)
 {
-    f_70_B0F0_9695(x);
+    ride_jolts(x);
 }
 
 /* ---- questions ---- */

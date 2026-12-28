@@ -42,7 +42,7 @@ static inline void set16(u8 *at, u16 value)
 
 /* The time the original's code took is reckoned from how often the C goes to memory (port.c, config/time.tsv). */
 extern long accesses, transfer_cycles;
-static inline u8 *at_ram(int at) { accesses++; return ram + at; }      /* what B_2750 and A_2750 are */
+static inline u8 *at_ram(int at) { accesses++; return ram + at; }      /* what obj.kind[HERO] and obj.kind are */
 static inline u8 rd(u16 a) { accesses++; return hu_rd(&G->cpu, a); }
 static inline void wr(u16 a, u8 v) { accesses++; hu_wr(&G->cpu, a, v); }
 static inline u16 rd16(u16 a) { return rd(a) | rd(a + 1) << 8; }

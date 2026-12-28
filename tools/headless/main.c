@@ -17,9 +17,7 @@
 #include "../frontend/torchglow.h"
 #include "../frontend/prompt.h"
 #include "../frontend/wide.h"
-#ifdef RONDO_DECOMP
 #include "../frontend/widescreen.h"
-#endif
 #include "../frontend/titleart.h"
 #include "../frontend/secret.h"
 #include "../frontend/subpix.h"
@@ -27,9 +25,7 @@
 #include "../recomp/capture_script.h"
 #include "util/png.h"
 #include "replay.h"
-#ifdef RONDO_DECOMP
 #include "port.h"
-#endif
 
 typedef struct { long frame; int len; uint8_t mask; } Press;
 
@@ -179,9 +175,7 @@ static uint8_t parse_buttons(const char *s)
 
 static Pce pce;
 
-#ifdef RONDO_DECOMP
 static void building_sprites(int slot) { subpix_sprites_come(&pce, slot); }
-#endif
 
 int main(int argc, char **argv)
 {
@@ -268,7 +262,6 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--misses") && i + 1 < argc) misses_path = argv[++i];
         else if (!strcmp(argv[i], "--verify") && i + 1 < argc) verify = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--no-native")) no_native = true;
-#ifdef RONDO_DECOMP
         else if (!strcmp(argv[i], "--decomp")) {   /* the decompiled game (decomp/) */
             pce_set_native(decomp_call);
             pce_set_patch_hook(decomp_patched);
@@ -277,7 +270,6 @@ int main(int argc, char **argv)
         }
         else if (!strcmp(argv[i], "--slowdown")) decomp_slows = true;   /* the C takes the original's time */
         else if (!strcmp(argv[i], "--decomp-all")) decomp_in_play_only = false;   /* after --decomp: outside play too */
-#endif
         else if (!strcmp(argv[i], "--script")) use_script = true;
         else if (!strcmp(argv[i], "--mute-cd")) mute_cd = true;
         else if (!strcmp(argv[i], "--ram") && i + 1 < argc) {
@@ -454,9 +446,7 @@ int main(int argc, char **argv)
         }
         return 0;
     }
-#ifdef RONDO_DECOMP
     view_start();
-#endif
     if (!pce_init(&pce, argv[1], err, sizeof err) || !pce_boot(&pce, err, sizeof err)) {
         fprintf(stderr, "error: %s\n", err);
         return 1;
@@ -532,7 +522,6 @@ int main(int argc, char **argv)
         if (secret_on) secret_frame(&pce, wide > 0);   /* (it needs widescreen, as in the game) */
         if (wide_off_at && f == wide_off_at) { wd.want = 0; wide_off(&wd, &pce); }
         game_fixes(&pce);
-#ifdef RONDO_DECOMP
         ViewOptions vo = {.keep_centered = !wide_edges, .walls_black = no_room_sides, .open_arenas = !no_open_arenas, .near_spawns = near_spawns};
         if (pce_native() == decomp_call && wide_out(&wd, &pce)) {   /* (as the port: main.c, widen) */
             vo.side = wd.want = wide_off_at && f >= wide_off_at ? 0 : wide;
@@ -542,9 +531,6 @@ int main(int argc, char **argv)
             view_frame(&pce, &vo);
             wide_frame(&wd, &pce);
         }
-#else
-        wide_frame(&wd, &pce);
-#endif
         subpix_frame(&pce, smooth_k > 0);
         if (wide_edges && wd.shift != last_shift) {   /* --wide-edges: where the picture moves over */
             printf("wide shift %d at frame %ld\n", wd.shift, f);

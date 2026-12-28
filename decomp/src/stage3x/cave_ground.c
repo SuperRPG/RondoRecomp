@@ -83,7 +83,7 @@ static void chips_fly_from(u8 x, u8 across, u8 down)
     obj.speed_x[x] = across;
     obj.speed_y[x] = down;
     object_moves(x);
-    chips_fly_off(1, x);
+    hero_splash_drops(1, x);
 }
 
 /* As long as it can't be seen it is drawn again and again: the camera brings the room's own background. */
@@ -98,7 +98,7 @@ void rock_column_stands(u8 x)
     play_sound(0x19);
     obj.speed_y[x] = -16;
     object_moves_y(x);
-    chips_fly_off(1, x);
+    hero_splash_drops(1, x);
     chips_fly_from(x, 4, 0x10);
     chips_fly_from(x, -8, 0x10);
     mark_gone(x);

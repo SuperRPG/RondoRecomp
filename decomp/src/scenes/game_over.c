@@ -182,7 +182,7 @@ void letter_in_turn(u8 x)
 }
 
 /* The picture at work: for each plane the 16 lines of its left half, then those of the right one. */
-#define lines A_3B40
+#define lines buffer
 enum { PLANE = 0x20, RIGHT_HALF = 0x10 };
 /* the original's counter and factor: left as it leaves them, since the tools take them for something others read */
 #define halves_left arg[5]
@@ -356,7 +356,7 @@ void continue_menu_set_up(void)
 {
     objects_clear();
     game.life_taken = 0;
-    B_2091 = 0;
+    game.not_read_too = 0;
     game.raster = 0;
     layers.x[0] = 0;
     layers.x_high[0] = 0;

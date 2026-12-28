@@ -142,10 +142,10 @@ void gravestone_breaks(u8 x)
 {
     obj.speed_y[x] = -16;
     object_moves_y(x);
-    chips_fly_off(1, x);
+    hero_splash_drops(1, x);
     obj.speed_y[x] = 0x20;
     object_moves_y(x);
-    chips_fly_off(1, x);
+    hero_splash_drops(1, x);
     obj.speed_y[x] = -16;
     object_moves_y(x);
     object_clear(x);

@@ -153,7 +153,7 @@ static void lands(u8 x, const Stage *stage)
 
 void blaze_breaks_in(u8 x)
 {
-    /* 0 the window is drawn (f_70_B690_443e), 1 blaze_waits_outside, 2 blaze_lands */
+    /* 0 the window is drawn (window_s1_is_drawn), 1 blaze_waits_outside, 2 blaze_lands */
     run_nth(0xC0E7, obj.step[x], x);
 }
 void blaze_s5_breaks_in(u8 x)
@@ -169,7 +169,7 @@ void blaze_waits_outside(u8 x)
     if (SEEN_LOW(x) >> 4 >= (obj.param[x] & 0x0F)) return;
     draw_picture((obj.param[x] >> 4 & 7) + 1, 0);            /* the window, broken */
     object_clear(x + 1);
-    f_70_B6ED_d667(x);                                       /* four pieces of glass */
+    window_s1_glass_flies(x);                                       /* four pieces of glass */
     play_sound(0x81);
     jumps_in(x, &STAGE1);
 }

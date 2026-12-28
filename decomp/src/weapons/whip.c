@@ -75,13 +75,13 @@ void whip_sparks(u8 x)
 {
     u8 what = obj.hit[x];
     if (what >= WEAPONS_END && obj.side[what] >= AN_ENEMY) {
-        f_6E_C52B_c3e8(x);
+        whip_makes_spark(x);
         hero.whip_has_hit = 1;
     }
     obj.hit[x] = 0;
 }
 
-/* It stays where it was made (f_6E_C52B_c3e8) until it has burned out. */
+/* It stays where it was made (whip_makes_spark) until it has burned out. */
 void whip_spark_works(void)
 {
     u8 x = game.self;

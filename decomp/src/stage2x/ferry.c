@@ -170,8 +170,8 @@ void ferryman_words_empty(void)
 void ferryman_letter_appears(u8 x, u16 places)
 {
     enum { ROWS = 16, FONT_12_BY_12 = 1 };
-#define left_half (&A_3B40[0])                               /* of each row of the letter, two bytes */
-#define right_half (&A_3B41[0])
+#define left_half (&buffer[0])                               /* of each row of the letter, two bytes */
+#define right_half (&(&buffer[1])[0])
 
     bios.ah = rd(PTR(tmp[0]));
     bios.al = rd(PTR(tmp[0]) + 1);

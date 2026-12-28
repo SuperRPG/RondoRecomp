@@ -47,12 +47,8 @@
 #include "savesync.h"
 #include "update.h"
 #include "wide.h"
-#ifdef RONDO_DECOMP
 #include "widescreen.h"
-#endif
-#ifdef RONDO_DECOMP
 #include "port.h"
-#endif
 #include "titleart.h"
 #include "title_art_data.h"
 #include "secret.h"
@@ -262,16 +258,13 @@ static void load_title_art(const char *dir)
                       "built-in map_sides.png");
 }
 
-#ifdef RONDO_DECOMP
 /* (view.h's: smooth scrolling is told whose sprites come) */
 static void building_sprites(int slot) { subpix_sprites_come(&pce, slot); }
-#endif
 
 /* The picture's width, before every frame: with the decompiled game any (widescreen.h), with the original code
  * what wide.h's changes to it make. */
 static void widen(void)
 {
-#ifdef RONDO_DECOMP
     bool in_c = pce_native() == decomp_call && wide_out(&wide, &pce);
     ViewOptions o = {.side = in_c ? wide.want : 0, .keep_centered = !wide.edges, .walls_black = !wide.room_sides,
                      .open_arenas = wide.open_arenas, .near_spawns = wide.near_spawns};
@@ -280,7 +273,6 @@ static void widen(void)
         wide_screens(&wide, &pce);
         return;
     }
-#endif
     wide_frame(&wide, &pce);
 }
 
@@ -363,9 +355,7 @@ static bool start_game(Session *ss, const char *disc_arg, char *err, int err_len
     }
     flush_bram(ss);
     pce_close(&pce);
-#ifdef RONDO_DECOMP
     view_start();
-#endif
     if (!pce_init(&pce, disc, err, err_len) || !pce_boot(&pce, err, err_len)) return false;
     snprintf(ss->disc, sizeof ss->disc, "%s", disc);
     int language = disc_language(disc);
@@ -1495,7 +1485,6 @@ int main(int argc, char **argv)
                                   set.sticky_stairs && !hardcore && !test_mode};
         /* Gameplay > Reduce slowdown: half a frame of extra CPU time a frame (pce.h; it changes how
          * the game runs: not in hardcore) */
-#ifdef RONDO_DECOMP
         {   /* the decompiled game. Its hook for patches is always in: it has to know of them when it is
              * switched on */
             bool in_c = set.decompiled && !hardcore;
@@ -1505,15 +1494,12 @@ int main(int argc, char **argv)
             decomp_slows = !set.reduce_slowdown;
             view_tell_sprites(building_sprites);
         }
-#endif
         pce_set_extra_cpu(set.reduce_slowdown && !hardcore && !test_mode ? 131 : 0);
         {   /* widescreen fills the window's shape, with the original code up to 16:9 (off in hardcore
              * mode: it shows more of the level) */
             int ww, wh;
             int (*extent)(double, double) = wide_extent;
-#ifdef RONDO_DECOMP
             if (pce_native() == decomp_call) extent = view_extent;
-#endif
             SDL_GetRenderOutputSize(ren, &ww, &wh);
             wide.edges = set.wide_edges;
             wide.room_sides = set.room_sides;

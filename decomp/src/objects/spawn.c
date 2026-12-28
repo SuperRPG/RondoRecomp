@@ -32,8 +32,9 @@ static bool all_of_it(void) { return !view.on || room_list.way == DOWN; }
 
 /* ---- a wide picture's: everything within its reach, wherever it was before ---- */
 
-/* what it has to remember, in the save states: the reach at the last frame, and the records of those that wait */
-enum { KNOWN = 0, ROOM = 1, FROM = 2, TO = 4, IS_KNOWN = 0xA5, WAITING = 0x30, MOST_WAIT = 16 };
+/* what it has to remember, in the save states: the reach at the last frame, and the records of those that wait.
+ * IS_KNOWN: with another value than before whenever what is kept changes, for states saved by older versions */
+enum { KNOWN = 0, ROOM = 1, FROM = 2, TO = 4, IS_KNOWN = 0xA6, WAITING = VIEW_WAITING, MOST_WAIT = (VIEW_RAM_SIZE - VIEW_WAITING) / 2 };
 
 static u16 first_record(void)
 {
@@ -209,8 +210,8 @@ void list_starts_room(void)
     game.room_starts = 1;
     for (int way = ON; way >= BACK; way -= 2) {              /* list_scan_room goes a pixel at a time */
         SET16(tmp[4], camera());
-        set_pair(&B_2702, &B_2701, way);
-        set_pair(&B_26FF, &B_2700, way == ON ? PIXELS_ON : PIXELS_BACK);
+        set_pair(&spare[3], &spare[2], way);
+        set_pair(&spare[0], &spare[1], way == ON ? PIXELS_ON : PIXELS_BACK);
         reach = 1;
         list_scan_room();
     }

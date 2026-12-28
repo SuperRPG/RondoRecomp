@@ -36,7 +36,7 @@ void raven_backs_off(u8 x, bool c, u16 dives)
     raven_aims_dive(x, dives);
     turn_speed_x(x);
     turn_speed_y(x);
-    menu_flame_half_speed(x);
+    object_half_as_fast(x);
     obj.timer[x] = 12;
     obj.anim_at[x] = 0;
     obj.anim_wait[x] = 0;

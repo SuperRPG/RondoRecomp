@@ -203,7 +203,7 @@ static int run_objects(Pce *p, u8 x, bool called)
 
 static bool is_loop(const Place *k)
 {
-    return k && functions[k->function].code == (void *)f_70_A000_d30f && !changed[k->function];
+    return k && functions[k->function].code == (void *)objects_all_work && !changed[k->function];
 }
 
 int decomp_call(Pce *p)

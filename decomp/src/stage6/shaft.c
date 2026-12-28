@@ -389,8 +389,8 @@ void shaft_sinks_down(u8 x)
 }
 
 /* of his picture in video RAM */
-#define cells_from B_26FF
-#define cells_to B_2700
+#define cells_from spare[0]
+#define cells_to spare[1]
 
 void shaft_dissolves(u8 x)
 {
@@ -405,7 +405,7 @@ void shaft_dissolves(u8 x)
 }
 
 /* One of 64 in every fourth frame: 0x13 at a time gets to each of them once.
- * takes B_26FF, B_2700 */
+ * takes spare[0], spare[1] */
 void shaft_loses_dots(u8 x)
 {
     if ((shaft_clock[x] & 3) != 0) return;

@@ -500,8 +500,8 @@ void dullahan_pieces_lie(u8 x)
 }
 
 /* which cells of the pieces' pictures: from, and up to but not with */
-#define cells_from B_26FF
-#define cells_end B_2700
+#define cells_from spare[0]
+#define cells_end spare[1]
 
 void dullahan_pieces_vanish(u8 x)
 {

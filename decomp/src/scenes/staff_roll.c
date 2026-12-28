@@ -22,8 +22,8 @@ enum { TEXTS = 0x89E2, STRIP_TILES = 0x8E72, STRIP_PICTURES = 0x8E7E, STRIP_SHEE
 enum { TEXT_PALETTE = 1, TEXT_LETTERS = 2 };                 /* in a text */
 
 /* A letter of the font: 16 rows of 16 dots, two bytes each */
-#define left_half (&A_3B40[0])
-#define right_half (&A_3B41[0])
+#define left_half (&buffer[0])
+#define right_half (&(&buffer[1])[0])
 enum { ROWS = 16 };
 #define plane tmp[8]                                         /* the bit of the color to draw into: 0, or 0x10 */
 #define rows_down bios.al

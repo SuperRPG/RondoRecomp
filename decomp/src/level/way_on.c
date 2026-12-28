@@ -151,7 +151,7 @@ static void boss_room_comes(void)
     case STAGE_7_END:
         return;
     case STAGE_6:
-        if (game.stage_flag != LAST_BOSS_OF_SIX) area_load(BOSS_CODE + game.character);
+        if (game.stage_flag != LAST_BOSS_OF_SIX) samples_load(BOSS_CODE + game.character);
         break;
     case STAGE_1_OTHER_END:
     case STAGE_4_OTHER_END:

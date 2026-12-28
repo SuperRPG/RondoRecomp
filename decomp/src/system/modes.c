@@ -58,7 +58,7 @@ static void load_prologue(void)
     data_load(DATA_PROLOGUE);
     data_load(DATA_PROLOGUE + 1);
     data_load(DATA_PROLOGUE + 2);
-    opening_samples_load();
+    prologue_samples_load();
 }
 
 static void mark_stage(u8 as)

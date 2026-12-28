@@ -25,9 +25,9 @@ enum { FALLEN_AT = 0xBC };                                   /* its Y */
 #define orb_command obj.v8
 
 /* How fast it may fly, how much faster it gets in a frame when its way is right, and how much slower when it isn't. */
-#define top_speed B_26FF
-#define speeds_up_by B_2700
-#define slows_by B_2701
+#define top_speed spare[0]
+#define speeds_up_by spare[1]
+#define slows_by spare[2]
 
 static void orb_may_fly(u8 at_most, u8 faster, u8 slower)
 {
@@ -43,7 +43,7 @@ static void orb_flies_on(u8 x)
 }
 
 /* `by`: 2, 4 or 8; its angles are multiples of that.
- * takes B_26FF, B_2700, B_2701 */
+ * takes spare[0], spare[1], spare[2] */
 static void orb_turns_to(u8 x, u8 wanted, u8 by)
 {
     orb_angle[x] = turned(orb_angle[x], wanted, by) & -by;
@@ -80,7 +80,7 @@ void shaft_orb_sets_box(u8 x)
 /* ---- flying ---- */
 
 /* After a second or two to another of eight places.
- * takes B_26FF, B_2700, B_2701 */
+ * takes spare[0], spare[1], spare[2] */
 void shaft_orb_flies_around_him(u8 x)
 {
     if (at_place_for[x] == 0) {
@@ -91,7 +91,7 @@ void shaft_orb_flies_around_him(u8 x)
     shaft_orb_flies_to_place(x);
 }
 
-/* takes B_26FF, B_2700, B_2701 */
+/* takes spare[0], spare[1], spare[2] */
 void shaft_orb_flies_to_place(u8 x)
 {
     enum { PLACES = 0xBBBB };                                /* from Shaft: so far to the right and so far down */
@@ -101,7 +101,7 @@ void shaft_orb_flies_to_place(u8 x)
 }
 
 /* The angle it has now, and in tmp[2] the one it wants: near that it gets faster, else slower.
- * takes tmp[2], B_26FF, B_2700, B_2701 */
+ * takes tmp[2], spare[0], spare[1], spare[2] */
 void shaft_orb_sets_pace(u8 angle, u8 x)
 {
     bool way_is_right = (u8)(angle - tmp[2] + 4) < 8;

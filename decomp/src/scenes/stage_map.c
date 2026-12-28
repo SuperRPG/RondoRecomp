@@ -296,7 +296,7 @@ void stage_map_puts_page_back(void)
     static const u8 maidens[] = {0x31, 0x32, 0x2F, 0x30};     /* theirs, in the order of the file's bits */
     colors_animate_0(0x0E);
     file_page_shows_numbers();
-    file_page_puts_player();
+    file_page_puts_number();
     file_name_put(game.file + PAGE_ENTRY);
     file_percent_put(game.file + PAGE_ENTRY);
     menu_puts_figures(file_has_maria(file_starts()) ? 3 : 5);

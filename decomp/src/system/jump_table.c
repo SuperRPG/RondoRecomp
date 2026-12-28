@@ -214,7 +214,7 @@ bool entry_fall_and_probe_middle(u8 number, u8 x)
     return fall_and_probe_middle(number, x);
 }
 
-/* takes tmp[2], tmp[3], arg[4], B_26FF */
+/* takes tmp[2], tmp[3], arg[4], spare[0] */
 bool entry_fall_probes(u8 x)
 {
     return fall_probes(x, NULL);

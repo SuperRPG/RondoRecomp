@@ -240,8 +240,8 @@ void creature_throws_bolt(u8 x)
 /* ---- its end ---- */
 
 /* of its picture in video RAM; one dot of 64 goes at a time */
-#define cells_from B_26FF
-#define cells_to B_2700
+#define cells_from spare[0]
+#define cells_to spare[1]
 enum { LOWER_CELLS = 4, ALL_CELLS = 18 };
 
 void creature_dies(u8 x)
@@ -278,7 +278,7 @@ void creature_dissolves(u8 x)
 }
 
 /* In every other frame. 0x11 at a time gets to each of the 64 dots once.
- * takes B_26FF, B_2700 */
+ * takes spare[0], spare[1] */
 void creature_loses_dots(u8 x)
 {
     if (creature_clock[x] & 1) return;

@@ -4,8 +4,7 @@
 
 #include "ram.h"
 #include "view.h"
-#include "lifted.h"
-#include "names.h"
+#include "functions.h"
 
 enum { HERO = 0, SLOTS = 0x58 };
 
@@ -39,13 +38,13 @@ static inline void run_nth(u16 table, u8 n, u8 x)
 static inline bool animate(u8 x, u16 pictures)
 {
     SET16(arg[0], pictures);
-    return f_6A_618A_d377(x, NULL, NULL);
+    return animate_step(x, NULL, NULL);
 }
 static inline bool animation_ended(u8 x, u16 pictures)
 {
     bool ended;
     SET16(arg[0], pictures);
-    f_6A_618A_d377(x, NULL, &ended);
+    animate_step(x, NULL, &ended);
     return ended;
 }
 

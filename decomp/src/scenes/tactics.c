@@ -245,7 +245,7 @@ void tactics_flame_moves(u8 x)
     if (flying[x] != 0) {
         set_speed_x(x, (target_x[x] - obj.x[x]) * 0x80);
         set_speed_y(x, (target_y[x] - obj.y[x]) * 0x80);
-        menu_flame_half_speed(x);
+        object_half_as_fast(x);
         object_moves(x);
         if (obj.x[x] == target_x[x] && obj.y[x] == target_y[x]) flying[x] = 0;
     }

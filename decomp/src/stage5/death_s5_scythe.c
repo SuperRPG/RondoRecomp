@@ -300,8 +300,8 @@ void death_s5_bleeds(u8 x)
     obj.param[blood] = 1;
 }
 
-#define first_cell B_26FF                                    /* of his picture, for death_s5_loses_dots */
-#define cells_end B_2700
+#define first_cell spare[0]                                    /* of his picture, for death_s5_loses_dots */
+#define cells_end spare[1]
 
 void death_s5_dissolves(u8 x)
 {

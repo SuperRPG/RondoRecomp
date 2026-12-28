@@ -22,8 +22,8 @@ enum { CLOAK_LIES = 7 };                                     /* a step of coming
 #define ghost_burns_for obj.v9                               /* frames after a hit; no other hit counts then */
 #define ghost_next_bat obj.hit                               /* in so many frames */
 #define dot_to_go obj.weapon                                 /* as he dissolves */
-#define cells_from B_26FF                                    /* of his picture, in video RAM: which may lose dots */
-#define cells_to B_2700
+#define cells_from spare[0]                                    /* of his picture, in video RAM: which may lose dots */
+#define cells_to spare[1]
 enum { OTHER_SIDE = 2 };                                     /* of ghost_place */
 
 void shaft_ghost_works(u8 x)
@@ -442,7 +442,7 @@ void shaft_ghost_dissolves(u8 x)
 }
 
 /* One of 64 in every other frame: 0x13 at a time gets to each of them once.
- * takes B_26FF, B_2700 */
+ * takes spare[0], spare[1] */
 void shaft_ghost_loses_dots(u8 x)
 {
     if (ghost_clock[x] & 1) return;

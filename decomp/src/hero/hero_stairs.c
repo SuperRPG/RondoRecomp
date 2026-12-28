@@ -185,7 +185,7 @@ void richter_steps_up(void)
     if (richter_starts_crash()) {
         richter_forgets_buttons();
         if (game.subweapon == KNIFE) {
-            richter_knives_on_stairs(0x2B);
+            richter_daggers_on_stairs(0x2B);
             return;
         }
         richter_off_stairs_up();
@@ -212,7 +212,7 @@ void richter_steps_down(void)
     if (richter_starts_crash()) {
         richter_forgets_buttons();
         if (game.subweapon == KNIFE) {
-            richter_knives_on_stairs(0x2C);
+            richter_daggers_on_stairs(0x2C);
             return;
         }
         richter_off_stairs_down();
@@ -305,7 +305,7 @@ void richter_turns_before_strike(void)
 
 void richter_dagger_crash_on_stairs(void)
 {
-    richter_knives_fly();
+    richter_daggers_fly();
 }
 
 /* ---- Maria ---- */

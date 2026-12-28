@@ -1,8 +1,7 @@
 /* How the scenery's layers follow the camera: each goes half as fast as the one before it. */
 #include <stdlib.h>
 
-#include "view.h"
-#include "lifted.h"
+#include "objects.h"
 
 /* An open arena (view.h) stands still in the picture while the camera goes along with the hero, so its scenery has to
  * go as fast as the camera to stand still too. How far that has put a layer ahead of its place is made up for once
@@ -24,10 +23,10 @@ static int with_the_picture(u8 x, u8 y, int before)
 }
 
 /* Layer y half as fast as layer x. */
-void f_6F_A132_c20a(u8 x, u8 y)
+void layer_half_as_fast(u8 x, u8 y)
 {
-    int before = (s8)A_3E86[x] << 8 | A_3E7E[x];
+    int before = (s8)layers.speed_x[x] << 8 | layers.speed_x_part[x];
     int speed = view.on ? with_the_picture(x, y, before) : before >> 1;
-    A_3E86[y] = speed >> 8;
-    A_3E7E[y] = speed;
+    layers.speed_x[y] = speed >> 8;
+    layers.speed_x_part[y] = speed;
 }

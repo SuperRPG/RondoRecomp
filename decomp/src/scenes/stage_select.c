@@ -26,7 +26,7 @@ void stage_select_clears(void)
     obj.picture[9] = 0;
     tiles_put_0(1);
     colors_animate_0(3);
-    B_203F = 0;                                              /* nothing reads it */
+    game.not_read = 0;                                              /* nothing reads it */
     scene_clock[1] = 0;
     game.phase++;
 }
@@ -74,8 +74,8 @@ void stage_select_chooses(void)
 
 /* Two letters of 12 by 16 dots, two bytes a row, become three cells beside each other. */
 enum { LETTER_BYTES = 16 * 2, FIRST_LETTER = 0x3B40, SECOND_LETTER = FIRST_LETTER + LETTER_BYTES };
-#define first_letter A_3B40
-#define second_letter A_3B60
+#define first_letter buffer
+#define second_letter (&buffer[0x20])
 #define text PTR(tmp[0])                                     /* letters' codes, high byte first, until 0 */
 
 void text_next_byte(void)

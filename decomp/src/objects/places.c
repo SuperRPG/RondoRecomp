@@ -1,9 +1,8 @@
 /* Where objects are put, and how far from the hero they are. */
-#include "view.h"
-#include "lifted.h"
+#include "objects.h"
 
 /* How far across from the hero, 255 when either isn't on the screen; carry: to the hero's right (or level). */
-u8 f_6A_62CB_25dd(u8 x, bool *r_c)
+u8 distance_x(u8 x, bool *r_c)
 {
     if (view.on) {
         int apart = AT_X(x) - AT_X(0);
@@ -11,67 +10,67 @@ u8 f_6A_62CB_25dd(u8 x, bool *r_c)
         if (apart < 0) apart = -apart;
         return apart < 0xFF ? apart : 0xFF;
     }
-    if ((A_2B70[x] | B_2B70) != 0) return 0xFF;
-    bool right = A_2BC8[x] >= B_2BC8;
+    if ((obj.x_page[x] | obj.x_page[HERO]) != 0) return 0xFF;
+    bool right = obj.x[x] >= obj.x[HERO];
     if (r_c) *r_c = right;
-    return right ? A_2BC8[x] - B_2BC8 : B_2BC8 - A_2BC8[x];
+    return right ? obj.x[x] - obj.x[HERO] : obj.x[HERO] - obj.x[x];
 }
 
 /* A thing thrown in from past the screen's edge: from where, by its parameter. */
-void f_71_C7D6_ed91(u8 x)
+void stone_slab_set_up(u8 x)
 {
-    f_6A_60E6_4e69(x, NULL);
-    A_3250[x] |= 0x80;
-    A_2E30[x] = 0xFC;
-    A_2E88[x] = 0;
-    A_3510[x] = 0x24;
-    u8 y = A_3040[x] << 2;
-    A_2B70[x] = rd(0xC81E + y);
-    A_2BC8[x] = rd(0xC81D + y);
-    A_2C78[x] = rd(0xC820 + y);
-    A_2CD0[x] = rd(0xC81F + y);
-    if (A_34B8[x] != 0) A_2BC8[x] = -A_2BC8[x];
+    object_set_up(x, NULL);
+    obj.side[x] |= 0x80;
+    obj.speed_y[x] = 0xFC;
+    obj.speed_y_part[x] = 0;
+    obj.v1[x] = 0x24;
+    u8 y = obj.param[x] << 2;
+    obj.x_page[x] = rd(0xC81E + y);
+    obj.x[x] = rd(0xC81D + y);
+    obj.y_page[x] = rd(0xC820 + y);
+    obj.y[x] = rd(0xC81F + y);
+    if (obj.timer[x] != 0) obj.x[x] = -obj.x[x];
     from_the_edge(x);
 }
 
 /* Makes a thing every so often, at the next of a row of places round the screen, a little off by chance. */
-void f_71_C901_8275(u8 x)
+void sparks_are_made(u8 x)
 {
-    if (A_27A8[x] == 0) {
-        f_6A_60E6_4e69(x, NULL);
-        f_71_C909_4713(x);
+    if (obj.state[x] == 0) {
+        object_set_up(x, NULL);
+        sparks_wait(x);
         return;
     }
-    if (--A_34B8[x] != 0) return;
-    f_71_C909_4713(x);
+    if (--obj.timer[x] != 0) return;
+    sparks_wait(x);
     u8 made;
-    if (!f_6A_63C8_4fef(&made, NULL)) return;
-    A_2750[made] = 0xAF;
-    B_2010 = A_3040[made] = A_3040[x];
-    u8 place = ((A_3510[x] & 7) << 2) + rd(0xC97A + B_2010);
-    A_2BC8[made] = rd(0xCA99 + place);
-    A_2B70[made] = rd(0xCA9A + place);
-    A_2CD0[made] = rd(0xCA9B + place);
-    A_2C78[made] = rd(0xCA9C + place);
-    f_69_5A9A_c478(NULL);
-    A_2BC8[made] += B_2023 & 7;
+    if (!free_slot_from_30(&made, NULL)) return;
+    obj.kind[made] = 0xAF;
+    arg[0] = obj.param[made] = obj.param[x];
+    u8 place = ((obj.v1[x] & 7) << 2) + rd(0xC97A + arg[0]);
+    obj.x[made] = rd(0xCA99 + place);
+    obj.x_page[made] = rd(0xCA9A + place);
+    obj.y[made] = rd(0xCA9B + place);
+    obj.y_page[made] = rd(0xCA9C + place);
+    random_next(NULL);
+    obj.x[made] += game.random & 7;
     from_the_edge(made);
-    f_69_5A9A_c478(NULL);
-    A_2CD0[made] += B_2023 & 7;
-    A_3510[made] = A_3510[x] & 3;
-    A_3510[x]++;
+    random_next(NULL);
+    obj.y[made] += game.random & 7;
+    obj.v1[made] = obj.v1[x] & 3;
+    obj.v1[x]++;
 }
 
 /* Comes in from one side or the other, by chance. */
-void f_71_CFE2_fcd6(u8 x)
+void leaping_fish_s2_set_up(u8 x)
 {
-    f_6A_60E6_4e69(x, NULL);
-    f_69_5A9A_c478(NULL);
-    A_34B8[x] = B_2023;
-    u8 side = (B_2023 & 1) << 2;
-    A_2D80[x] = rd(0xD01E + side);
-    A_2DD8[x] = rd(0xD01D + side);
-    A_2B70[x] = rd(0xD020 + side);
-    f_71_D005_99a5(rd(0xD01F + side), x);
+    object_set_up(x, NULL);
+    random_next(NULL);
+    obj.timer[x] = game.random;
+    u8 side = (game.random & 1) << 2;
+    obj.speed_x[x] = rd(0xD01E + side);
+    obj.speed_x_part[x] = rd(0xD01D + side);
+    obj.x_page[x] = rd(0xD020 + side);
+    leaping_fish_s2_put_at(rd(0xD01F + side), x);
     from_the_edge(x);
 }
