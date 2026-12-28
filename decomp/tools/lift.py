@@ -394,7 +394,7 @@ class Lift:
     def at(self, i, base, idx=None):
         f = self.f
         if i.addr in f.varies:
-            e = ("p", f.varies[i.addr])
+            e = ("p", *f.varies[i.addr])
             return ("rd", e if idx is None else ("+", idx, e))
         if base < 0x2000 or base >= 0xE000 and base < 0x10000 and False:
             return ("io", K(base) if idx is None else ("+", idx, K(base)))
@@ -1400,7 +1400,7 @@ class Printer:
         if t == "v":
             return e[1]
         if t == "p":
-            return f"table{e[1] + 1}"
+            return self.table(e) if not e[2] or prec <= PREC["+"] else f"({self.table(e)})"
         if t == "m":
             return self.n.byte(e[1])
         if t == "ix":
@@ -1439,6 +1439,10 @@ class Printer:
         clear = prec > p or prec and p in (3, 4, 5, 8) and prec != p or prec == 1 and p == 2
         return f"({s})" if clear else s
 
+    @staticmethod
+    def table(e):
+        return f"table{e[1] + 1}" + (f" + {number(e[2])}" if e[2] else "")
+
     def address(self, e):
         if e[0] == "k":
             return f"0x{e[1]:04X}"
@@ -1464,7 +1468,7 @@ class Printer:
         elif how[0] == "function":
             ret, ptrs, _ = signature(how[1].uses, how[1].out, how[1].hands, how[1].twice)
             name = self.n.function(how[1])
-            extra = [f"table{k[1] + 1}" if k[0] == "p" else f"0x{k[1]:04X}" for k in how[2]]
+            extra = [self.table(k) if k[0] == "p" else f"0x{k[1]:04X}" for k in how[2]]
         else:
             u, g = how[2], how[3]
             args_ = {r: V(v) for r, v in res if v and r in inout}

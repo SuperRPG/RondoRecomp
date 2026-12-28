@@ -472,6 +472,30 @@ def placed_calls(raw, funcs, at, reach):
                 fn.passes.pop(site, None)
                 fn.address[site] = param(fn, [t for t, _ in rows])
         again = sum(len(f.params) for f in funcs) != n
+    # tables that lie equally far apart wherever the function is are one: ("p", number, how far into it)
+    where = {}
+    for fn in funcs:
+        groups = {}
+        for k, vals in enumerate(fn.params):
+            groups.setdefault(tuple(v - vals[0] for v in vals), []).append(k)
+        kept = []
+        for ks in groups.values():
+            first = min(ks, key=lambda k: fn.params[k][0])
+            for k in ks:
+                where[fn, k] = (len(kept), fn.params[k][0] - fn.params[first][0])
+            kept.append(first)
+        fn.kept_params = kept
+    new = lambda fn, e: ("p", *where[fn, e[1]]) if e[0] == "p" else e
+    for fn, site, rows in sites:
+        if site in fn.passes:
+            g = at[next(iter(rows[0][1]))]
+            fn.passes[site] = [new(fn, fn.passes[site][k]) for k in g.kept_params]
+        elif site in fn.address:
+            fn.address[site] = new(fn, fn.address[site])
+    for fn in funcs:
+        fn.varies = {pc: where[fn, k] for pc, k in fn.varies.items()}
+    for fn in funcs:
+        fn.params = [fn.params[k] for k in fn.kept_params]
 
 CONFIG = Path(__file__).resolve().parents[1] / "config"
 

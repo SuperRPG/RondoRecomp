@@ -250,17 +250,21 @@ def balanced(s):
     return d == 0
 
 
+START = re.compile(r"(?:(table\d)(?: \+ (?=0x|\d))?)?(0x[0-9A-F]+\b|(?<=\+ )\d+\b)?(.*)")
+
+
 def next_to(lo, hi):
     """is hi the address after lo?"""
     if not balanced(lo) or not balanced(hi):
         return False
-    m, w = re.fullmatch(r"(0x[0-9A-F]{4})(.*)", lo), re.fullmatch(r"(0x[0-9A-F]{4})(.*)", hi)
-    if m and w and m[2] == w[2] and int(w[1], 16) == int(m[1], 16) + 1:
+    m, w = START.fullmatch(lo), START.fullmatch(hi)
+    after = m and w and (m[1] or "") == (w[1] or "") and int(w[2] or "0", 0) == int(m[2] or "0", 0) + 1
+    if after and m[3] == w[3]:
         return True
     q = re.fullmatch(r"0x0001 \+ (.*)", hi)
     if q and q[1] == lo:
         return True
-    return m and w and m[2].startswith(" + PTR(") and m[2] == w[2] and int(w[1], 16) == int(m[1], 16) + 1
+    return False
 
 
 def tables(lines):

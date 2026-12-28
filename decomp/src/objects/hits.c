@@ -47,7 +47,7 @@ void f_6B_9413_68d7(void)
 static int apart(int a, int b) { return a > b ? a - b : b - a; }
 
 /* One object against all of them: what is hit gets what it hit in A_33B0 and its own work done. */
-void f_6B_9466_e749(u8 x, u16 table1, u16 table2)
+void f_6B_9466_e749(u8 x, u16 table1)
 {
     A_33B0[x] = 0;
     if (A_3250[x] == 0 || (A_3988[x] | A_3A38[x]) == 0) return;
@@ -77,7 +77,7 @@ void f_6B_9466_e749(u8 x, u16 table1, u16 table2)
     }
     u8 entry = (kind - 1) << 1;
     B_2000 = rd(table1 + entry);
-    B_2001 = rd(table2 + entry);
+    B_2001 = rd(table1 + 1 + entry);
     y = B_20DA;
     call_at_xy(PTR(B_2000), x, y);
 }
@@ -116,5 +116,5 @@ void f_6E_C52B_c3e8(u8 x)
     A_2CD0[spark] = down;
     A_2A68[spark] = 0x7D;
     A_2A10[spark] = 1;
-    f_6E_DA63_6bca(0x1A, spark, 0xDA99, 0xDA9A);
+    f_6E_DA63_6bca(0x1A, spark, 0xDA99);
 }
