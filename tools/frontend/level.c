@@ -88,6 +88,17 @@ void level_at_blank(Pce *p)
     }
 }
 
+/* Which layer a line shows can't be told by its place while two of them are at the same one. So each layer's horizontal
+ * scroll, which the raster splits hand to the video chip, brings its number along, in the bits the chip has no use for. */
+enum { OF_LAYER = 3, HIGH_BITS = 7 };
+void level_at_top(Pce *p)
+{
+    for (int k = 0; k < LAYERS; k++) {
+        uint8_t *high = &p->wram[SHOWN_X_HIGH + k];
+        *high = (uint8_t)((*high & HIGH_BITS) | (k + 1) << OF_LAYER);
+    }
+}
+
 /* (a picture moved over by all its extra width at a room's end reaches twice as far on one side) */
 enum { REACH = 2 * VDC_WIDE_MAX, CELLS = (256 + 2 * REACH) / 8 + 2, NEAR = 32 };
 
@@ -248,7 +259,7 @@ static bool beside(const Vdc *d, int line, int bxr, int map_y, VdcSideLine *out)
 {
     static const int map_w[4] = {32, 64, 128, 128};
     static uint16_t cells[CELLS];
-    static struct { int bxr, row, layer, x, y; } last;
+    static struct { int bxr, row, layer, x, y, told; } last;
     int mw = map_w[(d->reg[9] >> 4) & 3];
     if (line == 0) {
         last.layer = LEVEL_MAP, last.row = -1;
@@ -263,10 +274,14 @@ static bool beside(const Vdc *d, int line, int bxr, int map_y, VdcSideLine *out)
         *out = (VdcSideLine){.cells = cells, .n = 32, .x = round_map.at, .row = map_y & 7};
         return true;
     }
-    if (last.row != map_y >> 3 || last.bxr != bxr) {
+    int told = (d->reg[7] >> (8 + OF_LAYER) & 15) - 1;
+    if (last.row != map_y >> 3 || last.bxr != bxr || last.told != told) {
         const uint8_t *r = machine->wram;
         int best = 32 / 2 * 4 - 1, layer = LEVEL_MAP, wx = 0, wy = 0;
-        for (int k = 0; k < LAYERS; k++) {
+        /* (the layer it says it is; one that doesn't say: the one that agrees most) */
+        bool says = told >= 0 && told < LAYERS;
+        for (int i = 0; i < (says ? LAYERS + 1 : LAYERS) && !(says && i == 1 && layer == told); i++) {
+            int k = !says ? i : i == 0 ? told : i - 1;
             /* (a row can be moved about a layer's place: waves, a shaking picture) */
             int off = ((bxr - (r[SHOWN_X_LOW + k] | r[SHOWN_X_HIGH + k] << 8) + 256) & 511) - 256;
             if (off < -NEAR || off > NEAR) continue;
@@ -282,6 +297,7 @@ static bool beside(const Vdc *d, int line, int bxr, int map_y, VdcSideLine *out)
                 }
         }
         last.bxr = bxr;
+        last.told = told;
         last.row = map_y >> 3;
         last.layer = layer;
         last.x = wx;

@@ -252,6 +252,7 @@ void view_frame(Pce *p, const ViewOptions *o)
     options = *o;
     wanted = o->side;
     pce_set_blank_hook(on ? at_blank : NULL);
+    pce_set_top_hook(on ? level_at_top : NULL);
     level_sides(p, on);
     view_camera_moved = on ? camera_moved : NULL;
     view_cell = on ? cell_at : NULL;

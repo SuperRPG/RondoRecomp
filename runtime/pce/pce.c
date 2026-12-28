@@ -483,6 +483,8 @@ void pce_set_extra_cpu(int lines) { extra_lines = lines < 0 ? 0 : lines > 263 ? 
 
 static void (*blank_hook)(Pce *p);
 void pce_set_blank_hook(void (*hook)(Pce *p)) { blank_hook = hook; }
+static void (*top_hook)(Pce *p);
+void pce_set_top_hook(void (*hook)(Pce *p)) { top_hook = hook; }
 
 static bool extra_at_blank;
 void pce_set_extra_at_blank(bool on) { extra_at_blank = on; }
@@ -523,6 +525,7 @@ void pce_run_frame(Pce *p)
 {
     for (int line = 0; line < PCE_LINES_PER_FRAME; line++) {
         p->line = line;
+        if (top_hook && line == p->vdc.display_start) top_hook(p);
         vdc_line_start(&p->vdc, line);
         uint64_t end = p->master + PCE_MASTER_PER_LINE;
         if (line == p->vdc.display_end && extra_lines && !extra_at_blank) run_free(p, extra_lines * PCE_MASTER_PER_LINE);

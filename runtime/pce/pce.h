@@ -107,6 +107,8 @@ void pce_patch(Pce *p, int bank, int off, const uint8_t *bytes, int len);
 void pce_set_patch_hook(void (*hook)(Pce *p, int bank, int off, int len, bool after));
 /* called as a picture ends, before the game's vertical blank interrupt */
 void pce_set_blank_hook(void (*hook)(Pce *p));
+/* and before the picture's first line, when the blank's work is done */
+void pce_set_top_hook(void (*hook)(Pce *p));
 void pce_restored(Pce *p);     /* a state is back: everything may be other than it was (the hook, with bank -1) */
 /* Calls a game routine (JSR-like) with A set and interrupts off, until it returns.
  * Used by the code generator to run the game's own overlay loader. */

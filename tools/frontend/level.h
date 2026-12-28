@@ -22,6 +22,8 @@ void level_runs_round(bool on, int lo, int hi, int at);
 
 /* To be called at every vertical blank interrupt (pce_set_blank_hook) while they do. */
 void level_at_blank(Pce *p);
+/* and before every picture's first line (pce_set_top_hook) */
+void level_at_top(Pce *p);
 
 /* Diagnostics: the layer each line of the last picture was taken from (LEVEL_MAP: the map in VRAM). */
 enum { LEVEL_MAP = -1 };
