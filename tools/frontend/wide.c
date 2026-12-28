@@ -439,18 +439,17 @@ static void undo_old_patches(Pce *p)
     static const uint8_t old[7] = {0xF0, 0x13, 0x10, 0x03, 0x4C, 0x00, 0xFE};
     uint8_t *m = p->page[0x72] ? p->page[0x72] + 0x0123 : NULL;
     if (m && !memcmp(m, old, sizeof old)) {
-        m[5] = 0x8C;
-        m[6] = 0x81;
-        p->cpu.page_gen[0x72]++;
+        pce_patch(p, 0x72, 0x0123 + 5, (uint8_t[2]){0x8C, 0x81}, 2);
     }
     /* interim builds changed the column drawing at $FE10 (52 or 64 bytes): a save state
      * holds that code, in use (6F:A7A5 jumps to it), so it is put back in place */
     const Patch *t = &patches[2];   /* "column drawing at both distances" */
     uint8_t *c = at(p, t);
     if (c && c[0] == 0xE0 && c[1] == 0x00 && c[0x24] == 0x40 && c[0x25] == 0xC0) {
-        memcpy(c, t->wide, t->len);
-        for (int i = t->len; i < 64; i++) c[i] = 0x60;
-        p->cpu.page_gen[t->bank]++;
+        uint8_t code[64];
+        memset(code, 0x60, sizeof code);
+        memcpy(code, t->wide, t->len);
+        pce_patch(p, t->bank, t->off, code, 64);
     }
     /* ... and the room start sweep's event check at $FFA0 (earlier: 52 or 68 bytes, the
      * right side only), in use while the spawner's call to it is in: replaced in place */
@@ -461,8 +460,7 @@ static void undo_old_patches(Pce *p)
         if (e && memcmp(e, q->wide, q->len) &&
             ((e[0x10] == 0xAD && e[0x11] == 0x44 && e[0x12] == 0x27 && e[0x14] == 0x26) ||
              (e[0] == 0xA9 && e[2] == 0x8D && e[3] == 0xDA && e[4] == 0xFE))) {
-            memcpy(e, q->wide, q->len);
-            p->cpu.page_gen[q->bank]++;
+            pce_patch(p, q->bank, q->off, q->wide, q->len);
         }
     }
 }
@@ -515,9 +513,10 @@ static void set_patches(Pce *p, uint32_t mask, bool on)
         uint8_t *m = at(p, q);
         if (!m) continue;
         if (on ? !memcmp(m, orig_of(q), q->len) : is_in(m, q)) {
-            memcpy(m, on ? q->wide : orig_of(q), q->len);
-            if (on && q->var && var_value[q->var]) m[q->var_at] = var_value[q->var];
-            p->cpu.page_gen[q->bank]++;   /* recompiled code in this bank is re-checked */
+            uint8_t code[sizeof q->wide];
+            memcpy(code, on ? q->wide : orig_of(q), q->len);
+            if (on && q->var && var_value[q->var]) code[q->var_at] = var_value[q->var];
+            pce_patch(p, q->bank, q->off, code, q->len);
         }
     }
 }
@@ -570,8 +569,7 @@ static void layout_6f(Pce *p)
         const uint8_t *c = b ? b + 0x07A5 + sh : NULL;
         bool jumps = ok && c && c[0] == 0x4C && c[1] == 0x10 && c[2] == 0xFE;
         if (!ok || (memcmp(fe, cur.wide, cur.len) && !jumps)) {
-            memset(fe, 0x60, cur.len);
-            p->cpu.page_gen[0x00]++;
+            pce_patch(p, 0x00, 0x1E10, RTS_FILLER, cur.len);
         }
     }
     if (sh == shift_6f && ok == layout_ok) return;
@@ -644,9 +642,8 @@ static void far_patches(Pce *p, bool on)
         if (at_ >= 0) { far_at[k] = at_; continue; }   /* already as wanted */
         at_ = hit_find(page, from, len, far_at[k]);
         if (at_ < 0) continue;
-        memcpy(page + at_, to, len);
+        pce_patch(p, FAR_SITES[k].bank, at_, to, len);
         far_at[k] = at_;
-        p->cpu.page_gen[FAR_SITES[k].bank]++;
     }
 }
 
@@ -670,9 +667,8 @@ static void remove_patch(Pce *p, bool on)
         if (i != REMOVE_LEFT && i != REMOVE_RIGHT && m[i] != REMOVE_CODE[i]) return;   /* (not this code) */
     if ((m[REMOVE_LEFT] != 0x80 && m[REMOVE_LEFT] != 0x60) || (m[REMOVE_RIGHT] != 0x80 && m[REMOVE_RIGHT] != 0xA0)) return;
     if (m[REMOVE_LEFT] == l && m[REMOVE_RIGHT] == r) return;
-    m[REMOVE_LEFT] = l;
-    m[REMOVE_RIGHT] = r;
-    p->cpu.page_gen[0x70]++;
+    pce_patch(p, 0x70, REMOVE_AT + REMOVE_LEFT, &l, 1);
+    pce_patch(p, 0x70, REMOVE_AT + REMOVE_RIGHT, &r, 1);
 }
 
 static void hit_patches(Pce *p, bool on)
@@ -684,7 +680,6 @@ static void hit_patches(Pce *p, bool on)
         if (patches[i].bank == 0x00 && patches[i].off == 0x1F40) code = &patches[i];
     const uint8_t *c = code && p->page[0x00] ? p->page[0x00] + code->off : NULL;
     if (on && (!c || !is_in(c, code))) on = false;   /* (nothing to call) */
-    bool changed = false;
     for (int k = 0; k < 4; k++) {
         const uint8_t *from = on ? HIT_SITES[k].orig : HIT_SITES[k].wide;
         const uint8_t *to = on ? HIT_SITES[k].wide : HIT_SITES[k].orig;
@@ -695,11 +690,9 @@ static void hit_patches(Pce *p, bool on)
         }
         int at_ = hit_find(page, from, len, hit_at[k]);
         if (at_ < 0) continue;
-        memcpy(page + at_, to, len);
+        pce_patch(p, 0x6B, at_, to, len);
         hit_at[k] = at_;
-        changed = true;
     }
-    if (changed) p->cpu.page_gen[0x6B]++;
 }
 
 /* Patches in place get this frame's values (var_value). */
@@ -711,8 +704,7 @@ static void update_vars(Pce *p)
         uint8_t *m = at(p, q);
         uint8_t v = var_value[q->var] ? var_value[q->var] : q->wide[q->var_at];
         if (m && is_in(m, q) && m[q->var_at] != v) {
-            m[q->var_at] = v;
-            p->cpu.page_gen[q->bank]++;
+            pce_patch(p, q->bank, q->off + q->var_at, &v, 1);
         }
     }
 }
@@ -997,8 +989,7 @@ static bool walk_patch(Pce *p, bool on)
     }
     walk_site = s;
     if (!on) {
-        memcpy(g + s, WALK_SITE, 18);
-        p->cpu.page_gen[0x6A]++;
+        pce_patch(p, 0x6A, s, WALK_SITE, 18);
         return false;
     }
     for (int k = 0; k < 4; k++) {
@@ -1011,11 +1002,9 @@ static bool walk_patch(Pce *p, bool on)
     if (memcmp(c, code, sizeof code)) {
         for (int i = 0; i < WALK_CODE_LEN; i++)
             if (c[i] != 0x60) return false;   /* (not our free space) */
-        memcpy(c, code, sizeof code);
-        p->cpu.page_gen[0x00]++;
+        pce_patch(p, 0x00, WALK_CODE, code, sizeof code);
     }
-    memcpy(g + s, WALK_JUMP, 18);
-    p->cpu.page_gen[0x6A]++;
+    pce_patch(p, 0x6A, s, WALK_JUMP, 18);
     return true;
 }
 
@@ -1049,8 +1038,7 @@ static void halve_patch(Pce *p, bool on)
     int at_ = hit_find(g, on ? HALVE_SITE : HALVE_FLAT, sizeof HALVE_SITE, halve_site);
     if (at_ < 0) return;   /* (already as wanted, or not this code) */
     halve_site = at_;
-    memcpy(g + at_, on ? HALVE_FLAT : HALVE_SITE, sizeof HALVE_SITE);
-    p->cpu.page_gen[0x6F]++;
+    pce_patch(p, 0x6F, at_, on ? HALVE_FLAT : HALVE_SITE, sizeof HALVE_SITE);
 }
 #define LAYER_PAGE 0x1E10    /* each layer's X high byte (and the nibble at CAM_PAGE) */
 static int flat_shift = 1 << 30;   /* the picture's shift last frame (1 << 30: none yet) */

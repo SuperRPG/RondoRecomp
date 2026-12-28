@@ -99,6 +99,11 @@ void pce_set_extra_at_blank(bool on);
 /* Routines of the game in C (host setting): asked at each dispatch point, runs the one at the PC and
  * returns from it: the CPU cycles it took, or -1: none there. NULL: the game's own code only. */
 void pce_set_native(int (*call)(Pce *p));
+/* The host's changes to the game's code and tables (widescreen, fixes): `bytes` at `off` in
+ * `bank`. All go through here, so that compiled forms of that code know: `hook` (NULL: none) is
+ * called before and after. */
+void pce_patch(Pce *p, int bank, int off, const uint8_t *bytes, int len);
+void pce_set_patch_hook(void (*hook)(Pce *p, int bank, int off, int len, bool after));
 /* Calls a game routine (JSR-like) with A set and interrupts off, until it returns.
  * Used by the code generator to run the game's own overlay loader. */
 bool pce_call(Pce *p, uint16_t addr, uint8_t a, long max_instructions);

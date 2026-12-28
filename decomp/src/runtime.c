@@ -30,6 +30,7 @@ void tai(u16 from, u16 to, u16 n) { u16 k = 0; do wr(to++, rd((u16)(from + (k++ 
 static struct { uint32_t version, gen; int16_t place; u8 bank; } found[0x10000];
 static uint32_t version = 1;
 static int first_at[0x10001];
+const u8 *stays;
 
 void places_changed(void) { version++; }
 
@@ -75,7 +76,7 @@ Regs call_regs(u16 at, Regs r)
 {
     if (at >= 0xE000) return card((at - 0xE000) / 3, r);
     const Place *k = place_at(at);
-    if (!k || !k->run) return run_original(at, r);
+    if (!k || !k->run || stays && stays[k->function]) return run_original(at, r);
     k->run(&r);
     return r;
 }

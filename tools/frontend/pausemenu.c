@@ -203,8 +203,7 @@ static bool change_patch(Pce *p, bool on)
     uint8_t *e = g + STATE5_ENTRY;
     if (!on) {
         if (e[0] == (uint8_t)(0xE000 + CHANGE_CODE) && e[1] == (uint8_t)((0xE000 + CHANGE_CODE) >> 8)) {
-            memcpy(e, STATE5, 2);
-            p->cpu.page_gen[0x69]++;
+            pce_patch(p, 0x69, STATE5_ENTRY, STATE5, 2);
         }
         return true;
     }
@@ -212,12 +211,9 @@ static bool change_patch(Pce *p, bool on)
     uint8_t *c = z + CHANGE_CODE;
     for (size_t i = 0; i < sizeof CHANGE; i++)
         if (c[i] != 0x60 && c[i] != CHANGE[i]) return false;   /* (not our free space) */
-    memcpy(c, CHANGE, sizeof CHANGE);
+    pce_patch(p, 0x00, CHANGE_CODE, CHANGE, sizeof CHANGE);
     z[CHANGE_DONE] = 0;
-    e[0] = (uint8_t)(0xE000 + CHANGE_CODE);
-    e[1] = (uint8_t)((0xE000 + CHANGE_CODE) >> 8);
-    p->cpu.page_gen[0x00]++;
-    p->cpu.page_gen[0x69]++;
+    pce_patch(p, 0x69, STATE5_ENTRY, (uint8_t[2]){(uint8_t)(0xE000 + CHANGE_CODE), (uint8_t)((0xE000 + CHANGE_CODE) >> 8)}, 2);
     return true;
 }
 

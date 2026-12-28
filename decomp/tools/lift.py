@@ -1629,9 +1629,15 @@ def write(fs, names, out, files=16):
         new = {f for f in fs if f not in waits and any(g in waits for ts in [*f.calls.values(), *f.targets.values()] for g in ts)}
         waits |= new
         more = bool(new)
+    watched = {r.split("\t")[0]: r.split("\t")[1] for r in (Path(__file__).resolve().parents[1] / "config/watched.tsv").read_text().split("\n") if r and r[0] != "#"}
+    order = {f: n for n, f in enumerate(fs)}
+    calls = []
     for n, f in enumerate(fs):
         ret, ptrs, args = form(f)
-        rows.append(f'    {{"{names.function(f)}", {bits(f.uses)}, {bits(set(f.out) | {r for r, v in f.known.items() if r in f.maydef and v[0] in "kmin"})}, {bits(f.kept)}, {int(f.interrupts) | (n in lifted) * 2 | (f in waits) * 4}, {f.pulls}, (void *){names.function(f)}}},')
+        first = len(calls)
+        calls += sorted({order[g] for ts in [*f.calls.values(), *f.targets.values()] for g in ts if g in order})
+        see = {None: 0, "start": 8, "inside": 16}[watched.get(f.id[:7])]
+        rows.append(f'    {{"{names.function(f)}", {bits(f.uses)}, {bits(set(f.out) | {r for r, v in f.known.items() if r in f.maydef and v[0] in "kmin"})}, {bits(f.kept)}, {int(f.interrupts) | (n in lifted) * 2 | (f in waits) * 4 | see}, {f.pulls}, (void *){names.function(f)}, {first}}},')
         for j, p in enumerate(f.places):
             code = [(pc, b) for pc, b in f.raw[p]["ins"] if pc >> 13 == p[0] >> 13]
             sp = []
@@ -1647,14 +1653,15 @@ def write(fs, names, out, files=16):
             lost += [f" r->{r} = {f'0x{v[1]:02X}' if v[0] == 'k' else f'rd(0x{v[1]:04X})' if v[0] == 'm' else 'in.' + v[1]};" for r, v in told.items()]
             was = "Regs in = *r; " if any(v[0] == "in" for v in told.values()) else ""
             glue.append(f"static void g_{n}_{j}(Regs *r) {{ {was}{f'r->{ret} = ' if ret else ''}{names.function(f)}({', '.join(a)});{''.join(lost)} }}")
-            places.append((p[0], len(spans), len(sp), n, fnv(b"".join(b for _, b in code)), f"g_{n}_{j}"))
+            places.append((p[0], len(spans), len(sp), n, fnv(b"".join(b for _, b in code)), f"g_{n}_{j}", min(f.raw[p]["banks"])))
             spans += sp
     places.sort()
     twice = Counter((p[0], p[4]) for p in places)
     twice = [k for k, v in twice.items() if v > 1]
     save("glue.c", "\n".join(['#include "lifted.h"', "", "#ifdef CHECK", "#define LOST(q) r->q = LEFTOVER(q)", "#else", "#define LOST(q) (void)0      /* nobody is known to want it: as it was */", "#endif", "", *glue, "", "const Span spans[] = {", *(f"    {{0x{o & 0xFFFF:04X}, {l}}}," for o, l in spans), "};", "",
-                              "const Place places[] = {", *(f"    {{0x{pc:04X}, {s}, {m}, {n}, 0x{h:016X}ull, {g}}}," for pc, s, m, n, h, g in places), "};",
-                              f"const int n_places = {len(places)}, n_functions = {len(fs)};", "const Function functions[] = {", *rows, "};", ""]))
+                              "const Place places[] = {", *(f"    {{0x{pc:04X}, {s}, {m}, {n}, 0x{b:02X}, 0x{h:016X}ull, {g}}}," for pc, s, m, n, h, g, b in places), "};",
+                              f"const int n_places = {len(places)}, n_functions = {len(fs)};", "const Function functions[] = {", *rows, f'    {{"", 0, 0, 0, 0, 0, 0, {len(calls)}}}', "};",
+                              "const u16 calls[] = {", *("    " + ", ".join(map(str, calls[k:k + 20])) + "," for k in range(0, len(calls), 20)), "};", ""]))
     print(len(lifted), "of", len(fs), "functions written to", out, "; same code in two functions:", len(twice), [hex(k[0]) for k in twice[:8]])
 
 

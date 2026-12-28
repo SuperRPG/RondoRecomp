@@ -311,6 +311,16 @@ static bool creates_entry(uint8_t op)
 }
 
 static int (*native_call)(Pce *p);
+static void (*patch_hook)(Pce *p, int bank, int off, int len, bool after);
+void pce_set_patch_hook(void (*hook)(Pce *p, int bank, int off, int len, bool after)) { patch_hook = hook; }
+void pce_patch(Pce *p, int bank, int off, const uint8_t *bytes, int len)
+{
+    if (!p->page[bank]) return;
+    if (patch_hook) patch_hook(p, bank, off, len, false);
+    memmove(p->page[bank] + off, bytes, (size_t)len);
+    p->cpu.page_gen[bank]++;          /* recompiled code in this bank is re-checked */
+    if (patch_hook) patch_hook(p, bank, off, len, true);
+}
 /* Raster interrupts change the picture at their line: what runs in them takes the time it always
  * took, so none of it is given to native_call. The stack pointer before the one under way, or -1. */
 static int raster_s = -1;

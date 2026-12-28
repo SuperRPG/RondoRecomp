@@ -78,17 +78,21 @@ extern long card_cycles;             /* the time those took, added up */
 typedef struct { u16 off, len; } Span;
 typedef struct {
     u16 pc, spans, n_spans, function;
+    u8 bank;
     uint64_t hash;                   /* of the code in those spans, counted from pc */
     void (*run)(Regs *r);            /* NULL: not in C */
 } Place;
 /* takes, gives, kept: registers, bits a x y c z n v. flags: 1 it ends an interrupt. below: how many bytes
    it pulls that those before it pushed */
-typedef struct { const char *name; u8 takes, gives, kept, flags, below; void *code; } Function;
-enum { FN_RTI = 1, FN_IN_C = 2, FN_WAITS = 4 };     /* FN_WAITS: it may wait for the next screen (idle) */
+typedef struct { const char *name; u8 takes, gives, kept, flags, below; void *code; int calls; } Function;
+/* FN_WAITS: it may wait for the next screen (idle). FN_START, FN_INSIDE: decomp/config/watched.tsv */
+enum { FN_RTI = 1, FN_IN_C = 2, FN_WAITS = 4, FN_START = 8, FN_INSIDE = 16 };
 extern const Span spans[];
 extern const Place places[];
 extern const int n_places, n_functions;
 extern const Function functions[];
+extern const u16 calls[];            /* from functions[f].calls to the next function's: those it calls by name */
 bool is_place(u16 pc, uint64_t hash);
+extern const u8 *stays;              /* by function: not to be run in C now (port.c); NULL: none */
 const Place *place_at(u16 pc);       /* NULL: no function known there */
 void places_changed(void);           /* code came in without wr(): look again */
