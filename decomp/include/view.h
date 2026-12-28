@@ -1,0 +1,90 @@
+/* A picture wider than the game's own 256 pixels. All zero: the game as it was, which is what check.c and
+ * lockstep.c compare. */
+#pragma once
+
+#include "game.h"
+
+typedef struct {
+    bool on;
+    int left, right;                 /* how far past the game's 256 pixels the room is shown now */
+    int side_left, side_right;       /* and where the picture itself ends (past the room's walls it is black) */
+    int riding;                      /* what goes with layer 1 is drawn this far over: the carriage, coming and going */
+    bool arena;                      /* an open arena: the hero can go all over it, and the camera along, as far as: */
+    int arena_left, arena_right;
+    bool held;                       /* and it stands still in the picture (no longer once the fight is over), */
+    int gone;                        /* the camera having gone this far */
+    bool near;                       /* things are made where the 4:3 game makes them, not past the picture's edge */
+} View;
+extern View view;
+
+/* The port's (tools/frontend/view.c). view_camera_moved: called when the camera has moved for the frame,
+ * before anything is made, moved or drawn for where it is now, and as a room starts; sets `view`.
+ * view_cell: the background map's entry at a pixel of the level, from the area's data; what the map in video
+ * RAM doesn't hold. */
+extern void (*view_camera_moved)(bool room_starts);
+extern u16 (*view_cell)(int x, int y);
+
+/* The port's too (smooth scrolling, tools/frontend/subpix.c): the building of the sprite table starts (-1), and
+ * each object whose sprites come next. */
+extern void (*sprites_come)(int slot);
+
+/* What the wide picture has to remember goes with the save states: work RAM the game leaves alone. */
+#define VIEW_RAM (&ram[0x0600])
+enum {                                                 /* whose they are */
+    VIEW_REACH = 0,                                    /* objects/spawn.c */
+    VIEW_HITS = 0x10,                                  /* objects/hits.c */
+    VIEW_ROOM = 0x30,                                  /* tools/frontend/widescreen.c */
+    VIEW_LAYERS = 0x50,                                /* level/layers.c */
+    VIEW_WAITING = 0x70,                               /* objects/spawn.c */
+    VIEW_RAM_SIZE = 0x90
+};
+#define LAYERS_AHEAD ((int *)&VIEW_RAM[VIEW_LAYERS])   /* the eight layers', in 256ths of a pixel */
+
+/* The slots an object needs beside its own, and where it can go when that is taken (objects/parts.c). BY_SIXTEENS: to one
+ * with the same low four bits. */
+enum Goes { ANYWHERE, NOWHERE, BY_SIXTEENS, WITH_ITS_PARTNER };
+typedef struct { u8 before, after, goes; } Parts;
+Parts parts_of(u8 kind, u8 param);
+bool slot_is_kept(u8 slot);
+
+/* What the game moves round from one side of its screen to the other, every so many pixels (objects/scenery.c): the
+ * next ones round are shown too, up to a place in the level. */
+typedef struct { u8 kind; int every, end; } Round;
+extern Round rounds[0x58];           /* by slot; one that isn't of that kind any more is no longer meant */
+void goes_round_until(u8 x, int every, int level_end);
+#define goes_round(x, every) goes_round_until(x, every, 0x7FFF)
+
+/* an object's place on the game's screen, which starts at 0, 0 */
+#define AT_X(i) ((s16)(obj.x_page[i] << 8 | obj.x[i]))
+#define AT_Y(x) ((s16)(obj.y_page[x] << 8 | obj.y[x]))
+
+/* An object's X as the picture shows it, for code that asks whether it is on the screen (config/wide.tsv): what
+ * is beside the game's 256 pixels but in the picture counts as at their nearer edge, what is outside the
+ * picture as that far past them. */
+static inline s16 seen_at(int x)
+{
+    if (x < 0) return x >= -view.left ? 0 : x + view.left;
+    if (x >= 256) return x < 256 + view.right ? 255 : x - view.right;
+    return x;
+}
+#define SEEN_PAGE(x) ((u8)(seen_at(AT_X(x)) >> 8))
+#define SEEN_LOW(x) ((u8)seen_at(AT_X(x)))
+
+/* The object was put just past the screen's edge, to come in from there (config/wide.tsv): past the picture's. */
+#define from_the_edge(i) from_the_edge_(&obj.x_page[i], &obj.x[i])
+static inline void from_the_edge_(u8 *page, u8 *low)
+{
+    int at = (s16)(*page << 8 | *low);
+    if (at >= -64 && at < 0) at -= view.left;
+    else if (at >= 256 && at < 256 + 64) at += view.right;
+    else return;
+    *page = at >> 8;
+    *low = at;
+}
+
+/* The game works on things up to 64 pixels past its screen. Those further out, there for the wide picture only, take
+ * no time from it (game.h, accesses): put it back to what it was before them. */
+#define beyond_the_game(x) (view.on && (AT_X(x) < -64 || AT_X(x) >= 256 + 64))
+
+/* Is it past the picture's sides? In 4:3: is its X outside the 256 pixels, as the game asks with X's high byte. */
+static inline bool out_of_sight(int x) { return x < -view.left || x >= 256 + view.right; }

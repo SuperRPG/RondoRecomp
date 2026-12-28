@@ -173,8 +173,6 @@ void game_fixes(Pce *p)
             c[7] != 0xB5 || c[8] != 0x80)
             continue;
         int to = 0xA000 + AT + k * LEN + LEN + (int8_t)c[9];
-        c[6] = (uint8_t)to;
-        c[7] = (uint8_t)(to >> 8);
-        p->cpu.page_gen[0x6D]++;
+        pce_patch(p, 0x6D, AT + k * LEN + 6, (uint8_t[2]){(uint8_t)to, (uint8_t)(to >> 8)}, 2);
     }
 }

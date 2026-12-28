@@ -1,5 +1,6 @@
 /* PC Engine system. See pce.h. */
 #include "pce.h"
+#include "state.h"
 #include "recomp/recomp.h"
 
 #include <stdio.h>
@@ -310,6 +311,54 @@ static bool creates_entry(uint8_t op)
     }
 }
 
+static int (*native_call)(Pce *p);
+static void (*patch_hook)(Pce *p, int bank, int off, int len, bool after);
+void pce_set_patch_hook(void (*hook)(Pce *p, int bank, int off, int len, bool after)) { patch_hook = hook; }
+/* What native_call has run is done at once, but the machine stands still after it for the time it was to take,
+ * interrupts excepted (and those can owe time in their turn). */
+static struct { int left; uint16_t pc; uint8_t s; } owed[8];
+static int n_owed;
+static bool owed_in_states;
+uint32_t pce_restores;
+void pce_restored(Pce *p)
+{
+    pce_restores++;
+    if (!owed_in_states || n_owed < 0 || n_owed > 8) n_owed = 0;
+    if (patch_hook) patch_hook(p, -1, 0, 0, true);
+}
+static void owe(const HuC6280 *c, int cycles)
+{
+    if (n_owed == 8) memmove(owed, owed + 1, sizeof owed - sizeof *owed), n_owed--;
+    owed[n_owed].left = cycles;
+    owed[n_owed].pc = c->pc;
+    owed[n_owed++].s = c->s;
+}
+void pce_patch(Pce *p, int bank, int off, const uint8_t *bytes, int len)
+{
+    if (!p->page[bank]) return;
+    if (patch_hook) patch_hook(p, bank, off, len, false);
+    memmove(p->page[bank] + off, bytes, (size_t)len);
+    p->cpu.page_gen[bank]++;          /* recompiled code in this bank is re-checked */
+    if (patch_hook) patch_hook(p, bank, off, len, true);
+}
+/* Raster interrupts change the picture at their line: what runs in them takes the time it always
+ * took, so none of it is given to native_call. The stack pointer before the one under way, or -1. */
+static int raster_s = -1;
+static bool in_raster(const Pce *p)
+{
+    if (raster_s >= 0 && p->cpu.s >= raster_s) raster_s = -1;
+    return raster_s >= 0;
+}
+void pce_set_native(int (*call)(Pce *p)) { native_call = call; }
+void pce_timing_goes_with_states(void)
+{
+    pce_add_state_extra(owed, sizeof owed);
+    pce_add_state_extra(&n_owed, sizeof n_owed);
+    pce_add_state_extra(&raster_s, sizeof raster_s);
+    owed_in_states = true;
+}
+int (*pce_native(void))(Pce *p) { return native_call; }
+
 /* run the CPU (and HLE) up to master clock `end` */
 static void run_until(Pce *p, uint64_t end)
 {
@@ -325,7 +374,25 @@ static void run_until(Pce *p, uint64_t end)
         uint8_t lines = (uint8_t)((p->vdc.irq ? HU_IRQ1 : 0) | (p->timer_irq ? HU_TIRQ : 0));
         c->irq_pending = lines & (uint8_t)~p->irq_disable;
         bool irq = c->irq_pending && !(c->p & HU_FLAG_I);
+        while (n_owed && (c->s > owed[n_owed - 1].s || (c->s == owed[n_owed - 1].s && c->pc != owed[n_owed - 1].pc)))
+            n_owed--;               /* (the game went elsewhere) */
+        if (n_owed && !irq && c->s == owed[n_owed - 1].s) {
+            int n = owed[n_owed - 1].left;
+            if (n > 64) n = 64;     /* (an interrupt can come any time) */
+            int rest = (int)((end - p->master + 2) / 3);
+            if (n > rest) n = rest;  /* (what goes past the line's end would make the line longer) */
+            if (!(owed[n_owed - 1].left -= n)) n_owed--;
+            advance(p, n * 3);
+            continue;
+        }
         if (p->at_entry && !irq && p->on_entry) p->on_entry(p, p->on_entry_ctx);
+        if (p->at_entry && !irq && native_call && !in_raster(p)) {
+            int n = native_call(p);
+            if (n >= 0) {
+                if (n) owe(c, n);
+                continue;
+            }
+        }
 
         if (native && !irq && !(c->p & HU_FLAG_T)) {
             const RecompChunk *k = recomp_lookup(c);
@@ -341,6 +408,11 @@ static void run_until(Pce *p, uint64_t end)
             }
         }
         if (p->at_entry && !irq) recomp_note_miss(c);
+        if (irq && native_call && !(c->irq_pending & HU_TIRQ)) {
+            /* the blank can come before the last line's raster interrupt is done: the game's frame starts */
+            if (p->vdc.status & VDC_ST_VD) raster_s = -1;
+            else if (!in_raster(p)) raster_s = c->s;
+        }
         if (irq) p->irq_taken[(c->irq_pending & HU_TIRQ) ? 2 : (c->irq_pending & HU_IRQ1) ? 1 : 0]++;
         if (p->on_step) p->on_step(p, p->on_step_ctx);
         const uint8_t *pg = c->page_ptr[c->mpr[c->pc >> 13]];
@@ -422,6 +494,14 @@ void pce_audio_render(Pce *p, int16_t *out, int frames)
 static int extra_lines;
 void pce_set_extra_cpu(int lines) { extra_lines = lines < 0 ? 0 : lines > 263 ? 263 : lines; }
 
+static void (*blank_hook)(Pce *p);
+void pce_set_blank_hook(void (*hook)(Pce *p)) { blank_hook = hook; }
+static void (*top_hook)(Pce *p);
+void pce_set_top_hook(void (*hook)(Pce *p)) { top_hook = hook; }
+
+static bool extra_at_blank;
+void pce_set_extra_at_blank(bool on) { extra_at_blank = on; }
+
 static void run_free(Pce *p, int master)
 {
     HuC6280 *c = &p->cpu;
@@ -438,6 +518,13 @@ static void run_free(Pce *p, int master)
         c->irq_pending = lines & (uint8_t)~p->irq_disable;
         bool irq = c->irq_pending && !(c->p & HU_FLAG_I);
         if (p->at_entry && !irq && p->on_entry) p->on_entry(p, p->on_entry_ctx);
+        if (p->at_entry && !irq && native_call && !in_raster(p)) {
+            int n = native_call(p);
+            if (n >= 0) {
+                master -= n * 3;
+                continue;
+            }
+        }
         if (p->on_step) p->on_step(p, p->on_step_ctx);
         const uint8_t *pg = c->page_ptr[c->mpr[c->pc >> 13]];
         uint8_t op = pg ? pg[c->pc & 0x1FFF] : 0xEA;
@@ -451,14 +538,17 @@ void pce_run_frame(Pce *p)
 {
     for (int line = 0; line < PCE_LINES_PER_FRAME; line++) {
         p->line = line;
+        if (top_hook && line == p->vdc.display_start) top_hook(p);
         vdc_line_start(&p->vdc, line);
         uint64_t end = p->master + PCE_MASTER_PER_LINE;
-        if (line == p->vdc.display_end && extra_lines) run_free(p, extra_lines * PCE_MASTER_PER_LINE);
+        if (line == p->vdc.display_end && extra_lines && !extra_at_blank) run_free(p, extra_lines * PCE_MASTER_PER_LINE);
         if (line == p->vdc.display_end) {
             /* vertical blank half a line in, after the raster compare's interrupt has read
              * the status (vdc_vblank) */
             run_until(p, p->master + PCE_MASTER_PER_LINE / 2);
+            if (blank_hook) blank_hook(p);
             vdc_vblank(&p->vdc);
+            if (extra_lines && extra_at_blank) run_free(p, 4 * extra_lines * PCE_MASTER_PER_LINE);
         }
         run_until(p, end);
         if (p->master > end) sound_hold(&p->snd, p->master - end);   /* the line's overrun: no sound time */

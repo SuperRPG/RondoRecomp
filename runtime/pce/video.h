@@ -5,7 +5,9 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define PCE_FB_MAX_W 512
+#ifndef PCE_FB_MAX_W
+#define PCE_FB_MAX_W 832      /* 32:9 with square pixels: 256 + 2 * VDC_WIDE_MAX */
+#endif
 #define PCE_FB_MAX_H 256
 #define PCE_LINES_PER_FRAME 263
 
@@ -70,7 +72,33 @@ typedef struct Vdc {
     int wide_x0, wide_x1;
 } Vdc;
 
-#define VDC_WIDE_MAX 128
+#define VDC_WIDE_MAX ((PCE_FB_MAX_W - 256) / 2)
+
+/* Host-side: where the background beside the original 256 pixels comes from, instead of the map in
+ * VRAM (512 pixels wide at most). Asked for every line of a widened picture as it is drawn, with the
+ * line's X scroll and its line of the map; true: the line's cells are *out. */
+typedef struct VdcSideLine {
+    const uint16_t *cells;  /* map entries, 8 pixels each (VDC_SIDE_NONE: nothing there) */
+    int x, n;               /* screen X where the first one starts, how many */
+    int row;                /* the line inside them, 0-7 */
+    int from, to;           /* the original picture's columns that the map has: 0 to 256, or fewer */
+} VdcSideLine;
+typedef bool (*VdcSideSource)(const Vdc *d, int line, int bxr, int map_y, VdcSideLine *out);
+void vdc_set_side_source(VdcSideSource source);
+
+/* Host-side: sprites past the table's 64, for a widened picture: added while the game builds its table,
+ * shown with it, behind its sprites. y, x, pattern, attr: as the table has them, x past its 10 bits. */
+enum { VDC_MORE_SPRITES = 256 };
+/* On: past the room's walls (wide_x0, wide_x1) only sprites with this bit in their attributes show (one the
+ * console has no use for: a game's screen furniture, moved out to the widened picture's edges). */
+enum { VDC_ATTR_OUTSIDE = 0x10 };
+void vdc_set_walls_hide(bool on);
+/* On, with that: past the walls the room's background again, mirrored, fading to black (else black). */
+void vdc_set_walls_mirror(bool on);
+/* What is seen once only (the moon), at x0 to x1, y0 to y1 of the original picture, isn't mirrored: what is to its
+ * right, from x1 up to x1 + n, is in its place. n 0: nothing like it. */
+void vdc_set_mirror_without(int x0, int x1, int y0, int y1, int n);
+void vdc_more_sprite(int y, int x, uint16_t pattern, uint16_t attr);
 
 void vdc_reset(Vdc *d);
 void vdc_write(Vdc *d, uint16_t off, uint8_t val);
@@ -144,7 +172,7 @@ int vdc_fb_shift(void);
  * sprites are drawn beside the 256 pixels meanwhile. NULL for none; the arrays must stay
  * valid while frames are drawn. vdc_row_map_y: the background map's Y (pixels) each
  * displayed line of the last frame was drawn from. */
-#define VDC_SIDE_TILES 12
+#define VDC_SIDE_TILES 37
 #define VDC_SIDE_NONE 0xFFFF
 #define VDC_SIDE_OWN 0x0800   /* an entry with this bit (not a tile bit here) is never flipped */
 #define VDC_SIDE_MAP 0xFFFE   /* the map's own entry there, as it is (not flipped) */
@@ -186,6 +214,9 @@ void vdc_set_side_flip(int sides);
  * even where it writes what was there). */
 #define VDC_BAT_WATCH 0x1000
 const uint8_t *vdc_bat_written(void);
+/* While set, asked at each word the CPU writes to the first 4096 (the map) of video RAM; true: it isn't written.
+ * NULL: none. */
+void vdc_set_map_hook(bool (*hook)(int cell, uint16_t entry));
 void vdc_bat_written_clear(void);
 /* Side VRAM (host-side, like the above): beyond the original 256 pixels on one side (-1 left,
  * 1 right), the background drawn from this copy of VRAM (map and tiles) instead, its map read

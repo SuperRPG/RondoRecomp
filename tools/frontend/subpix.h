@@ -24,6 +24,9 @@
  * (the object each one belongs to, the scroll layers' places) and has the renderer keep its
  * pixel notes (vdc_set_pixel_notes). */
 void subpix_frame(Pce *p, bool on);
+/* What it watches for, for the decompiled game to say itself (decomp/include/view.h): the sprite table's building
+ * starts (-1), or the sprites of the object in `slot` come next. */
+void subpix_sprites_come(const Pce *p, int slot);
 /* Call after every emulated frame: follows widescreen's Level ends, whose move of the picture
  * has a fraction of its own while it follows the camera. */
 void subpix_after_frame(const Pce *p);

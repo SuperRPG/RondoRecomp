@@ -1,6 +1,7 @@
 /* Save states and rewind. See state.h. */
 #include "state.h"
 
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -10,7 +11,50 @@
 #define STATE_MAGIC "RRSTATE"
 #define STATE_FORMAT 1
 
+/* In a file the picture (all zero there) keeps the 512 pixels a line it had to 1.6, so that states go
+ * from one version to the other. */
+#define FILE_FB_W 512
+enum {
+    FB_END = offsetof(Pce, vdc.fb) + FILE_FB_W * PCE_FB_MAX_H * 4,
+    FB_MORE = (PCE_FB_MAX_W - FILE_FB_W) * PCE_FB_MAX_H * 4,
+    FILE_SIZE = sizeof(Pce) - FB_MORE,
+};
+
 size_t pce_state_size(void) { return sizeof(Pce); }
+size_t pce_state_packed_size(void) { return FILE_SIZE; }
+void pce_state_pack(uint8_t *snap) { memmove(snap + FB_END, snap + FB_END + FB_MORE, sizeof(Pce) - FB_END - FB_MORE); }
+void pce_state_unpack(uint8_t *snap)
+{
+    memmove(snap + FB_END + FB_MORE, snap + FB_END, sizeof(Pce) - FB_END - FB_MORE);
+    memset(snap + FB_END, 0, FB_MORE);
+}
+
+enum { EXTRAS = 24 };
+static struct { uint8_t *bytes; size_t size; } extras[EXTRAS];
+static size_t extra_size;
+void pce_add_state_extra(void *bytes, size_t size)
+{
+    int n = 0;
+    while (n < EXTRAS && extras[n].bytes && extras[n].bytes != bytes) n++;
+    if (n < EXTRAS && extras[n].bytes) return;
+    if (n == EXTRAS || extra_size + size > FB_MORE) {
+        fprintf(stderr, "save states: no room for %zu more bytes\n", size);
+        return;
+    }
+    extras[n].bytes = bytes;
+    extras[n].size = size;
+    extra_size += size;
+}
+/* (in a snapshot it is where a file has nothing) */
+static uint8_t *extra_in(uint8_t *snap) { return snap + FB_END; }
+static void get_extras(uint8_t *to)
+{
+    for (int n = 0; n < EXTRAS && extras[n].bytes; to += extras[n++].size) memcpy(to, extras[n].bytes, extras[n].size);
+}
+static void put_extras(const uint8_t *from)
+{
+    for (int n = 0; n < EXTRAS && extras[n].bytes; from += extras[n++].size) memcpy(extras[n].bytes, from, extras[n].size);
+}
 
 /* Host-side fields: not part of the emulated machine. */
 static void clear_host_fields(Pce *q)
@@ -50,6 +94,7 @@ void pce_state_capture(const Pce *p, uint8_t *out)
 {
     memcpy(out, p, sizeof(Pce));
     clear_host_fields((Pce *)out);
+    get_extras(extra_in(out));
 }
 
 void pce_state_restore(Pce *p, const uint8_t *in)
@@ -65,6 +110,7 @@ void pce_state_restore(Pce *p, const uint8_t *in)
     p->cpu.bus = keep.cpu.bus;
     memcpy(p->cpu.page_ptr, keep.cpu.page_ptr, sizeof p->cpu.page_ptr);
     memcpy(p->cpu.page_ram, keep.cpu.page_ram, sizeof p->cpu.page_ram);
+    put_extras(in + FB_END);
     memcpy(p->vdc.fb, keep.vdc.fb, sizeof p->vdc.fb);
     p->vdc.wide = keep.vdc.wide;
     p->vdc.fb_wide = keep.vdc.fb_wide;
@@ -95,6 +141,7 @@ void pce_state_restore(Pce *p, const uint8_t *in)
     p->on_entry_ctx = keep.on_entry_ctx;
     /* memory changed behind the recompiler's back: its code checks must be redone */
     recomp_invalidate();
+    pce_restored(p);
 }
 
 /* ---- XOR-delta codec ------------------------------------------------------------------ */
@@ -186,6 +233,42 @@ typedef struct StateHeader {
     uint64_t code_len;
 } StateHeader;
 
+/* What follows it, if anything: the host's part. */
+#define EXTRA_MAGIC "RREXTRA"
+typedef struct ExtraHeader {
+    char magic[8];
+    uint32_t size, code_len;
+} ExtraHeader;
+
+static bool write_extra(FILE *f)
+{
+    if (!extra_size) return true;
+    uint8_t *zero = calloc(1, extra_size), *all = malloc(extra_size), *code = malloc(delta_bound(extra_size));
+    ExtraHeader h = {.size = (uint32_t)extra_size};
+    memcpy(h.magic, EXTRA_MAGIC, sizeof EXTRA_MAGIC);
+    bool ok = zero && all && code;
+    if (ok) {
+        get_extras(all);
+        h.code_len = (uint32_t)delta_encode(all, zero, extra_size, code);
+        ok = fwrite(&h, sizeof h, 1, f) == 1 && fwrite(code, 1, h.code_len, f) == h.code_len;
+    }
+    free(zero);
+    free(all);
+    free(code);
+    return ok;
+}
+
+/* into an unpacked snapshot */
+static void read_extra(FILE *f, uint8_t *snap)
+{
+    ExtraHeader h;
+    if (!extra_size || fread(&h, sizeof h, 1, f) != 1 || memcmp(h.magic, EXTRA_MAGIC, sizeof EXTRA_MAGIC)) return;
+    if (h.size != extra_size || h.code_len > delta_bound(extra_size)) return;
+    uint8_t *code = malloc(h.code_len ? h.code_len : 1);
+    if (code && fread(code, 1, h.code_len, f) == h.code_len) delta_apply(extra_in(snap), extra_size, code, h.code_len);
+    free(code);
+}
+
 bool pce_state_save(const Pce *p, const char *path, uint64_t disc_id, char *err, int err_len)
 {
     size_t n = sizeof(Pce);
@@ -193,6 +276,8 @@ bool pce_state_save(const Pce *p, const char *path, uint64_t disc_id, char *err,
     bool ok = false;
     if (snap && zero && code) {
         pce_state_capture(p, snap);
+        pce_state_pack(snap);
+        n = FILE_SIZE;
         StateHeader h;
         memset(&h, 0, sizeof h);
         memcpy(h.magic, STATE_MAGIC, sizeof STATE_MAGIC);
@@ -202,7 +287,7 @@ bool pce_state_save(const Pce *p, const char *path, uint64_t disc_id, char *err,
         h.code_len = delta_encode(snap, zero, n, code);
         FILE *f = fopen(path, "wb");
         if (f) {
-            ok = fwrite(&h, sizeof h, 1, f) == 1 && fwrite(code, 1, h.code_len, f) == h.code_len;
+            ok = fwrite(&h, sizeof h, 1, f) == 1 && fwrite(code, 1, h.code_len, f) == h.code_len && write_extra(f);
             ok = (fclose(f) == 0) && ok;
         }
         if (!ok) snprintf(err, (size_t)err_len, "cannot write %s", path);
@@ -222,7 +307,7 @@ bool pce_state_load(Pce *p, const char *path, uint64_t disc_id, char *err, int e
     StateHeader h;
     bool ok = fread(&h, sizeof h, 1, f) == 1 && !memcmp(h.magic, STATE_MAGIC, sizeof STATE_MAGIC);
     if (!ok) { fclose(f); snprintf(err, (size_t)err_len, "not a RondoRecomp save state"); return false; }
-    if (h.format != STATE_FORMAT || h.state_size != sizeof(Pce)) {
+    if (h.format != STATE_FORMAT || h.state_size != FILE_SIZE) {
         fclose(f);
         snprintf(err, (size_t)err_len, "saved by a different version of RondoRecomp");
         return false;
@@ -231,13 +316,15 @@ bool pce_state_load(Pce *p, const char *path, uint64_t disc_id, char *err, int e
     size_t n = sizeof(Pce);
     uint8_t *snap = calloc(1, n), *code = malloc(h.code_len ? h.code_len : 1);
     ok = snap && code && fread(code, 1, h.code_len, f) == h.code_len;
-    fclose(f);
     if (ok) {
-        delta_apply(snap, n, code, h.code_len);
+        delta_apply(snap, FILE_SIZE, code, h.code_len);
+        pce_state_unpack(snap);
+        read_extra(f, snap);
         pce_state_restore(p, snap);
     } else {
         snprintf(err, (size_t)err_len, "cannot read %s", path);
     }
+    fclose(f);
     free(snap);
     free(code);
     return ok;

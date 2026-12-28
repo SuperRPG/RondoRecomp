@@ -280,7 +280,28 @@ on the screen's refresh, so it never tears; the timer still sets the pace, so on
 screen about one frame in 350 is shown twice. Test runs turn it off to run uncapped.
 `rondo.log` records the renderer and whether VSync is on.
 
-16:9 widescreen (`wide.c`; Video > Widescreen, off by default, off in hardcore mode). The VDC
+The decompiled game (`decomp/`; Gameplay > Decompiled code, on by default, off in hardcore
+mode). `pce_set_native` hands every point the recompiled code would be entered at to
+`decomp_call` (`decomp/src/port.c`), which runs the function that begins there in C, if the
+memory holds the code that function stands for (`decomp/port/bindings.c`: address, length and
+sum), and says how many cycles the original took for it (`decomp/config/time.tsv`: a number a
+call and one for each access to memory, measured), so busy scenes slow down where they did;
+Reduce slowdown leaves that out. Only in play: states $05, and $07 with sub-states 1 to 3
+(`decomp_in_play_only`). Everything else runs recompiled, and what C has done is in the same
+memory, so save states and rewinding work across both.
+
+Widescreen on the decompiled game (`widescreen.c`, `level.c`, `decomp/include/view.h`). Each
+time the game has moved its camera, `widescreen.c` works out which part of the room the
+picture shows and tells the game's code how far that is past its own 256 pixels (`view`): the
+code asks it wherever it goes by the screen's edges (making and removing objects, moving in
+from the side, hits, sprites, layers). The background is drawn from the level's data in the
+CD's memory rather than from the video chip's map, which is only 512 pixels wide, so the width
+is free up to `PCE_FB_MAX_W`. What the picture shows is kept in work RAM the game never uses
+($2600 on), so it goes with save states and rewinding. Objects that are only there for the
+wide picture take no time from the game.
+
+Widescreen on the original code, up to 16:9 (`wide.c`; its menus, title art and ending are also
+the decompiled game's; Video > Widescreen, off by default, off in hardcore mode). The VDC
 draws `vdc.wide` extra columns each side of a 256-pixel picture from the background map and
 sprite table (`fb_wide` latched per frame; the original 256 start at `fb[fb_wide]`; the 16
 sprites a line limit is lifted in a widened picture; columns beyond the room's walls, or

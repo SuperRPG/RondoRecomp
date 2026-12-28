@@ -93,6 +93,24 @@ void pce_run_frame(Pce *p);
 /* Reduce slowdown: this many lines' worth of extra CPU time before each vertical blank, all
  * else standing still (host setting, not saved in states; 0 = off). */
 void pce_set_extra_cpu(int lines);
+/* For comparing with code that takes no time (decomp/tools/lockstep.c): that extra time comes
+ * right at the blank instead, so that the game is done with its frame before the picture. */
+void pce_set_extra_at_blank(bool on);
+/* Routines of the game in C (host setting): asked at each dispatch point, runs the one at the PC and
+ * returns from it: the CPU cycles it took, or -1: none there. NULL: the game's own code only. */
+void pce_set_native(int (*call)(Pce *p));
+int (*pce_native(void))(Pce *p);
+/* The host's changes to the game's code and tables (widescreen, fixes): `bytes` at `off` in
+ * `bank`. All go through here, so that compiled forms of that code know: `hook` (NULL: none) is
+ * called before and after. */
+void pce_patch(Pce *p, int bank, int off, const uint8_t *bytes, int len);
+void pce_set_patch_hook(void (*hook)(Pce *p, int bank, int off, int len, bool after));
+/* called as a picture ends, before the game's vertical blank interrupt */
+void pce_set_blank_hook(void (*hook)(Pce *p));
+/* and before the picture's first line, when the blank's work is done */
+void pce_set_top_hook(void (*hook)(Pce *p));
+extern uint32_t pce_restores;      /* how many states have been loaded (rewinding: one each frame) */
+void pce_restored(Pce *p);     /* a state is back: everything may be other than it was (the hook, with bank -1) */
 /* Calls a game routine (JSR-like) with A set and interrupts off, until it returns.
  * Used by the code generator to run the game's own overlay loader. */
 bool pce_call(Pce *p, uint16_t addr, uint8_t a, long max_instructions);

@@ -373,6 +373,8 @@ typedef struct Job {
     size_t out_len;
 } Job;
 
+enum { MAX_SOURCES = 1024 };
+
 /* Every source compiled to an object of its own, as many at once as the PC has threads
  * (the generated code is split into files of a quarter of a megabyte so that they spread): the
  * build's progress ("Building", to 90%) is the share of the sources' bytes compiled so far.
@@ -381,7 +383,7 @@ typedef struct Job {
 static bool compile_all(const char *const *cflags, int n_cflags, const char *const *cxxflags, int n_cxxflags,
                         const char *const *srcs, char (*objs)[1100], int n_srcs)
 {
-    long long total = 0, done = 0, sizes[512];
+    long long total = 0, done = 0, sizes[MAX_SOURCES];
     for (int i = 0; i < n_srcs; i++) {
         SDL_PathInfo info;
         sizes[i] = SDL_GetPathInfo(srcs[i], &info) ? (long long)info.size : 0;
@@ -469,9 +471,10 @@ static bool build(const char *sdk, const char *zig, const char *out, const char 
     char *list = SDL_LoadFile(list_path, &len);
     if (!list) { snprintf(g_err, sizeof g_err, "SDK not found (%s)", list_path); return false; }
 
-    static char storage[600][1024];
-    static char objs[512][1100];
-    const char *cflags[96], *srcs[512], *link[600];
+    static char storage[MAX_SOURCES + 100][1024];
+    static char objs[MAX_SOURCES][1100];
+    static const char *srcs[MAX_SOURCES];
+    const char *cflags[96], *link[40];
     int nf = 0, ns = 0, nl = 0, s = 0;
     static char inc_rt[1100], inc_sdl[1100], libdir[1100], exe[1100], objdir[1100];
     join(inc_rt, sizeof inc_rt, sdk, "src/runtime");
@@ -501,7 +504,7 @@ static bool build(const char *sdk, const char *zig, const char *out, const char 
     cflags[nf++] = opt_i3;
     /* the SDK's sources, and options for them: -I<path relative to the SDK>, -D<define> */
     int sdk_files = 0;
-    for (char *line = strtok(list, "\r\n"); line && s < 200; line = strtok(NULL, "\r\n")) {
+    for (char *line = strtok(list, "\r\n"); line && s < MAX_SOURCES && ns < MAX_SOURCES; line = strtok(NULL, "\r\n")) {
         if (!*line || *line == '#') continue;
         if (!strncmp(line, "-I", 2)) {
             snprintf(storage[s], sizeof storage[s], "-I");
@@ -519,7 +522,7 @@ static bool build(const char *sdk, const char *zig, const char *out, const char 
     int gen_count = 0;
     int count = 0;
     char **gen_files = SDL_GlobDirectory(gen_dir, "*.c", 0, &count);
-    for (int i = 0; gen_files && i < count && s < 600 && ns < 512; i++) {
+    for (int i = 0; gen_files && i < count && s < MAX_SOURCES + 100 && ns < MAX_SOURCES; i++) {
         join(storage[s], sizeof storage[s], gen_dir, gen_files[i]);
         srcs[ns++] = storage[s++];
         gen_count++;
@@ -562,7 +565,17 @@ static bool build(const char *sdk, const char *zig, const char *out, const char 
     link[nl++] = ZIG_TARGET;
     link[nl++] = "-O2";                         /* (the C library and compiler-rt as compiled before) */
     link[nl++] = "-s";                          /* no debug info / .pdb */
-    for (int i = 0; i < ns; i++) link[nl++] = objs[i];
+    /* the objects by a list: too many for a command line on Windows */
+    static char objects[1100], at_objects[1110];
+    join(objects, sizeof objects, out, "build/objects.txt");
+    SDL_IOStream *names = SDL_IOFromFile(objects, "wb");
+    for (int i = 0; names && i < ns; i++) {
+        for (char *c = objs[i]; *c; c++) if (*c == '\\') *c = '/';       /* (in the list \ quotes what follows) */
+        SDL_IOprintf(names, "\"%s\"\n", objs[i]);
+    }
+    if (!names || !SDL_CloseIO(names)) { snprintf(g_err, sizeof g_err, "cannot write %s", objects); return false; }
+    snprintf(at_objects, sizeof at_objects, "@%s", objects);
+    link[nl++] = at_objects;
 #ifdef _WIN32
     /* the icon: compiled to a .res first (zig cc cannot build an .rc together with -s) */
     static char rc[1100], res[1100];

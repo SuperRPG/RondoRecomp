@@ -47,6 +47,8 @@
 #include "savesync.h"
 #include "update.h"
 #include "wide.h"
+#include "widescreen.h"
+#include "port.h"
 #include "titleart.h"
 #include "title_art_data.h"
 #include "secret.h"
@@ -256,6 +258,24 @@ static void load_title_art(const char *dir)
                       "built-in map_sides.png");
 }
 
+/* (view.h's: smooth scrolling is told whose sprites come) */
+static void building_sprites(int slot) { subpix_sprites_come(&pce, slot); }
+
+/* The picture's width, before every frame: with the decompiled game any (widescreen.h), with the original code
+ * what wide.h's changes to it make. */
+static void widen(void)
+{
+    bool in_c = pce_native() == decomp_call && wide_out(&wide, &pce);
+    ViewOptions o = {.side = in_c ? wide.want : 0, .keep_centered = !wide.edges, .walls_black = !wide.room_sides,
+                     .open_arenas = wide.open_arenas, .near_spawns = wide.near_spawns};
+    view_frame(&pce, &o);
+    if (in_c) {
+        wide_screens(&wide, &pce);
+        return;
+    }
+    wide_frame(&wide, &pce);
+}
+
 /* A frame of the game. While rewinding (`live` false) the moves only draw: the frame shown is
  * one already played. */
 static void run_frame_as(bool live)
@@ -263,7 +283,7 @@ static void run_frame_as(bool live)
     /* (the easter egg needs widescreen: its fight is made for the wider picture) */
     if (live) secret_frame(&pce, !ach_hardcore() && wide.want > 0);
     game_fixes(&pce);
-    wide_frame(&wide, &pce);
+    widen();
     subpix_frame(&pce, smooth_on);
     prompt_before_frame(&prompt, &pce);
     moves_before_frame(&moves, &pce, &move_opts, live);
@@ -335,6 +355,7 @@ static bool start_game(Session *ss, const char *disc_arg, char *err, int err_len
     }
     flush_bram(ss);
     pce_close(&pce);
+    view_start();
     if (!pce_init(&pce, disc, err, err_len) || !pce_boot(&pce, err, err_len)) return false;
     snprintf(ss->disc, sizeof ss->disc, "%s", disc);
     int language = disc_language(disc);
@@ -1464,10 +1485,21 @@ int main(int argc, char **argv)
                                   set.sticky_stairs && !hardcore && !test_mode};
         /* Gameplay > Reduce slowdown: half a frame of extra CPU time a frame (pce.h; it changes how
          * the game runs: not in hardcore) */
+        {   /* the decompiled game. Its hook for patches is always in: it has to know of them when it is
+             * switched on */
+            bool in_c = set.decompiled && !hardcore;
+            pce_set_patch_hook(decomp_patched);
+            pce_set_native(in_c ? decomp_call : NULL);
+            decomp_in_play_only = true;
+            decomp_slows = !set.reduce_slowdown;
+            view_tell_sprites(building_sprites);
+        }
         pce_set_extra_cpu(set.reduce_slowdown && !hardcore && !test_mode ? 131 : 0);
-        {   /* widescreen fills the window's shape, up to 16:9 (off in hardcore mode: it changes
-             * the game's code and shows more of the level) */
+        {   /* widescreen fills the window's shape, with the original code up to 16:9 (off in hardcore
+             * mode: it shows more of the level) */
             int ww, wh;
+            int (*extent)(double, double) = wide_extent;
+            if (pce_native() == decomp_call) extent = view_extent;
             SDL_GetRenderOutputSize(ren, &ww, &wh);
             wide.edges = set.wide_edges;
             wide.room_sides = set.room_sides;
@@ -1475,7 +1507,7 @@ int main(int argc, char **argv)
             wide.near_spawns = set.near_spawns;
             wide.menus = set.wide_menus;
             wide.want = set.widescreen && !hardcore && wh > 0
-                            ? wide_extent((double)ww / (double)wh, video_picture_aspect(&video, &set)) : 0;
+                            ? extent((double)ww / (double)wh, video_picture_aspect(&video, &set)) : 0;
         }
         bool rewinding = false, ran_frame = false;
         if (menu_on_start_screen(&menu)) {
@@ -1746,7 +1778,7 @@ int main(int argc, char **argv)
             const char *names[] = {"menu_main", "menu_video", "menu_controls"};
             for (int i = 0; i < 3; i++) {
                 if (i == 1) { for (int d = 0; d < 4; d++) menu_nav(&m, &set, NAV_DOWN); menu_nav(&m, &set, NAV_OK); }
-                if (i == 2) { menu_nav(&m, &set, NAV_BACK); for (int d = 0; d < 3; d++) menu_nav(&m, &set, NAV_DOWN); menu_nav(&m, &set, NAV_OK); }
+                if (i == 2) { menu_nav(&m, &set, NAV_BACK); for (int d = 0; d < 4; d++) menu_nav(&m, &set, NAV_DOWN); menu_nav(&m, &set, NAV_OK); }
                 video_draw(&video, &set);
                 menu_draw(&m, &set, ren);
                 snprintf(path, sizeof path, "%s/%s.bmp", features_dir, names[i]);
@@ -1847,7 +1879,7 @@ int main(int argc, char **argv)
                 Menu cm = {0};
                 menu_open(&cm);
                 cm.opened_ms = 0;
-                for (int d = 0; d < 7; d++) menu_nav(&cm, &set, NAV_DOWN);
+                for (int d = 0; d < 8; d++) menu_nav(&cm, &set, NAV_DOWN);   /* Resume ... Cheats */
                 menu_nav(&cm, &set, NAV_OK);
                 for (int d = 0; d < 13; d++) menu_nav(&cm, &set, NAV_DOWN);   /* past Move x4 and Jump ... Rewind */
                 menu_nav(&cm, &set, NAV_OK);
@@ -1927,7 +1959,7 @@ int main(int argc, char **argv)
             screenshot(ren, path);
             TLOG("features: Stage 1 at frame %llu (state %02X/%02X), widescreen %d px a side of the %d wanted "
                  "(background changes %s)\n", (unsigned long long)pce.frame, pce.wram[RONDO_STATE],
-                 pce.wram[RONDO_SUB], pce.vdc.fb_wide, wide.want, wide.patched ? "in" : "MISSING");
+                 pce.wram[RONDO_SUB], pce.vdc.fb_wide, wide.want, pce_native() ? "not needed: the decompiled code" : wide.patched ? "in" : "MISSING");
             TLOG("features: title screen's PUSH RUN BUTTON! %s (%d frames, as the %s)\n",
                  prompt.frames ? "replaced" : "NOT REPLACED", prompt.frames, prompt.pad ? "controller's" : "keyboard's");
         }

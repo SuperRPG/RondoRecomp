@@ -8,12 +8,24 @@
 #include "pce.h"
 
 size_t pce_state_size(void);
+/* As stored in files: without the part of the picture past 512 pixels a line (always zero in a snapshot),
+ * so that they fit every version. unpack: a packed one, in a buffer of pce_state_size(), back to its size. */
+size_t pce_state_packed_size(void);
+void pce_state_pack(uint8_t *snap);
+void pce_state_unpack(uint8_t *snap);
 /* Copy the machine state into out (pce_state_size() bytes). Host-side fields (pointers,
  * disc handles, framebuffer, audio output queue, diagnostics, input) are zeroed, so
  * snapshots are comparable across sessions and differ little from frame to frame. */
 void pce_state_capture(const Pce *p, uint8_t *out);
 /* Restore a captured state into p, keeping p's host-side fields. */
 void pce_state_restore(Pce *p, const uint8_t *in);
+
+/* Memory of the host's that goes with the machine's states: a few pieces, always the same ones in the same order,
+ * 100 KB in all. In files it is a part of its own, which older versions pass over; all zero after a state without it. */
+void pce_add_state_extra(void *bytes, size_t size);
+/* The runtime's own: time the native code (pce_set_native) is yet to take, the sprites added to the game's. */
+void pce_timing_goes_with_states(void);
+void vdc_sprites_go_with_states(void);
 
 /* Save-state files: header (format, state size, disc id) + delta-coded snapshot. */
 bool pce_state_save(const Pce *p, const char *path, uint64_t disc_id, char *err, int err_len);

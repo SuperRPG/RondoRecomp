@@ -238,10 +238,10 @@ Video      Fullscreen (uses the screen's own resolution, e.g. 4K)
            on a sharp screen; on, it moves by fractions of a pixel and glides evenly
            (enemies and items with it, Richter and the HUD where the game puts them).
            Only the picture changes; scrolling up and down is still in whole pixels
-           Widescreen (experimental): a page of its own with everything below up to
+           Widescreen: a page of its own with everything below up to
            Title art
-           Widescreen: Off (4:3, the default) or 16:9, more of the level on each side;
-           see below
+           Widescreen: Off (4:3, the default) or On, more of the level on each side, as
+           wide as your screen is (16:9, 21:9, 32:9); see below
            Level ends: with widescreen, at the start or end of a level, Picture moves
            over (the default) or Black; see below
            Wide menus: with widescreen, the file select menus wide too (On, the default)
@@ -252,8 +252,8 @@ Video      Fullscreen (uses the screen's own resolution, e.g. 4K)
            differently with Far)
            Room sides: with widescreen, rooms kept 4:3 (boss rooms, shafts) shown with
            the room mirrored at each side, fading to black (On, the default) or black
-           Open arenas: with widescreen, boss rooms with no wall at their sides (so far
-           Stage 3's giant skull) played across the whole 16:9 picture, Richter free
+           Open arenas: with widescreen, boss rooms with no wall at their sides (such as
+           Stage 3's giant skull) played across the whole picture, Richter free
            to walk to its edges (On, the default), or locked to the 4:3 screen
            Title art: with widescreen, your own picture beside the title screen (On, the
            default; only if you have made one); see below
@@ -306,6 +306,10 @@ Gameplay   Skip cinematics: Press START, Automatically, or Never. During the log
            from his hand; the d-pad swings it around (it still hurts what it touches) and
            letting go of Attack ends it. Ideas from Pizzano's Super Rondo of Blood hack,
            made anew for RondoRecomp (none of the hack is used)
+           Decompiled code (on by default): the levels run on the port's own source code,
+           a decompilation of the game. Off, they run on code recompiled from your disc,
+           as the intro, the story scenes and the menus always do; widescreen then ends
+           at 16:9. In RetroAchievements hardcore mode it is always off
            Reduce slowdown (off by default): busy scenes (lots of enemies, Death's
            scythes) no longer slow down: the game gets extra CPU time each frame. Not in
            RetroAchievements hardcore mode
@@ -333,16 +337,14 @@ Options are kept in %APPDATA%\RondoRecomp\RondoRecomp\settings.ini (on Linux in
 ~/.local/share/RondoRecomp/RondoRecomp/settings.ini), or in the user folder in portable
 mode (see Portable mode below).
 
-Widescreen (16:9)
------------------
-Off by default: the game is its original 4:3 picture. On a 16:9 screen, Video > Widescreen
-16:9 draws more of the level on both sides: the background, enemies, items and weather
-(Stage 2's rain falls across the whole picture), with the score display moved to the left
-edge. It fills a 16:9 screen with Aspect ratio 4:3 (TV) or square pixels (42 or 64 game
-pixels more a side). Enemies and scenery objects come on further past the original screen
-than the game's 64 pixels (92 with 4:3 TV pixels, 114 with square pixels), so even wide ones
-come in from out of sight; enemies walking in from there reach you a moment later.
-Ultrawide screens show the 16:9 picture with the sides beside it.
+Widescreen
+----------
+Off by default: the game is its original 4:3 picture. Turned on, it shows more of the level
+on both sides, as much as your screen is wide (16:9, 21:9 or 32:9), nothing stretched: the
+background, enemies, items and weather (Stage 2's rain falls across the whole picture), with
+the score display moved to the left edge. Enemies and scenery come to life beyond the wider
+picture's edges, so they come in from out of sight; enemies walking in from there reach you
+a moment later. With Gameplay > Decompiled code off, it ends at 16:9.
 Rooms the camera does not scroll through sideways (vertical shafts, boss rooms) keep the
 4:3 picture, as do cinematics and menus. At a level's start or end (where the camera stops
 at the level's wall), Video > Level ends: Picture moves over (the default) puts all the

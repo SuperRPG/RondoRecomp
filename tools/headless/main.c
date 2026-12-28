@@ -17,12 +17,15 @@
 #include "../frontend/torchglow.h"
 #include "../frontend/prompt.h"
 #include "../frontend/wide.h"
+#include "../frontend/widescreen.h"
 #include "../frontend/titleart.h"
 #include "../frontend/secret.h"
 #include "../frontend/subpix.h"
 #include "recomp/recomp.h"
 #include "../recomp/capture_script.h"
 #include "util/png.h"
+#include "replay.h"
+#include "port.h"
 
 typedef struct { long frame; int len; uint8_t mask; } Press;
 
@@ -170,6 +173,10 @@ static uint8_t parse_buttons(const char *s)
     return m;
 }
 
+static Pce pce;
+
+static void building_sprites(int slot) { subpix_sprites_come(&pce, slot); }
+
 int main(int argc, char **argv)
 {
     if (argc < 2) {
@@ -197,7 +204,7 @@ int main(int argc, char **argv)
     int n_save_at = 0;
     struct { long frame; char path[256]; } mem_at[4];   /* --dump-mem: all 256 banks + MPRs */
     int n_mem = 0;
-    const char *load_state = NULL;
+    const char *load_state = NULL, *replay = NULL, *replay_pads = NULL, *keep = NULL;   /* --replay STATE PADS, --keep STATE: as a stage has started (replay.h) */
     unsigned long long state_disc = 0;   /* --state-disc HEX: the disc id a state was saved with (rondo.exe's) */
     const char *bram_file = NULL;        /* --bram FILE: backup RAM to start with (a player's bram.bin), not written */
     GameCheats cheats = {0};
@@ -255,6 +262,14 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--misses") && i + 1 < argc) misses_path = argv[++i];
         else if (!strcmp(argv[i], "--verify") && i + 1 < argc) verify = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--no-native")) no_native = true;
+        else if (!strcmp(argv[i], "--decomp")) {   /* the decompiled game (decomp/) */
+            pce_set_native(decomp_call);
+            pce_set_patch_hook(decomp_patched);
+            view_tell_sprites(building_sprites);
+            decomp_in_play_only = true;
+        }
+        else if (!strcmp(argv[i], "--slowdown")) decomp_slows = true;   /* the C takes the original's time */
+        else if (!strcmp(argv[i], "--decomp-all")) decomp_in_play_only = false;   /* after --decomp: outside play too */
         else if (!strcmp(argv[i], "--script")) use_script = true;
         else if (!strcmp(argv[i], "--mute-cd")) mute_cd = true;
         else if (!strcmp(argv[i], "--ram") && i + 1 < argc) {
@@ -287,6 +302,12 @@ int main(int argc, char **argv)
             char *colon = strchr(c, ':');
             snprintf(save_at[n_save_at++].path, sizeof save_at[0].path, "%s", colon ? colon + 1 : "work/s.state");
         }
+        else if (!strcmp(argv[i], "--replay") && i + 2 < argc) {
+            replay = argv[++i];
+            replay_pads = argv[++i];
+            no_native = true;
+        }
+        else if (!strcmp(argv[i], "--keep") && i + 1 < argc) keep = argv[++i];
         else if (!strcmp(argv[i], "--load-state") && i + 1 < argc) load_state = argv[++i];
         else if (!strcmp(argv[i], "--state-disc") && i + 1 < argc) state_disc = strtoull(argv[++i], NULL, 16);
         else if (!strcmp(argv[i], "--bram") && i + 1 < argc) bram_file = argv[++i];
@@ -403,7 +424,6 @@ int main(int argc, char **argv)
         }
     }
 
-    static Pce pce;
     char err[256];
     if (bios_reset) {
         /* Run the original System Card reset and report the hardware state it sets up. */
@@ -426,6 +446,7 @@ int main(int argc, char **argv)
         }
         return 0;
     }
+    view_start();
     if (!pce_init(&pce, argv[1], err, sizeof err) || !pce_boot(&pce, err, sizeof err)) {
         fprintf(stderr, "error: %s\n", err);
         return 1;
@@ -447,6 +468,12 @@ int main(int argc, char **argv)
         if (!pce_state_load(&pce, load_state, state_disc, err, sizeof err)) { fprintf(stderr, "load state: %s\n", err); return 1; }
         start_frame = (long)pce.frame;
         printf("state loaded: frame %ld\n", start_frame);
+    }
+    if (replay) {
+        const char *why = replay_start(&pce, replay, replay_pads);
+        if (why) { fprintf(stderr, "replay: %s\n", why); return 1; }
+        start_frame = (long)pce.frame;
+        printf("replaying from the game's frame %u, frame %ld\n", replay_frame(), start_frame);
     }
     game_watch_reset(&gw, &pce);
     moves_reset(&moves);
@@ -492,10 +519,19 @@ int main(int argc, char **argv)
         pce.pad = moves_pad(&moves, &pce, &move_opts, pce.pad, pce.pad & PAD_II);
         if (pause_menu_on) pce.pad = pause_menu_pad(&pm, &pce, pce.pad, true);
         if (prompt_dev >= 0) prompt_before_frame(&tp, &pce);
+        if (replay) pce.pad = replay_pad();
         if (secret_on) secret_frame(&pce, wide > 0);   /* (it needs widescreen, as in the game) */
         if (wide_off_at && f == wide_off_at) { wd.want = 0; wide_off(&wd, &pce); }
         game_fixes(&pce);
-        wide_frame(&wd, &pce);
+        ViewOptions vo = {.keep_centered = !wide_edges, .walls_black = no_room_sides, .open_arenas = !no_open_arenas, .near_spawns = near_spawns};
+        if (pce_native() == decomp_call && wide_out(&wd, &pce)) {   /* (as the port: main.c, widen) */
+            vo.side = wd.want = wide_off_at && f >= wide_off_at ? 0 : wide;
+            view_frame(&pce, &vo);
+            wide_screens(&wd, &pce);
+        } else {
+            view_frame(&pce, &vo);
+            wide_frame(&wd, &pce);
+        }
         subpix_frame(&pce, smooth_k > 0);
         if (wide_edges && wd.shift != last_shift) {   /* --wide-edges: where the picture moves over */
             printf("wide shift %d at frame %ld\n", wd.shift, f);
@@ -520,6 +556,11 @@ int main(int argc, char **argv)
                 printf("widescreen after frame %ld (state %02X/%02X, drawn %d px wider): %s\n%s", f + 1, pce.wram[0x30],
                        pce.wram[0x31], pce.vdc.fb_wide, wd.patched ? "every game change in" : "not every game change in", buf);
             }
+        if (keep && pce.wram[0x30] == 5 && pce.wram[0x31] == 1) {
+            replay_keep(&pce, keep);
+            printf("kept %s at frame %ld: area %02X room %02X part %02X stage %02X\n", keep, f + 1, pce.wram[0xA2], pce.wram[0x83], pce.wram[0x82], pce.wram[0x81]);
+            break;
+        }
         moves_after_frame(&moves, &pce, &move_opts, true);
         if (secret_on) secret_after_frame(&pce);
         game_apply_cheats(&pce, &cheats, &gw);
@@ -696,6 +737,7 @@ int main(int argc, char **argv)
         if (seeds_path && recomp_write_misses(seeds_path)) printf("Seeds written to %s\n", seeds_path);
         if (misses_path && recomp_write_misses(misses_path)) printf("Misses written to %s\n", misses_path);
     }
+    if (replay) printf("The game's own frames: up to %u, in %llu screens%s", replay_frame(), (unsigned long long)(pce.frame - (uint64_t)start_frame), "\n");
     if (skip_cine) printf("Cinematic frames run with input ignored: %ld\n", skipped);
     if (pce.frame > (uint64_t)start_frame)
         printf("Master clock: %.1f cycles a frame over this run (nominal %d)\n",

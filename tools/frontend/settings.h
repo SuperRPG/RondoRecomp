@@ -19,7 +19,7 @@ typedef struct Settings {
     bool fullscreen;
     bool vsync;            /* show each frame on the screen's refresh (no tearing) */
     bool smooth_scroll;    /* the scenery scrolled by fractions of a pixel (subpix.h; off by default) */
-    bool widescreen;       /* 16:9: show more of the level on wide screens (wide.h; off by default) */
+    bool widescreen;       /* show more of the level on wide screens (widescreen.h; with the original code wide.h, up to 16:9; off by default) */
     bool wide_edges;       /* widescreen at a level's end: the picture moves over instead of
                             * showing black past its wall (wide.h; on by default) */
     bool wide_menus;       /* widescreen on the title and file menus too (wide.h; on by default) */
@@ -51,6 +51,7 @@ typedef struct Settings {
     bool start_screen;     /* show the start screen before the game (rondo.exe --play skips it once) */
     bool eight_way;        /* Richter's whip and Maria's doves in 8 directions (moves.h) */
     bool limp_whip;        /* Richter's whip hangs while Attack is held (moves.h) */
+    bool decompiled;       /* the decompiled game (decomp/) runs where it has the routine; off: the original code */
     bool reduce_slowdown;  /* extra CPU time so busy scenes do not slow down (pce.h; off by default) */
     bool sticky_stairs;    /* jumps land on stairs without Up held (moves.h; off by default) */
     bool run;              /* the Run control (hold LB) runs, as in Symphony of the Night (game.h) */

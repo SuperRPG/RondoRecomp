@@ -1,5 +1,6 @@
 /* See wide.h. */
 #include "wide.h"
+#include "widescreen.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -439,18 +440,17 @@ static void undo_old_patches(Pce *p)
     static const uint8_t old[7] = {0xF0, 0x13, 0x10, 0x03, 0x4C, 0x00, 0xFE};
     uint8_t *m = p->page[0x72] ? p->page[0x72] + 0x0123 : NULL;
     if (m && !memcmp(m, old, sizeof old)) {
-        m[5] = 0x8C;
-        m[6] = 0x81;
-        p->cpu.page_gen[0x72]++;
+        pce_patch(p, 0x72, 0x0123 + 5, (uint8_t[2]){0x8C, 0x81}, 2);
     }
     /* interim builds changed the column drawing at $FE10 (52 or 64 bytes): a save state
      * holds that code, in use (6F:A7A5 jumps to it), so it is put back in place */
     const Patch *t = &patches[2];   /* "column drawing at both distances" */
     uint8_t *c = at(p, t);
     if (c && c[0] == 0xE0 && c[1] == 0x00 && c[0x24] == 0x40 && c[0x25] == 0xC0) {
-        memcpy(c, t->wide, t->len);
-        for (int i = t->len; i < 64; i++) c[i] = 0x60;
-        p->cpu.page_gen[t->bank]++;
+        uint8_t code[64];
+        memset(code, 0x60, sizeof code);
+        memcpy(code, t->wide, t->len);
+        pce_patch(p, t->bank, t->off, code, 64);
     }
     /* ... and the room start sweep's event check at $FFA0 (earlier: 52 or 68 bytes, the
      * right side only), in use while the spawner's call to it is in: replaced in place */
@@ -461,8 +461,7 @@ static void undo_old_patches(Pce *p)
         if (e && memcmp(e, q->wide, q->len) &&
             ((e[0x10] == 0xAD && e[0x11] == 0x44 && e[0x12] == 0x27 && e[0x14] == 0x26) ||
              (e[0] == 0xA9 && e[2] == 0x8D && e[3] == 0xDA && e[4] == 0xFE))) {
-            memcpy(e, q->wide, q->len);
-            p->cpu.page_gen[q->bank]++;
+            pce_patch(p, q->bank, q->off, q->wide, q->len);
         }
     }
 }
@@ -515,9 +514,10 @@ static void set_patches(Pce *p, uint32_t mask, bool on)
         uint8_t *m = at(p, q);
         if (!m) continue;
         if (on ? !memcmp(m, orig_of(q), q->len) : is_in(m, q)) {
-            memcpy(m, on ? q->wide : orig_of(q), q->len);
-            if (on && q->var && var_value[q->var]) m[q->var_at] = var_value[q->var];
-            p->cpu.page_gen[q->bank]++;   /* recompiled code in this bank is re-checked */
+            uint8_t code[sizeof q->wide];
+            memcpy(code, on ? q->wide : orig_of(q), q->len);
+            if (on && q->var && var_value[q->var]) code[q->var_at] = var_value[q->var];
+            pce_patch(p, q->bank, q->off, code, q->len);
         }
     }
 }
@@ -570,8 +570,7 @@ static void layout_6f(Pce *p)
         const uint8_t *c = b ? b + 0x07A5 + sh : NULL;
         bool jumps = ok && c && c[0] == 0x4C && c[1] == 0x10 && c[2] == 0xFE;
         if (!ok || (memcmp(fe, cur.wide, cur.len) && !jumps)) {
-            memset(fe, 0x60, cur.len);
-            p->cpu.page_gen[0x00]++;
+            pce_patch(p, 0x00, 0x1E10, RTS_FILLER, cur.len);
         }
     }
     if (sh == shift_6f && ok == layout_ok) return;
@@ -644,9 +643,8 @@ static void far_patches(Pce *p, bool on)
         if (at_ >= 0) { far_at[k] = at_; continue; }   /* already as wanted */
         at_ = hit_find(page, from, len, far_at[k]);
         if (at_ < 0) continue;
-        memcpy(page + at_, to, len);
+        pce_patch(p, FAR_SITES[k].bank, at_, to, len);
         far_at[k] = at_;
-        p->cpu.page_gen[FAR_SITES[k].bank]++;
     }
 }
 
@@ -670,9 +668,8 @@ static void remove_patch(Pce *p, bool on)
         if (i != REMOVE_LEFT && i != REMOVE_RIGHT && m[i] != REMOVE_CODE[i]) return;   /* (not this code) */
     if ((m[REMOVE_LEFT] != 0x80 && m[REMOVE_LEFT] != 0x60) || (m[REMOVE_RIGHT] != 0x80 && m[REMOVE_RIGHT] != 0xA0)) return;
     if (m[REMOVE_LEFT] == l && m[REMOVE_RIGHT] == r) return;
-    m[REMOVE_LEFT] = l;
-    m[REMOVE_RIGHT] = r;
-    p->cpu.page_gen[0x70]++;
+    pce_patch(p, 0x70, REMOVE_AT + REMOVE_LEFT, &l, 1);
+    pce_patch(p, 0x70, REMOVE_AT + REMOVE_RIGHT, &r, 1);
 }
 
 static void hit_patches(Pce *p, bool on)
@@ -684,7 +681,6 @@ static void hit_patches(Pce *p, bool on)
         if (patches[i].bank == 0x00 && patches[i].off == 0x1F40) code = &patches[i];
     const uint8_t *c = code && p->page[0x00] ? p->page[0x00] + code->off : NULL;
     if (on && (!c || !is_in(c, code))) on = false;   /* (nothing to call) */
-    bool changed = false;
     for (int k = 0; k < 4; k++) {
         const uint8_t *from = on ? HIT_SITES[k].orig : HIT_SITES[k].wide;
         const uint8_t *to = on ? HIT_SITES[k].wide : HIT_SITES[k].orig;
@@ -695,11 +691,9 @@ static void hit_patches(Pce *p, bool on)
         }
         int at_ = hit_find(page, from, len, hit_at[k]);
         if (at_ < 0) continue;
-        memcpy(page + at_, to, len);
+        pce_patch(p, 0x6B, at_, to, len);
         hit_at[k] = at_;
-        changed = true;
     }
-    if (changed) p->cpu.page_gen[0x6B]++;
 }
 
 /* Patches in place get this frame's values (var_value). */
@@ -711,8 +705,7 @@ static void update_vars(Pce *p)
         uint8_t *m = at(p, q);
         uint8_t v = var_value[q->var] ? var_value[q->var] : q->wide[q->var_at];
         if (m && is_in(m, q) && m[q->var_at] != v) {
-            m[q->var_at] = v;
-            p->cpu.page_gen[q->bank]++;
+            pce_patch(p, q->bank, q->off + q->var_at, &v, 1);
         }
     }
 }
@@ -997,8 +990,7 @@ static bool walk_patch(Pce *p, bool on)
     }
     walk_site = s;
     if (!on) {
-        memcpy(g + s, WALK_SITE, 18);
-        p->cpu.page_gen[0x6A]++;
+        pce_patch(p, 0x6A, s, WALK_SITE, 18);
         return false;
     }
     for (int k = 0; k < 4; k++) {
@@ -1011,11 +1003,9 @@ static bool walk_patch(Pce *p, bool on)
     if (memcmp(c, code, sizeof code)) {
         for (int i = 0; i < WALK_CODE_LEN; i++)
             if (c[i] != 0x60) return false;   /* (not our free space) */
-        memcpy(c, code, sizeof code);
-        p->cpu.page_gen[0x00]++;
+        pce_patch(p, 0x00, WALK_CODE, code, sizeof code);
     }
-    memcpy(g + s, WALK_JUMP, 18);
-    p->cpu.page_gen[0x6A]++;
+    pce_patch(p, 0x6A, s, WALK_JUMP, 18);
     return true;
 }
 
@@ -1049,8 +1039,7 @@ static void halve_patch(Pce *p, bool on)
     int at_ = hit_find(g, on ? HALVE_SITE : HALVE_FLAT, sizeof HALVE_SITE, halve_site);
     if (at_ < 0) return;   /* (already as wanted, or not this code) */
     halve_site = at_;
-    memcpy(g + at_, on ? HALVE_FLAT : HALVE_SITE, sizeof HALVE_SITE);
-    p->cpu.page_gen[0x6F]++;
+    pce_patch(p, 0x6F, at_, on ? HALVE_FLAT : HALVE_SITE, sizeof HALVE_SITE);
 }
 #define LAYER_PAGE 0x1E10    /* each layer's X high byte (and the nibble at CAM_PAGE) */
 static int flat_shift = 1 << 30;   /* the picture's shift last frame (1 << 30: none yet) */
@@ -2452,7 +2441,7 @@ static int credits_fill(Pce *p)
     const Vdc *d = &p->vdc;
     const uint8_t *r = p->wram;
     int mw = map_w[(d->reg[9] >> 4) & 3], mh = (d->reg[9] & 0x40) ? 64 : 32;
-    if (game_state(p) != RONDO_SCENE || r[AREA] != 0x2E || r[ROOM] != 0x05 || mw != 64 || mh != 64) return 0;
+    if (game_state(p) != RONDO_SCENE || r[AREA] != 0x2E || (r[ROOM] != 0x05 && r[ROOM] != 0x01) || mw != 64 || mh != 64) return 0;
     int grass = 0, full = 0;
     for (int q = 0; q < 64 * VDC_FILL_W; q++) hall_fill[q] = VDC_SIDE_NONE;
     /* (the scene's rows, 0-31: the credits' names are written below them; the grass is the
@@ -3081,6 +3070,45 @@ static void shift_only(Wide *w, Pce *p)
     w->shift = shift;
 }
 
+static bool menu_wide(Wide *w, Pce *p, uint8_t s, int ext)
+{
+    /* menus (title, file select): wide once the sides have filled for a few frames in a
+     * row; then kept, with the last sides that filled, through a while they do not (a page
+     * of the menu sliding over: its frames reach the edges), so it does not flick back */
+    bool menu = false;
+    if (w->menus && (s == RONDO_TITLE || s == RONDO_SAVE_MENU || s == RONDO_GAME_OVER)) {
+        bool good = menu_sides(p, ext);
+        if (good) {
+            w->menu_good = w->menu_good < MENU_FRAMES ? w->menu_good + 1 : MENU_FRAMES;
+            /* (the continue screen comes straight from the wide level: wide at once, not
+             * after MENU_FRAMES of 4:3) */
+            if (s == RONDO_GAME_OVER) w->menu_good = MENU_FRAMES;
+            w->menu_bad = 0;
+        } else if (w->menu_good >= MENU_FRAMES && ++w->menu_bad > MENU_HOLD) {
+            w->menu_good = 0;
+        } else if (w->menu_good < MENU_FRAMES) {
+            w->menu_good = 0;
+        }
+        menu = w->menu_good >= MENU_FRAMES;
+    } else {
+        w->menu_good = w->menu_bad = 0;
+    }
+    return menu;
+}
+
+static void menu_slides(Wide *w, bool menu)
+{
+    /* a menu sliding over to another page (its scroll moved in the last few frames): the
+     * pages themselves across the whole picture (vdc_set_side_real) */
+    {
+        int bxr = vdc_row_scroll()[0];
+        if (bxr != w->menu_bxr) w->menu_moved = 0;
+        else if (w->menu_moved < 255) w->menu_moved++;
+        w->menu_bxr = bxr;
+    }
+    vdc_set_side_real(menu && w->menu_moved < 4);
+}
+
 void wide_frame(Wide *w, Pce *p)
 {
     if (p->frame != moon_frame + 1) moon_jumped = true;   /* (a save state or rewind: moon_at_build) */
@@ -3119,6 +3147,7 @@ void wide_frame(Wide *w, Pce *p)
         p->on_entry = on_entry;
         p->on_entry_ctx = w;
     }
+    w->active_changes = true;
     /* outside gameplay the game is as it was; rooms put the changes back as they start */
     undo_old_patches(p);
     if (s != RONDO_PLAYING) set_patches(p, WORLD_PATCHES | OBJECT_PATCHES, false);
@@ -3248,27 +3277,8 @@ void wide_frame(Wide *w, Pce *p)
     hit_patches(p, show);
     far_patches(p, show);
     remove_patch(p, show);
-    /* menus (title, file select): wide once the sides have filled for a few frames in a
-     * row; then kept, with the last sides that filled, through a while they do not (a page
-     * of the menu sliding over: its frames reach the edges), so it does not flick back */
-    bool menu = false;
-    if (!show && want && w->menus && (s == RONDO_TITLE || s == RONDO_SAVE_MENU || s == RONDO_GAME_OVER)) {
-        bool good = menu_sides(p, ext);
-        if (good) {
-            w->menu_good = w->menu_good < MENU_FRAMES ? w->menu_good + 1 : MENU_FRAMES;
-            /* (the continue screen comes straight from the wide level: wide at once, not
-             * after MENU_FRAMES of 4:3) */
-            if (s == RONDO_GAME_OVER) w->menu_good = MENU_FRAMES;
-            w->menu_bad = 0;
-        } else if (w->menu_good >= MENU_FRAMES && ++w->menu_bad > MENU_HOLD) {
-            w->menu_good = 0;
-        } else if (w->menu_good < MENU_FRAMES) {
-            w->menu_good = 0;
-        }
-        menu = w->menu_good >= MENU_FRAMES;
-    } else {
-        w->menu_good = w->menu_bad = 0;
-    }
+    bool menu = !show && want ? menu_wide(w, p, s, ext) : false;
+    if (show || !want) w->menu_good = w->menu_bad = 0;
     /* a room kept 4:3 in play: mirrored beside it, fading out (room_sides; Video > Room
      * sides) */
     bool walls = !show && !menu && want && w->room_sides && s == RONDO_PLAYING && mw >= 1 && room_sides(p, sky_room(r));
@@ -3286,15 +3296,7 @@ void wide_frame(Wide *w, Pce *p)
         vdc_set_extra_sprites(n_band ? band_spr : NULL, n_band);
     }
     vdc_set_map_patch(walls && room_patched ? room_patch : NULL);
-    /* a menu sliding over to another page (its scroll moved in the last few frames): the
-     * pages themselves across the whole picture (vdc_set_side_real) */
-    {
-        int bxr = vdc_row_scroll()[0];
-        if (bxr != w->menu_bxr) w->menu_moved = 0;
-        else if (w->menu_moved < 255) w->menu_moved++;
-        w->menu_bxr = bxr;
-    }
-    vdc_set_side_real(menu && w->menu_moved < 4);
+    menu_slides(w, menu);
     /* the ending's credits: wide, the map as it is with the grass filled (credits_fill) */
     int ending = !show && !menu && !walls && want ? credits_fill(p) : 0;
     bool credits = ending != 0;
@@ -3862,4 +3864,47 @@ int wide_report(Pce *p, char *out, int n)
         used += snprintf(out + used, (size_t)(n - used), "  %02X:%04X %-10s %s\n", q->bank, q->off, st, q->what);
     }
     return used;
+}
+
+bool wide_out(Wide *w, Pce *p)
+{
+    if (p->cpu.mpr[7] == 0x00 && p->cpu.pc >= 0xFA00) return false;   /* (as wide_frame: still in code of ours) */
+    for (int sp = p->cpu.s + 1; sp < 0xFF; sp++)
+        if (p->wram[0x100 + sp] == 0x1E && p->wram[0x100 + sp + 1] == 0xFE) return false;
+    undo_old_patches(p);
+    if (p->on_entry == on_entry) p->on_entry = NULL;
+    bool any = w->patched || w->active_changes;
+    for (int i = 0; i < N_PATCHES && !any; i++) {
+        const uint8_t *m = at(p, &patches[i]);
+        any = m && is_in(m, &patches[i]) && memcmp(m, orig_of(&patches[i]), patches[i].len);   /* (a save state's) */
+    }
+    if (any) {
+        objects_on = true;           /* (those of a save state are put right too) */
+        wide_off(w, p);
+    }
+    w->active_changes = false;
+    return true;
+}
+
+void wide_screens(Wide *w, Pce *p)
+{
+    uint8_t s = game_state(p);
+    int ext = w->want;
+    /* (demos are played 4:3: see wide_frame) */
+    bool want = ext > 0 && s != RONDO_TITLE && s != RONDO_PLAYING;
+    bool menu = want && menu_wide(w, p, s, ext);
+    if (!want) w->menu_good = w->menu_bad = 0;
+    int ending = want && !menu ? credits_fill(p) : 0;
+    vdc_set_side_tiles(menu ? side_l : NULL, menu ? side_r : NULL);
+    vdc_set_hide_corner(menu || (want && (s == RONDO_SAVE_MENU || s == RONDO_GAME_OVER)));
+    menu_slides(w, menu);
+    vdc_set_map_fill(ending ? hall_fill : NULL);
+    w->zoom = ending == ENDING_ZOOM;
+    if (view_in_play(p)) return;         /* (widescreen.h; GAME OVER over the level too) */
+    if (!menu && !ending) ext = 0;
+    p->vdc.wide = w->active = ext;
+    p->vdc.wide_x0 = 0;
+    p->vdc.wide_x1 = 256 + 2 * ext;
+    w->shift = 0;
+    vdc_set_wide_shift(0);
 }

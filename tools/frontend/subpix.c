@@ -56,14 +56,13 @@ static bool code_is(const Pce *p, uint16_t pc, const uint8_t *code, size_t n)
     return g && (size_t)(pc & 0x1FFF) + n <= 0x2000 && !memcmp(g + (pc & 0x1FFF), code, n);
 }
 
-static void on_entry(Pce *p, void *ctx)
+void subpix_sprites_come(const Pce *p, int slot)
 {
-    (void)ctx;
-    uint16_t pc = p->cpu.pc;
-    if (watching && (pc == BUILD_PC || pc == OBJECT_PC) && p->cpu.mpr[4] == BUILD_BANK) {
+    if (!watching) return;
+    {
         uint8_t *t = vdc_sprite_tags_building();
         const uint8_t *r = p->wram;
-        if (pc == BUILD_PC && code_is(p, pc, BUILD_CODE, sizeof BUILD_CODE)) {
+        if (slot < 0) {
             /* (each entry keeps its class until an object's sprites are written there: in a
              * slow frame the table can go to the VDC half rebuilt, the rest last frame's) */
             if (!t[T_VALID]) memset(t + T_CLASS, HUD, 64);
@@ -73,8 +72,8 @@ static void on_entry(Pce *p, void *ctx)
             t[T_STAMP] = (uint8_t)p->frame;
             t[T_STAMP + 1] = (uint8_t)(p->frame >> 8);
             t[T_VALID] = 1;
-        } else if (pc == OBJECT_PC && code_is(p, pc, OBJECT_CODE, sizeof OBJECT_CODE)) {
-            int slot = p->cpu.x, next = 0x3F - r[ENTRIES_LEFT];
+        } else {
+            int next = 0x3F - r[ENTRIES_LEFT];
             uint8_t c;
             if (slot >= HUD_FIRST) c = HUD;
             else if (slot < (int)sizeof with_camera && with_camera[slot]) c = 0;
@@ -83,6 +82,16 @@ static void on_entry(Pce *p, void *ctx)
             /* (from here on: the next object's own overwrite theirs) */
             if (next >= 0 && next < 64) memset(t + T_CLASS + next, c, (size_t)(64 - next));
         }
+    }
+}
+
+static void on_entry(Pce *p, void *ctx)
+{
+    (void)ctx;
+    uint16_t pc = p->cpu.pc;
+    if (watching && (pc == BUILD_PC || pc == OBJECT_PC) && p->cpu.mpr[4] == BUILD_BANK) {
+        if (pc == BUILD_PC && code_is(p, pc, BUILD_CODE, sizeof BUILD_CODE)) subpix_sprites_come(p, -1);
+        else if (pc == OBJECT_PC && code_is(p, pc, OBJECT_CODE, sizeof OBJECT_CODE)) subpix_sprites_come(p, p->cpu.x);
     }
     if (chain) chain(p, chain_ctx);
 }
