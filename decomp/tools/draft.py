@@ -12,6 +12,7 @@ from pathlib import Path
 
 sys.path[:0] = [str(Path(__file__).parent)]
 from lift import Names, everything, for_wide  # noqa: E402
+from plainer import layout, plainer  # noqa: E402
 from program import program  # noqa: E402
 from tracedata import ROOT, WORK  # noqa: E402
 
@@ -170,7 +171,7 @@ def fold(lines):
                 i += 2
                 continue
         # an object's speed or place
-        m = re.fullmatch(r" *(A_\w{4})\[(\w+)\] = (.*);\n *(A_\w{4})\[(\w+)\] = (.*);", two)
+        m = re.fullmatch(r" *(A_\w{4})\[([\w +]+)\] = (.*);\n *(A_\w{4})\[([\w +]+)\] = (.*);", two)
         if m and pad(lines[i + 1]) == p and m[2] == m[5]:
             done = False
             for table in (PAIRS, PLACES):
@@ -194,7 +195,7 @@ def fold(lines):
         # a sum of two bytes each: t = low + E; low = t; high += t >> 8
         if i + 2 < n:
             three = two + "\n" + lines[i + 2]
-            m = re.fullmatch(r" *(t\d+) = (A_\w{4})\[(\w+)\] \+ ([^;]*);\n *(A_\w{4})\[(\w+)\] = (t\d+);\n *(A_\w{4})\[(\w+)\] (?:\+= (t\d+) >> 8|= (.*) \+ \((t\d+) >> 8\));", three)
+            m = re.fullmatch(r" *(t\d+) = (A_\w{4})\[([\w +]+)\] \+ ([^;]*);\n *(A_\w{4})\[([\w +]+)\] = (t\d+);\n *(A_\w{4})\[([\w +]+)\] (?:\+= (t\d+) >> 8|= (.*) \+ \((t\d+) >> 8\));", three)
             if m and m[1] == m[7] and m[1] in (m[10], m[12]) and m[2] == m[5] and m[3] == m[6] == m[9] and uses(lines, m[1]) == 4 and pad(lines[i + 1]) == pad(lines[i + 2]) == p:
                 for table in (PAIRS, PLACES):
                     for h, (what, low) in table.items():
@@ -202,9 +203,9 @@ def fold(lines):
                             add = None
                             if m[10]:
                                 add = m[4]
-                            elif number(m[4]) is not None and (q := re.fullmatch(rf"{h}\[{m[3]}\] \+ (0x[0-9A-F]+|\d+)", m[11])):
+                            elif number(m[4]) is not None and (q := re.fullmatch(rf"{h}\[{re.escape(m[3])}\] \+ (0x[0-9A-F]+|\d+)", m[11])):
                                 add = word(number(q[1]), number(m[4]))
-                            elif (q := re.fullmatch(rf"{h}\[{m[3]}\] \+ rd\((.*)\)", m[11])) and (r := re.fullmatch(r"rd\((.*)\)", m[4])) and next_to(r[1], q[1]):
+                            elif (q := re.fullmatch(rf"{h}\[{re.escape(m[3])}\] \+ rd\((.*)\)", m[11])) and (r := re.fullmatch(r"rd\((.*)\)", m[4])) and next_to(r[1], q[1]):
                                 add = f"rd16({r[1]})"
                             if add is not None and h not in add and "t" + m[1][1:] not in add:
                                 out.append(f"{p}add_{what}({m[3]}, {add});")
@@ -220,6 +221,23 @@ def fold(lines):
         out.append(l)
         i += 1
     return out
+
+
+BASES = [0x2B70, 0x2BC8, 0x2C20, 0x2C78, 0x2CD0, 0x2D28, 0x2D80, 0x2DD8, 0x2E30, 0x2E88]
+
+
+def slots(l):
+    """places and speeds of a slot beside x, of the hero and of fixed slots, all as A_field[slot]"""
+    def one(m):
+        a = int(m[2], 16)
+        base = next((b for b in BASES if b <= a < b + 0x58), None)
+        if base is None:
+            return m[0]
+        k = a - base
+        if m[1] == "B":
+            return f"A_{base:04X}[{'HERO' if k == 0 else k if k < 10 else f'0x{k:02X}'}]"
+        return f"A_{base:04X}[{m[3]} + {k if k < 10 else f'0x{k:X}'}]" if k and m[3] else m[0]
+    return re.sub(r"\b(B)_(\w{4})()\b|\b(A)_(\w{4})\[(\w+)\]", lambda m: one([m[0], m[1], m[2], ""] if m[1] else [m[0], m[4], m[5], m[6]]), l)
 
 
 def balanced(s):
@@ -385,6 +403,17 @@ def wrap(items, pad, first):
     return out
 
 
+ENTRIES = {}         # bank $69's table of jumps: address -> the function it leads to
+
+
+def entries(fs):
+    for f in fs:
+        if f.bank == 0x69 and f.pc < 0x4100 and len(f.ins) == 1:
+            ts = {g for v in f.calls.values() for g in v}
+            if len(ts) == 1:
+                ENTRIES[f.pc] = next(iter(ts))
+
+
 def table_notes(lines, f):
     """the routines a table has, beside the call through it"""
     found = {}
@@ -398,7 +427,7 @@ def table_notes(lines, f):
                     for h in getattr(g, "past", ()):
                         for q in h.places:
                             at[q[0]] = g
-                found[t["table"]] = [("f_" + at[pc].id if pc in at else f"{pc:04X}") for pc in t["to"]]
+                found[t["table"]] = [("f_" + (at.get(pc) or ENTRIES[pc]).id if pc in at or pc in ENTRIES else f"{pc:04X}") for pc in t["to"]]
     out = []
     for l in lines:
         m = re.search(r"nth\((0x[0-9A-F]{4}), ", l)
@@ -412,16 +441,18 @@ def table_notes(lines, f):
 
 
 def polish(c, f, names):
-    lines = c.split("\n")
+    lines = [slots(l) for l in c.split("\n")]
     lines = [re.sub(r"0x000([1-9A-F]) \+ (PTR\(B_\w+\))(?=\))", lambda m: f"{m[2]} + {int(m[1], 16)}" if int(m[1], 16) > 1 else m[0], l) for l in lines]
-    for step in (calls, fold, tables, calls, results):
+    for step in (calls, fold, tables, calls, results, plainer):
         lines = step(lines)
     lines = [re.sub(r"0x0001 \+ (PTR\(B_\w+\))(?=\))", r"\1 + 1", l) for l in lines]
     lines = table_notes(lines, f)
-    lines = shorter(prune(lines))
+    lines = prune(lines)
     while len(lines) > 3 and lines[-2] == "    return;":
         del lines[-2]
+    lines = layout(shorter(prune(lines)))
     t = name_ram("\n".join(lines), names)
+    t = re.sub(r"(obj\.speed_[xy]\[[^]]*\] = )0x([89A-F][0-9A-F]);", lambda m: f"{m[1]}{int(m[2], 16) - 256};", t)
     return re.sub(r"\(&(\w+\.\w+)\)\[0\]", r"\1", t)
 
 
@@ -474,6 +505,7 @@ def main():
         return
     fs, names, ram = program(), Names(), ram_names()
     where, roots = units(fs)
+    entries(fs)
     DRAFT.mkdir(parents=True, exist_ok=True)
     for old in DRAFT.glob("*.c"):
         old.unlink()

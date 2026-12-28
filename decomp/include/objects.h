@@ -28,6 +28,12 @@ static inline void add_pair(u8 *high, u8 *low, int value)
     set_pair(high, low, (*high << 8 | *low) + value);
 }
 
+/* the n-th of a table of routines, for the object: what it does in its state, mostly */
+static inline void run_nth(u16 table, u8 n, u8 x)
+{
+    call_at_x(go(nth(table, n)), x);
+}
+
 /* The next step of the animation at `pictures`: pairs of how long and which picture, 0 at the end, where it starts over.
  * True when it has gone on to another picture; animation_ended: at the end. */
 static inline bool animate(u8 x, u16 pictures)
