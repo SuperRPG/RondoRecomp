@@ -3146,6 +3146,7 @@ void wide_frame(Wide *w, Pce *p)
         p->on_entry = on_entry;
         p->on_entry_ctx = w;
     }
+    w->active_changes = true;
     /* outside gameplay the game is as it was; rooms put the changes back as they start */
     undo_old_patches(p);
     if (s != RONDO_PLAYING) set_patches(p, WORLD_PATCHES | OBJECT_PATCHES, false);
@@ -3871,7 +3872,16 @@ bool wide_out(Wide *w, Pce *p)
         if (p->wram[0x100 + sp] == 0x1E && p->wram[0x100 + sp + 1] == 0xFE) return false;
     undo_old_patches(p);
     if (p->on_entry == on_entry) p->on_entry = NULL;
-    if (patches_in(p) & ~wide_debug_skip || w->patched) wide_off(w, p);
+    bool any = w->patched || w->active_changes;
+    for (int i = 0; i < N_PATCHES && !any; i++) {
+        const uint8_t *m = at(p, &patches[i]);
+        any = m && is_in(m, &patches[i]) && memcmp(m, orig_of(&patches[i]), patches[i].len);   /* (a save state's) */
+    }
+    if (any) {
+        objects_on = true;           /* (those of a save state are put right too) */
+        wide_off(w, p);
+    }
+    w->active_changes = false;
     return true;
 }
 
