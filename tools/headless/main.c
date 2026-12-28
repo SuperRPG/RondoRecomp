@@ -26,6 +26,7 @@
 #include "recomp/recomp.h"
 #include "../recomp/capture_script.h"
 #include "util/png.h"
+#include "replay.h"
 #ifdef RONDO_DECOMP
 #include "port.h"
 #endif
@@ -209,7 +210,7 @@ int main(int argc, char **argv)
     int n_save_at = 0;
     struct { long frame; char path[256]; } mem_at[4];   /* --dump-mem: all 256 banks + MPRs */
     int n_mem = 0;
-    const char *load_state = NULL;
+    const char *load_state = NULL, *replay = NULL, *replay_pads = NULL;   /* --replay STATE PADS (replay.h) */
     unsigned long long state_disc = 0;   /* --state-disc HEX: the disc id a state was saved with (rondo.exe's) */
     const char *bram_file = NULL;        /* --bram FILE: backup RAM to start with (a player's bram.bin), not written */
     GameCheats cheats = {0};
@@ -308,6 +309,11 @@ int main(int argc, char **argv)
             save_at[n_save_at].frame = atol(c);
             char *colon = strchr(c, ':');
             snprintf(save_at[n_save_at++].path, sizeof save_at[0].path, "%s", colon ? colon + 1 : "work/s.state");
+        }
+        else if (!strcmp(argv[i], "--replay") && i + 2 < argc) {
+            replay = argv[++i];
+            replay_pads = argv[++i];
+            no_native = true;
         }
         else if (!strcmp(argv[i], "--load-state") && i + 1 < argc) load_state = argv[++i];
         else if (!strcmp(argv[i], "--state-disc") && i + 1 < argc) state_disc = strtoull(argv[++i], NULL, 16);
@@ -468,6 +474,12 @@ int main(int argc, char **argv)
         if (!pce_state_load(&pce, load_state, state_disc, err, sizeof err)) { fprintf(stderr, "load state: %s\n", err); return 1; }
         start_frame = (long)pce.frame;
         printf("state loaded: frame %ld\n", start_frame);
+    }
+    if (replay) {
+        const char *why = replay_start(&pce, replay, replay_pads);
+        if (why) { fprintf(stderr, "replay: %s\n", why); return 1; }
+        start_frame = (long)pce.frame;
+        printf("replaying from the game's frame %u, frame %ld\n", replay_frame(), start_frame);
     }
     game_watch_reset(&gw, &pce);
     moves_reset(&moves);

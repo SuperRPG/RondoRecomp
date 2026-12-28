@@ -54,7 +54,7 @@ set(MUSIC_SOURCES tools/frontend/music.c tools/frontend/music_codecs.c)
 set(MUSIC_INCLUDES third_party/stb_vorbis third_party/dr_libs)
 set_source_files_properties(tools/frontend/music_codecs.c PROPERTIES COMPILE_OPTIONS "-w")
 
-add_executable(rondo_headless tools/headless/main.c runtime/recomp/recomp_none.c tools/frontend/game.c tools/frontend/pausemenu.c tools/frontend/prompt.c
+add_executable(rondo_headless tools/headless/main.c tools/headless/replay.c runtime/recomp/recomp_none.c tools/frontend/game.c tools/frontend/pausemenu.c tools/frontend/prompt.c
   tools/frontend/moves.c tools/frontend/secret.c tools/frontend/torchglow.c tools/frontend/wide.c tools/frontend/titleart.c tools/frontend/subpix.c ${MUSIC_SOURCES})
 target_include_directories(rondo_headless PRIVATE ${MUSIC_INCLUDES})
 target_link_libraries(rondo_headless PRIVATE pce)
@@ -72,7 +72,7 @@ if(RONDO_GEN_DIR AND EXISTS "${RONDO_GEN_DIR}/table.c")
   add_library(rondogen STATIC ${RONDO_GEN_SOURCES})
   target_include_directories(rondogen PUBLIC runtime "${RONDO_GEN_DIR}")
   target_compile_options(rondogen PRIVATE -O1 -w)
-  add_executable(rondo_headless_rc tools/headless/main.c tools/frontend/game.c tools/frontend/pausemenu.c tools/frontend/prompt.c tools/frontend/moves.c
+  add_executable(rondo_headless_rc tools/headless/main.c tools/headless/replay.c tools/frontend/game.c tools/frontend/pausemenu.c tools/frontend/prompt.c tools/frontend/moves.c
     tools/frontend/secret.c tools/frontend/torchglow.c tools/frontend/wide.c tools/frontend/titleart.c tools/frontend/subpix.c ${MUSIC_SOURCES})
   target_include_directories(rondo_headless_rc PRIVATE ${MUSIC_INCLUDES})
   target_link_libraries(rondo_headless_rc PRIVATE pce rondogen)

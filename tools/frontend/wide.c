@@ -2440,7 +2440,7 @@ static int credits_fill(Pce *p)
     const Vdc *d = &p->vdc;
     const uint8_t *r = p->wram;
     int mw = map_w[(d->reg[9] >> 4) & 3], mh = (d->reg[9] & 0x40) ? 64 : 32;
-    if (game_state(p) != RONDO_SCENE || r[AREA] != 0x2E || r[ROOM] != 0x05 || mw != 64 || mh != 64) return 0;
+    if (game_state(p) != RONDO_SCENE || r[AREA] != 0x2E || (r[ROOM] != 0x05 && r[ROOM] != 0x01) || mw != 64 || mh != 64) return 0;
     int grass = 0, full = 0;
     for (int q = 0; q < 64 * VDC_FILL_W; q++) hall_fill[q] = VDC_SIDE_NONE;
     /* (the scene's rows, 0-31: the credits' names are written below them; the grass is the

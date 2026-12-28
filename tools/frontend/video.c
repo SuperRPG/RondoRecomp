@@ -121,19 +121,24 @@ static SDL_Texture *sharp_copy(Video *v, float dw, float dh)
 }
 
 /* Video.zoom: of the picture, the 256 pixels in the middle, as many lines as keep their
- * shape across the whole picture's place (the top and bottom cut alike); part is in the
+ * shape across the whole picture's place (the top and bottom cut alike), but no larger than fills
+ * a 16:9 one: black beside them in a wider one, else too little is left of their height. part is in the
  * texture's pixels, kx of them a picture pixel across and ky down (not the same with Smooth
  * scrolling's src_k). Scaled at the screen's own size, the zoom's uneven pixels are a screen
  * pixel apart, not a picture pixel. */
+static float zoom_by(const Video *v)
+{
+    enum { W_16_9 = 342 };
+    if (!v->zoom || v->src_wide <= 0 || v->src_w <= 256) return 1.0f;
+    return (float)(v->src_w < W_16_9 ? v->src_w : W_16_9) / 256.0f;
+}
 static void zoom_part(const Video *v, SDL_FRect *part)
 {
-    if (!v->zoom || v->src_wide <= 0 || v->src_w <= 256) return;
-    float kx = part->w / (float)v->src_w, ky = part->h / (float)v->src_h;
-    float h = (float)v->src_h * 256.0f / (float)v->src_w;
-    part->x += (float)v->src_wide * kx;
-    part->y += ((float)v->src_h - h) / 2.0f * ky;
-    part->w = 256.0f * kx;
-    part->h = h * ky;
+    float z = zoom_by(v), w = part->w / z, h = part->h / z;
+    part->x += (part->w - w) / 2.0f;
+    part->y += (part->h - h) / 2.0f;
+    part->w = w;
+    part->h = h;
 }
 
 /* The picture's texture for drawing it dw x dh with the chosen filter, and the part of it
@@ -142,7 +147,7 @@ static SDL_Texture *picture(Video *v, const Settings *s, float dw, float dh, SDL
 {
     if (s->filter == FILTER_SHARP) {
         /* (zoomed, the whole factor is for the part shown) */
-        float z = v->zoom && v->src_wide > 0 && v->src_w > 256 ? (float)v->src_w / 256.0f : 1.0f;
+        float z = zoom_by(v);
         SDL_Texture *t = sharp_copy(v, dw * z, dh * z);
         if (t) {
             *part = (SDL_FRect){0, 0, (float)v->sharp_w, (float)v->sharp_h};
