@@ -1792,7 +1792,7 @@ int main(int argc, char **argv)
             const char *names[] = {"menu_main", "menu_video", "menu_controls"};
             for (int i = 0; i < 3; i++) {
                 if (i == 1) { for (int d = 0; d < 4; d++) menu_nav(&m, &set, NAV_DOWN); menu_nav(&m, &set, NAV_OK); }
-                if (i == 2) { menu_nav(&m, &set, NAV_BACK); for (int d = 0; d < 3; d++) menu_nav(&m, &set, NAV_DOWN); menu_nav(&m, &set, NAV_OK); }
+                if (i == 2) { menu_nav(&m, &set, NAV_BACK); for (int d = 0; d < 4; d++) menu_nav(&m, &set, NAV_DOWN); menu_nav(&m, &set, NAV_OK); }
                 video_draw(&video, &set);
                 menu_draw(&m, &set, ren);
                 snprintf(path, sizeof path, "%s/%s.bmp", features_dir, names[i]);
