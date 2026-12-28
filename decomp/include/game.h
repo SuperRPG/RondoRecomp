@@ -34,11 +34,14 @@ u8 left(const char *function, const char *r);
 /* the pointer kept in two bytes of work RAM, the first of them given */
 #define PTR(lo) ((u16)((&(lo))[0] | (&(lo))[1] << 8))
 
-static inline u8 rd(u16 a) { return hu_rd(&G->cpu, a); }
-static inline void wr(u16 a, u8 v) { hu_wr(&G->cpu, a, v); }
-static inline u8 io_rd(u16 a) { return hu_rd(&G->cpu, a); }
-static inline void io_wr(u16 a, u8 v) { hu_wr(&G->cpu, a, v); }
-static inline void io_read(u16 a) { (void)hu_rd(&G->cpu, a); }      /* read for its effect */
+/* The time the original's code took is reckoned from how often the C goes to memory (port.c, config/time.tsv). */
+extern long accesses, transfer_cycles;
+static inline u8 *at_ram(int at) { accesses++; return ram + at; }      /* what B_2750 and A_2750 are */
+static inline u8 rd(u16 a) { accesses++; return hu_rd(&G->cpu, a); }
+static inline void wr(u16 a, u8 v) { accesses++; hu_wr(&G->cpu, a, v); }
+static inline u8 io_rd(u16 a) { accesses++; return hu_rd(&G->cpu, a); }
+static inline void io_wr(u16 a, u8 v) { accesses++; hu_wr(&G->cpu, a, v); }
+static inline void io_read(u16 a) { accesses++; (void)hu_rd(&G->cpu, a); }      /* read for its effect */
 static inline u8 bank_at(int window) { return G->cpu.mpr[window]; }
 static inline void set_bank(int window, u8 bank) { G->cpu.mpr[window] = G->cpu.mpr_buffer = bank; }
 static inline void irq_off(void) { G->cpu.p |= HU_FLAG_I; }
@@ -84,8 +87,9 @@ typedef struct {
 } Place;
 /* takes, gives, kept: registers, bits a x y c z n v. flags: 1 it ends an interrupt. below: how many bytes
    it pulls that those before it pushed */
-typedef struct { const char *name; u8 takes, gives, kept, flags, below; void *code; int calls; } Function;
-/* FN_WAITS: it may wait for the next screen (idle). */
+typedef struct { const char *name; u8 takes, gives, kept, flags, below; void *code; int calls; u16 time, per_access; } Function;
+/* time: in cycles, what the original took for a call; per_access: and for each time it went to memory, in 16ths (config/time.tsv).
+   FN_WAITS: it may wait for the next screen (idle). */
 enum { FN_RTI = 1, FN_IN_C = 2, FN_WAITS = 4 };
 extern const Span spans[];
 extern const Place places[];

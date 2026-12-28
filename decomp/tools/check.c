@@ -356,8 +356,11 @@ int main(int argc, char **argv)
         original_step = on_original;
 #endif
         original_steps = 0;
+        static uint64_t took;                     /* for TIMES: by the original */
+        took = G->cpu.cycles;
         r = f->below ? run_the_rest(pc, in, f->below, f->flags & 1) : f->flags & 1 ? run_interrupt(pc, in) : run_original(pc, in);
         original_steps = 0;
+        took = G->cpu.cycles - took;
     look:
 #ifdef WHY
         original_step = NULL;
@@ -394,8 +397,10 @@ int main(int argc, char **argv)
             TerminateProcess(GetCurrentProcess(), 0);
 #endif
         } else {
+            accesses = transfer_cycles = 0;
             at->run(&mine);
             now_name = "";
+            if (getenv("TIMES") && !idles && !paused) printf("TIME\t%s\t%ld\t%ld\n", f->name, (long)took - transfer_cycles, accesses);
             if (f->flags & FN_RTI) G->cpu.p |= HU_FLAG_I;      /* RTI: the flags of the code it interrupted */
             keep(&B, mine);
             loose = 0;

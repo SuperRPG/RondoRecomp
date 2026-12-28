@@ -48,6 +48,9 @@
 #include "update.h"
 #include "wide.h"
 #ifdef RONDO_DECOMP
+#include "widescreen.h"
+#endif
+#ifdef RONDO_DECOMP
 #include "port.h"
 #endif
 #include "titleart.h"
@@ -259,6 +262,28 @@ static void load_title_art(const char *dir)
                       "built-in map_sides.png");
 }
 
+#ifdef RONDO_DECOMP
+/* (view.h's: smooth scrolling is told whose sprites come) */
+static void building_sprites(int slot) { subpix_sprites_come(&pce, slot); }
+#endif
+
+/* The picture's width, before every frame: with the decompiled game any (widescreen.h), with the original code
+ * what wide.h's changes to it make. */
+static void widen(void)
+{
+#ifdef RONDO_DECOMP
+    bool in_c = pce_native() == decomp_call && wide_out(&wide, &pce);
+    ViewOptions o = {.side = in_c ? wide.want : 0, .keep_centered = !wide.edges, .walls_black = !wide.room_sides,
+                     .near_spawns = wide.near_spawns};
+    view_frame(&pce, &o);
+    if (in_c) {
+        wide_screens(&wide, &pce);
+        return;
+    }
+#endif
+    wide_frame(&wide, &pce);
+}
+
 /* A frame of the game. While rewinding (`live` false) the moves only draw: the frame shown is
  * one already played. */
 static void run_frame_as(bool live)
@@ -266,7 +291,7 @@ static void run_frame_as(bool live)
     /* (the easter egg needs widescreen: its fight is made for the wider picture) */
     if (live) secret_frame(&pce, !ach_hardcore() && wide.want > 0);
     game_fixes(&pce);
-    wide_frame(&wide, &pce);
+    widen();
     subpix_frame(&pce, smooth_on);
     prompt_before_frame(&prompt, &pce);
     moves_before_frame(&moves, &pce, &move_opts, live);
@@ -1468,17 +1493,24 @@ int main(int argc, char **argv)
         /* Gameplay > Reduce slowdown: half a frame of extra CPU time a frame (pce.h; it changes how
          * the game runs: not in hardcore) */
 #ifdef RONDO_DECOMP
-        {   /* the decompiled game (it takes no time, so there is no slowdown to reduce). Its hook for
-             * patches is always in: it has to know of them when it is switched on */
+        {   /* the decompiled game. Its hook for patches is always in: it has to know of them when it is
+             * switched on */
             bool in_c = set.decompiled && !hardcore && !test_mode;
             pce_set_patch_hook(decomp_patched);
             pce_set_native(in_c ? decomp_call : NULL);
+            decomp_in_play_only = true;
+            decomp_slows = !set.reduce_slowdown;
+            view_tell_sprites(building_sprites);
         }
 #endif
         pce_set_extra_cpu(set.reduce_slowdown && !hardcore && !test_mode ? 131 : 0);
-        {   /* widescreen fills the window's shape, up to 16:9 (off in hardcore mode: it changes
-             * the game's code and shows more of the level) */
+        {   /* widescreen fills the window's shape, with the original code up to 16:9 (off in hardcore
+             * mode: it shows more of the level) */
             int ww, wh;
+            int (*extent)(double, double) = wide_extent;
+#ifdef RONDO_DECOMP
+            if (pce_native() == decomp_call) extent = view_extent;
+#endif
             SDL_GetRenderOutputSize(ren, &ww, &wh);
             wide.edges = set.wide_edges;
             wide.room_sides = set.room_sides;
@@ -1486,7 +1518,7 @@ int main(int argc, char **argv)
             wide.near_spawns = set.near_spawns;
             wide.menus = set.wide_menus;
             wide.want = set.widescreen && !hardcore && wh > 0
-                            ? wide_extent((double)ww / (double)wh, video_picture_aspect(&video, &set)) : 0;
+                            ? extent((double)ww / (double)wh, video_picture_aspect(&video, &set)) : 0;
         }
         bool rewinding = false, ran_frame = false;
         if (menu_on_start_screen(&menu)) {

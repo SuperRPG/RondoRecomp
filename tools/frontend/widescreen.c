@@ -14,6 +14,7 @@ enum {
     CAMERA_Y_PAGE = 0x1E8E, GRID = 0x1D00,
     LEFTMOST_PAGE = 0x1EBE, RIGHTMOST_PAGE = 0x1EC6, RIGHTMOST_LOW = 0x1EC7,         /* where the camera may go */
     PLAYING = 5, LEAVING = 3,        /* the state; its substate: the picture scrolls on through a door */
+    GAME_OVER = 7,                   /* (1-3: over the level as it was left) */
     WORLD = 4096,                    /* the level is as wide, and its ends meet */
     SETTLING = 8,                    /* frames after a room's start in which its limits may still be put right */
     EASE = 6,                        /* pixels a frame the picture moves over when the walls change */
@@ -21,6 +22,7 @@ enum {
 
 static Pce *machine;
 static int wanted;                   /* the picture's extra pixels on each side */
+static ViewOptions options;
 
 /* What the picture shows of the room, kept in the game's unused work RAM: it goes with save states. */
 enum { IS_KNOWN = 0x5A };
@@ -41,7 +43,12 @@ static int least(int a, int b) { return a < b ? a : b; }
 static int most(int a, int b) { return a > b ? a : b; }
 static int between(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 
-static bool playing(void) { return wanted > 0 && machine->wram[STATE] == PLAYING; }
+bool view_in_play(const Pce *p)
+{
+    const uint8_t *r = p->wram;
+    return r[STATE] == PLAYING || (r[STATE] == GAME_OVER && r[SUBSTATE] >= 1 && r[SUBSTATE] <= 3);
+}
+static bool playing(void) { return wanted > 0 && view_in_play(machine); }
 
 /* How far left of the game's screen the picture begins, for a room from `left` to `right` as the camera at 0 sees
  * it: the screen in the middle, but no further than the room goes on; a room narrower than the picture stands
@@ -49,6 +56,7 @@ static bool playing(void) { return wanted > 0 && machine->wram[STATE] == PLAYING
 static int side_for(int left, int right)
 {
     int width = 256 + 2 * wanted, from = -wanted;
+    if (options.keep_centered) return wanted;
     if (right - left <= width) from = (left + right - width) / 2;
     else from = between(from, left, right - width);
     return between(-from, 0, 2 * wanted);
@@ -153,6 +161,7 @@ static void camera_moved(bool room_starts)
     view.side_right = 2 * wanted - side;
     view.left = least(side, -left);
     view.right = least(view.side_right, right - 256);
+    view.near = options.near_spawns;
     next.side = side;
     next.x0 = side - view.left;
     next.x1 = side + 256 + view.right;
@@ -175,17 +184,26 @@ static void at_blank(Pce *p)
 
 static u16 cell_at(int x, int y) { return level_cell(machine, x >> 3, y >> 3); }
 
-void view_frame(Pce *p, int side)
+void view_tell_sprites(void (*come)(int slot)) { sprites_come = come; }
+
+int view_extent(double window_aspect, double picture_aspect)
 {
-    bool on = side > 0;
+    int side = (int)((256.0 * window_aspect / picture_aspect - 256.0) / 2.0);
+    return between(side, 0, VDC_WIDE_MAX) & ~1;
+}
+
+void view_frame(Pce *p, const ViewOptions *o)
+{
+    bool on = o->side > 0;
     machine = p;
-    wanted = side;
+    options = *o;
+    wanted = o->side;
     pce_set_blank_hook(on ? at_blank : NULL);
     level_sides(p, on);
     view_camera_moved = on ? camera_moved : NULL;
     view_cell = on ? cell_at : NULL;
     vdc_set_walls_hide(on);
-    vdc_set_walls_mirror(on);
+    vdc_set_walls_mirror(on && !o->walls_black);
     if (!playing()) {
         view = (View){0};
         p->vdc.wide = 0;

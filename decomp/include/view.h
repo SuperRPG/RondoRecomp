@@ -8,6 +8,7 @@ typedef struct {
     bool on;
     int left, right;                 /* how far past the game's 256 pixels the room is shown now */
     int side_left, side_right;       /* and where the picture itself ends (past the room's walls it is black) */
+    bool near;                       /* things are made where the 4:3 game makes them, not past the picture's edge */
 } View;
 extern View view;
 
@@ -53,6 +54,10 @@ static inline void from_the_edge_(u8 *page, u8 *low)
     *page = at >> 8;
     *low = at;
 }
+
+/* The game works on things up to 64 pixels past its screen. Those further out, there for the wide picture only, take
+ * no time from it (game.h, accesses): put it back to what it was before them. */
+#define beyond_the_game(x) (view.on && (AT_X(x) < -64 || AT_X(x) >= 256 + 64))
 
 /* Is it past the picture's sides? In 4:3: is its X outside the 256 pixels, as the game asks with X's high byte. */
 static inline bool out_of_sight(int x) { return x < -view.left || x >= 256 + view.right; }

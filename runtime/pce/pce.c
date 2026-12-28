@@ -313,7 +313,22 @@ static bool creates_entry(uint8_t op)
 static int (*native_call)(Pce *p);
 static void (*patch_hook)(Pce *p, int bank, int off, int len, bool after);
 void pce_set_patch_hook(void (*hook)(Pce *p, int bank, int off, int len, bool after)) { patch_hook = hook; }
-void pce_restored(Pce *p) { if (patch_hook) patch_hook(p, -1, 0, 0, true); }
+/* What native_call has run is done at once, but the machine stands still after it for the time it was to take,
+ * interrupts excepted (and those can owe time in their turn). */
+static struct { int left; uint16_t pc; uint8_t s; } owed[8];
+static int n_owed;
+void pce_restored(Pce *p)
+{
+    n_owed = 0;
+    if (patch_hook) patch_hook(p, -1, 0, 0, true);
+}
+static void owe(const HuC6280 *c, int cycles)
+{
+    if (n_owed == 8) memmove(owed, owed + 1, sizeof owed - sizeof *owed), n_owed--;
+    owed[n_owed].left = cycles;
+    owed[n_owed].pc = c->pc;
+    owed[n_owed++].s = c->s;
+}
 void pce_patch(Pce *p, int bank, int off, const uint8_t *bytes, int len)
 {
     if (!p->page[bank]) return;
@@ -331,6 +346,7 @@ static bool in_raster(const Pce *p)
     return raster_s >= 0;
 }
 void pce_set_native(int (*call)(Pce *p)) { native_call = call; }
+int (*pce_native(void))(Pce *p) { return native_call; }
 
 /* run the CPU (and HLE) up to master clock `end` */
 static void run_until(Pce *p, uint64_t end)
@@ -347,11 +363,20 @@ static void run_until(Pce *p, uint64_t end)
         uint8_t lines = (uint8_t)((p->vdc.irq ? HU_IRQ1 : 0) | (p->timer_irq ? HU_TIRQ : 0));
         c->irq_pending = lines & (uint8_t)~p->irq_disable;
         bool irq = c->irq_pending && !(c->p & HU_FLAG_I);
+        while (n_owed && (c->s > owed[n_owed - 1].s || (c->s == owed[n_owed - 1].s && c->pc != owed[n_owed - 1].pc)))
+            n_owed--;               /* (the game went elsewhere) */
+        if (n_owed && !irq && c->s == owed[n_owed - 1].s) {
+            int n = owed[n_owed - 1].left;
+            if (n > 64) n = 64;     /* (an interrupt can come any time) */
+            if (!(owed[n_owed - 1].left -= n)) n_owed--;
+            advance(p, n * 3);
+            continue;
+        }
         if (p->at_entry && !irq && p->on_entry) p->on_entry(p, p->on_entry_ctx);
         if (p->at_entry && !irq && native_call && !in_raster(p)) {
             int n = native_call(p);
             if (n >= 0) {
-                advance(p, n * 3);
+                if (n) owe(c, n);
                 continue;
             }
         }

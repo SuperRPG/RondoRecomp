@@ -168,7 +168,7 @@ int vdc_fb_shift(void);
  * sprites are drawn beside the 256 pixels meanwhile. NULL for none; the arrays must stay
  * valid while frames are drawn. vdc_row_map_y: the background map's Y (pixels) each
  * displayed line of the last frame was drawn from. */
-#define VDC_SIDE_TILES 12
+#define VDC_SIDE_TILES 37
 #define VDC_SIDE_NONE 0xFFFF
 #define VDC_SIDE_OWN 0x0800   /* an entry with this bit (not a tile bit here) is never flipped */
 #define VDC_SIDE_MAP 0xFFFE   /* the map's own entry there, as it is (not flipped) */

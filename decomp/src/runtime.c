@@ -20,10 +20,17 @@ bool bcd_add_carry(u8 a, u8 b, bool c) { bool k; bcd(0, a, b, c, &k); return k; 
 u8 bcd_sub(u8 a, u8 b, bool c) { bool k; return bcd(1, a, b, c, &k); }
 bool bcd_sub_carry(u8 a, u8 b, bool c) { bool k; bcd(1, a, b, c, &k); return k; }
 
-void tii(u16 from, u16 to, u16 n) { do wr(to++, rd(from++)); while (--n); }
-void tin(u16 from, u16 to, u16 n) { do wr(to, rd(from++)); while (--n); }
-void tia(u16 from, u16 to, u16 n) { u16 k = 0; do wr((u16)(to + (k++ & 1)), rd(from++)); while (--n); }
-void tai(u16 from, u16 to, u16 n) { u16 k = 0; do wr(to++, rd((u16)(from + (k++ & 1)))); while (--n); }
+long accesses, transfer_cycles;
+static void transferred(u16 n)
+{
+    long bytes = n ? n : 0x10000;
+    accesses -= 2 * bytes;
+    transfer_cycles += 17 + 6 * bytes;
+}
+void tii(u16 from, u16 to, u16 n) { u16 k = n; do wr(to++, rd(from++)); while (--k); transferred(n); }
+void tin(u16 from, u16 to, u16 n) { u16 k = n; do wr(to, rd(from++)); while (--k); transferred(n); }
+void tia(u16 from, u16 to, u16 n) { u16 k = 0, m = n; do wr((u16)(to + (k++ & 1)), rd(from++)); while (--m); transferred(n); }
+void tai(u16 from, u16 to, u16 n) { u16 k = 0, m = n; do wr(to++, rd((u16)(from + (k++ & 1)))); while (--m); transferred(n); }
 
 /* ---- which function is where ------------------------------------------------------------ */
 

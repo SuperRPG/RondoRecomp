@@ -46,7 +46,9 @@ void f_72_8000_9c8f(void)
         B_20DA = ++at;
         if (A_2A68[x] == 0 || (A_2B18[x] & FLASHING && !((x ^ B_2032) & 1))) continue;
         B_20D9 = x;
+        long spent = accesses;
         if (f_72_8066_b1f5(x)) return;
+        if (table_full || beyond_the_game(x)) accesses = spent;
     }
     if (table_full || B_2017 == 0) return;
     for (int left = B_2017; left >= 0; left--)

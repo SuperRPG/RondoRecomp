@@ -3,7 +3,7 @@
     python decomp/tools/check.py <game.cue> [--only FUNCTION] [--part NAME] [--show N] [--quick N] [--build] [--learn]
     python decomp/tools/check.py <game.cue> --why FUNCTION...
 
---quick N: only N states of a function in each part. --learn: registers.tsv gets what was found out about registers (program.py's
+--quick N: only N states of a function in each part. --times: time.tsv gets how long the original's functions took. --learn: registers.tsv gets what was found out about registers (program.py's
 registers()); program.py and lift.py --write come next, and then another check. JOBS at a time (10). Results: work/decomp/check/<part>.txt, all together in work/decomp/check.tsv."""
 import os
 import re
@@ -100,6 +100,35 @@ def learn(found):
     print(len(new), "new facts about registers:", *(f"{f} {what} {r}" for f, what, r in sorted(new)[:12]))
 
 
+def times(rows):
+    """writes decomp/config/time.tsv from (name, cycles, accesses): a time for the call and one for each access, for functions that
+    take a while and that lift.py's usual ones don't fit"""
+    from lift import USUAL_TIME, Names
+    from program import program
+    label = Names()
+    ids = {label.function(f): f.id for f in program()}
+    base, per = (int(v) for v in USUAL_TIME.split(","))
+    by, out = {}, []
+    for name, took, n in rows:
+        by.setdefault(name, []).append((took, n))
+    off = lambda b, p, q: sum(abs(t - b - n * p / 16) for t, n in q)
+    for name, q in sorted(by.items(), key=lambda r: ids[r[0]]):
+        total = sum(t for t, n in q)
+        if max(t for t, n in q) < 400 or off(base, per, q) < total * 0.15:
+            continue
+        # the line that is the least off, through the calls with the fewest and the most accesses' surroundings
+        rates = sorted({min(65535, round(16 * t / n)) for t, n in q if n} | {0, per})
+        best = None
+        for p in rates[::max(1, len(rates) // 24)]:
+            rest = sorted(t - n * p / 16 for t, n in q)
+            b = min(65535, max(0, round(rest[len(rest) // 2])))
+            if best is None or off(b, p, q) < best[0]:
+                best = off(b, p, q), b, p
+        out.append(f"{ids[name]}\t{best[1]}\t{best[2]}\n")
+    (ROOT / "decomp/config/time.tsv").write_text("# how long the original's functions take (check.py --times): cycles a call, and 16ths of one for each access to memory by address\n" + "".join(out), newline="\n")
+    print(len(out), "functions' times written")
+
+
 def main():
     args = sys.argv[1:]
     opt = lambda n: args[args.index(n) + 1] if n in args else None
@@ -118,6 +147,8 @@ def main():
             for text in pool.map(why, args[args.index("--why") + 1:]):
                 print(text, "\n")
         return
+    if "--times" in args:
+        os.environ["TIMES"] = "1"
     n = build()
     if "--build" in args:
         print(n, "files compiled")
@@ -128,11 +159,13 @@ def main():
     with ThreadPoolExecutor(JOBS) as pool:
         got = list(pool.map(run_part, [(args[0], p, opt("--only"), opt("--quick") or 0) for p in want]))
     tried, failed, stuck, hang, note, ended = Counter(), Counter(), Counter(), Counter(), {}, []
-    unknown, learned = 0, set()
+    unknown, learned, took = 0, set(), []
     for part, text in got:
         for line in text.split("\n"):
             q = line.split("\t")
-            if q[0] == "HANG":
+            if q[0] == "TIME":
+                took.append((q[1], int(q[2]), int(q[3])))
+            elif q[0] == "HANG":
                 hang[q[1]] += 1
                 note.setdefault(q[1], f"{part}: hangs or crashes at state {q[2]}")
             elif q[0] == "ENDED":
@@ -161,6 +194,8 @@ def main():
     (WORK / "check.tsv").write_text("".join(f"{m}\t{tried[m]}\t{failed[m]}\t{stuck[m]}\t{hang[m]}\t{note.get(m, '')}\n" for m in names))
     if "--learn" in args:
         learn(learned)
+    if took:
+        times(took)
     from lift import Names
     from program import program
     label = Names()

@@ -108,6 +108,12 @@ void wide_frame(Wide *w, Pce *p);
  * widescreen). Leaves the next frame at 4:3. */
 void wide_off(Wide *w, Pce *p);
 
+/* With the decompiled game (widescreen.h), which shows play as wide as the window by itself: wide_out takes every
+ * game change out (false: not at this frame, code of ours is running); wide_screens shows the menus, the continue
+ * screen and the ending wide, at any width. */
+bool wide_out(Wide *w, Pce *p);
+void wide_screens(Wide *w, Pce *p);
+
 /* Diagnostics: one line per game change (bank:offset, in / out / other code). */
 int wide_report(Pce *p, char *out, int n);
 

@@ -84,7 +84,7 @@ static void make_one(u16 first, u16 record, int from, int to, u8 x)
 static void make_within_reach(bool room_starts, u8 x)
 {
     u8 *v = VIEW_RAM;
-    int from = camera() - BEHIND - view.left, to = camera() + AHEAD + view.right;
+    int from = camera() - BEHIND - (view.near ? 0 : view.left), to = camera() + AHEAD + (view.near ? 0 : view.right);
     int had_from = (s16)(v[FROM] | v[FROM + 1] << 8), had_to = v[TO] | v[TO + 1] << 8;
     if (!room_starts && (v[KNOWN] != IS_KNOWN || v[ROOM] != B_2083)) {        /* the picture has just become wide */
         had_from = camera() - BEHIND;

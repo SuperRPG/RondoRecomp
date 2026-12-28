@@ -136,7 +136,7 @@ int main(int argc, char **argv)
     static long lines[9];
     static int16_t out[4096];
     for (int i = 0; i < frames && logic < n_pads; i++) {
-        view_frame(&m, side);
+        view_frame(&m, &(ViewOptions){.side = side});
         pce_run_frame(&m);
         pce_audio_render(&m, out, 737);
         bool playing = m.wram[0x30] == 5 && (m.wram[0x31] == 1 || getenv("ALL"));

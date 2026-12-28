@@ -1620,6 +1620,10 @@ def for_wide(f, c, found):
 WIDE_PLACES = [r.split("\t") for r in (Path(__file__).resolve().parents[1] / "config/wide.tsv").read_text().split("\n") if r and r[0] != "#"]
 
 
+TIMES = Path(__file__).resolve().parents[1] / "config/time.tsv"      # by check.py --times
+USUAL_TIME = "12, 70"
+
+
 def write(fs, names, out, files=16):
     """All functions as C files in `out`, with game.h's tables of which is where. For one that isn't lifted,
     a stub that runs the original."""
@@ -1663,7 +1667,7 @@ def write(fs, names, out, files=16):
     if lost := [r for r in WIDE_PLACES if tuple(r) not in found and r[0] not in by_hand]:
         raise SystemExit(f"wide.tsv: not in the code: {lost}")
     heads = ['/* written by lift.py --write */', '#pragma once', '#include "game.h"', ""]
-    heads += [f"#define {k}_{a:04X} {f'ram[0x{a & 0x1FFF:04X}]' if k == 'B' else f'(ram + 0x{a & 0x1FFF:04X})'}" for k, a in sorted(used)]
+    heads += [f"#define {k}_{a:04X} {f'(*at_ram(0x{a & 0x1FFF:04X}))' if k == 'B' else f'at_ram(0x{a & 0x1FFF:04X})'}" for k, a in sorted(used)]
     heads.append("#define call_at(at) ((void)call_regs(at, (Regs){0}))")
     for q in sorted(forms):
         heads.append(f"#define call_at_{q}(at, {', '.join('v' + r for r in q)}) ((void)call_regs(at, (Regs){{{', '.join(f'.{r} = v{r}' for r in q)}}}))")
@@ -1689,11 +1693,12 @@ def write(fs, names, out, files=16):
         more = bool(new)
     order = {f: n for n, f in enumerate(fs)}
     calls = []
+    times = {r[0]: f"{r[1]}, {r[2]}" for r in (q.split("\t") for q in TIMES.read_text().split("\n") if q and q[0] != "#")} if TIMES.exists() else {}
     for n, f in enumerate(fs):
         ret, ptrs, args = form(f)
         first = len(calls)
         calls += sorted({order[g] for ts in [*f.calls.values(), *f.targets.values()] for g in ts if g in order})
-        rows.append(f'    {{"{names.function(f)}", {bits(f.uses)}, {bits(set(f.out) | {r for r, v in f.known.items() if r in f.maydef and v[0] in "kmin"})}, {bits(f.kept)}, {int(f.interrupts) | (n in lifted) * 2 | (f in waits) * 4}, {f.pulls}, (void *){names.function(f)}, {first}}},')
+        rows.append(f'    {{"{names.function(f)}", {bits(f.uses)}, {bits(set(f.out) | {r for r, v in f.known.items() if r in f.maydef and v[0] in "kmin"})}, {bits(f.kept)}, {int(f.interrupts) | (n in lifted) * 2 | (f in waits) * 4}, {f.pulls}, (void *){names.function(f)}, {first}, {times.get(f.id, USUAL_TIME)}}},')
         for j, p in enumerate(f.places):
             code = [(pc, b) for pc, b in f.raw[p]["ins"] if pc >> 13 == p[0] >> 13]
             sp = []
@@ -1716,7 +1721,7 @@ def write(fs, names, out, files=16):
     twice = [k for k, v in twice.items() if v > 1]
     save("glue.c", "\n".join(['#include "lifted.h"', "", "#ifdef CHECK", "#define LOST(q) r->q = LEFTOVER(q)", "#else", "#define LOST(q) (void)0      /* nobody is known to want it: as it was */", "#endif", "", *glue, "", "const Span spans[] = {", *(f"    {{0x{o & 0xFFFF:04X}, {l}}}," for o, l in spans), "};", "",
                               "const Place places[] = {", *(f"    {{0x{pc:04X}, {s}, {m}, {n}, 0x{b:02X}, 0x{h:016X}ull, {g}}}," for pc, s, m, n, h, g, b in places), "};",
-                              f"const int n_places = {len(places)}, n_functions = {len(fs)};", "const Function functions[] = {", *rows, f'    {{"", 0, 0, 0, 0, 0, 0, {len(calls)}}}', "};",
+                              f"const int n_places = {len(places)}, n_functions = {len(fs)};", "const Function functions[] = {", *rows, f'    {{"", 0, 0, 0, 0, 0, 0, {len(calls)}, 0, 0}}', "};",
                               "const u16 calls[] = {", *("    " + ", ".join(map(str, calls[k:k + 20])) + "," for k in range(0, len(calls), 20)), "};", ""]))
     print(len(lifted), "of", len(fs), "functions written to", out, "; same code in two functions:", len(twice), [hex(k[0]) for k in twice[:8]])
 

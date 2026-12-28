@@ -99,6 +99,7 @@ void pce_set_extra_at_blank(bool on);
 /* Routines of the game in C (host setting): asked at each dispatch point, runs the one at the PC and
  * returns from it: the CPU cycles it took, or -1: none there. NULL: the game's own code only. */
 void pce_set_native(int (*call)(Pce *p));
+int (*pce_native(void))(Pce *p);
 /* The host's changes to the game's code and tables (widescreen, fixes): `bytes` at `off` in
  * `bank`. All go through here, so that compiled forms of that code know: `hook` (NULL: none) is
  * called before and after. */

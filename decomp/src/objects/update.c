@@ -67,6 +67,8 @@ void f_70_A000_d30f(u8 *r_y)
     u8 y = 0;
     for (u8 x = FIRST; x < SLOTS; x++) {
         if (A_2750[x] == 0) continue;
+        bool free_of_time = beyond_the_game(x);
+        long spent = accesses;
         if (A_27A8[x] != 0) {
             if (!(A_30F0[x] & FIXED)) move_with_background(x);
             if (A_27A8[x] != 0 && !works(x)) continue;
@@ -74,6 +76,7 @@ void f_70_A000_d30f(u8 *r_y)
         Regs r = call_regs(0xA313, (Regs){.x = x});
         x = r.x;
         y = r.y;
+        if (free_of_time) accesses = spent;
     }
     if ((B_208B & 3) == 0) {
         /* one sound of ten (or none) every fourth frame */

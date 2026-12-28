@@ -3069,6 +3069,45 @@ static void shift_only(Wide *w, Pce *p)
     w->shift = shift;
 }
 
+static bool menu_wide(Wide *w, Pce *p, uint8_t s, int ext)
+{
+    /* menus (title, file select): wide once the sides have filled for a few frames in a
+     * row; then kept, with the last sides that filled, through a while they do not (a page
+     * of the menu sliding over: its frames reach the edges), so it does not flick back */
+    bool menu = false;
+    if (w->menus && (s == RONDO_TITLE || s == RONDO_SAVE_MENU || s == RONDO_GAME_OVER)) {
+        bool good = menu_sides(p, ext);
+        if (good) {
+            w->menu_good = w->menu_good < MENU_FRAMES ? w->menu_good + 1 : MENU_FRAMES;
+            /* (the continue screen comes straight from the wide level: wide at once, not
+             * after MENU_FRAMES of 4:3) */
+            if (s == RONDO_GAME_OVER) w->menu_good = MENU_FRAMES;
+            w->menu_bad = 0;
+        } else if (w->menu_good >= MENU_FRAMES && ++w->menu_bad > MENU_HOLD) {
+            w->menu_good = 0;
+        } else if (w->menu_good < MENU_FRAMES) {
+            w->menu_good = 0;
+        }
+        menu = w->menu_good >= MENU_FRAMES;
+    } else {
+        w->menu_good = w->menu_bad = 0;
+    }
+    return menu;
+}
+
+static void menu_slides(Wide *w, bool menu)
+{
+    /* a menu sliding over to another page (its scroll moved in the last few frames): the
+     * pages themselves across the whole picture (vdc_set_side_real) */
+    {
+        int bxr = vdc_row_scroll()[0];
+        if (bxr != w->menu_bxr) w->menu_moved = 0;
+        else if (w->menu_moved < 255) w->menu_moved++;
+        w->menu_bxr = bxr;
+    }
+    vdc_set_side_real(menu && w->menu_moved < 4);
+}
+
 void wide_frame(Wide *w, Pce *p)
 {
     if (p->frame != moon_frame + 1) moon_jumped = true;   /* (a save state or rewind: moon_at_build) */
@@ -3236,27 +3275,8 @@ void wide_frame(Wide *w, Pce *p)
     hit_patches(p, show);
     far_patches(p, show);
     remove_patch(p, show);
-    /* menus (title, file select): wide once the sides have filled for a few frames in a
-     * row; then kept, with the last sides that filled, through a while they do not (a page
-     * of the menu sliding over: its frames reach the edges), so it does not flick back */
-    bool menu = false;
-    if (!show && want && w->menus && (s == RONDO_TITLE || s == RONDO_SAVE_MENU || s == RONDO_GAME_OVER)) {
-        bool good = menu_sides(p, ext);
-        if (good) {
-            w->menu_good = w->menu_good < MENU_FRAMES ? w->menu_good + 1 : MENU_FRAMES;
-            /* (the continue screen comes straight from the wide level: wide at once, not
-             * after MENU_FRAMES of 4:3) */
-            if (s == RONDO_GAME_OVER) w->menu_good = MENU_FRAMES;
-            w->menu_bad = 0;
-        } else if (w->menu_good >= MENU_FRAMES && ++w->menu_bad > MENU_HOLD) {
-            w->menu_good = 0;
-        } else if (w->menu_good < MENU_FRAMES) {
-            w->menu_good = 0;
-        }
-        menu = w->menu_good >= MENU_FRAMES;
-    } else {
-        w->menu_good = w->menu_bad = 0;
-    }
+    bool menu = !show && want ? menu_wide(w, p, s, ext) : false;
+    if (show || !want) w->menu_good = w->menu_bad = 0;
     /* a room kept 4:3 in play: mirrored beside it, fading out (room_sides; Video > Room
      * sides) */
     bool walls = !show && !menu && want && w->room_sides && s == RONDO_PLAYING && mw >= 1 && room_sides(p, sky_room(r));
@@ -3274,15 +3294,7 @@ void wide_frame(Wide *w, Pce *p)
         vdc_set_extra_sprites(n_band ? band_spr : NULL, n_band);
     }
     vdc_set_map_patch(walls && room_patched ? room_patch : NULL);
-    /* a menu sliding over to another page (its scroll moved in the last few frames): the
-     * pages themselves across the whole picture (vdc_set_side_real) */
-    {
-        int bxr = vdc_row_scroll()[0];
-        if (bxr != w->menu_bxr) w->menu_moved = 0;
-        else if (w->menu_moved < 255) w->menu_moved++;
-        w->menu_bxr = bxr;
-    }
-    vdc_set_side_real(menu && w->menu_moved < 4);
+    menu_slides(w, menu);
     /* the ending's credits: wide, the map as it is with the grass filled (credits_fill) */
     int ending = !show && !menu && !walls && want ? credits_fill(p) : 0;
     bool credits = ending != 0;
@@ -3850,4 +3862,38 @@ int wide_report(Pce *p, char *out, int n)
         used += snprintf(out + used, (size_t)(n - used), "  %02X:%04X %-10s %s\n", q->bank, q->off, st, q->what);
     }
     return used;
+}
+
+bool wide_out(Wide *w, Pce *p)
+{
+    if (p->cpu.mpr[7] == 0x00 && p->cpu.pc >= 0xFA00) return false;   /* (as wide_frame: still in code of ours) */
+    for (int sp = p->cpu.s + 1; sp < 0xFF; sp++)
+        if (p->wram[0x100 + sp] == 0x1E && p->wram[0x100 + sp + 1] == 0xFE) return false;
+    undo_old_patches(p);
+    if (p->on_entry == on_entry) p->on_entry = NULL;
+    if (patches_in(p) & ~wide_debug_skip || w->patched) wide_off(w, p);
+    return true;
+}
+
+void wide_screens(Wide *w, Pce *p)
+{
+    uint8_t s = game_state(p);
+    int ext = w->want;
+    /* (demos are played 4:3: see wide_frame) */
+    bool want = ext > 0 && s != RONDO_TITLE && s != RONDO_PLAYING;
+    bool menu = want && menu_wide(w, p, s, ext);
+    if (!want) w->menu_good = w->menu_bad = 0;
+    int ending = want && !menu ? credits_fill(p) : 0;
+    vdc_set_side_tiles(menu ? side_l : NULL, menu ? side_r : NULL);
+    vdc_set_hide_corner(menu || (want && (s == RONDO_SAVE_MENU || s == RONDO_GAME_OVER)));
+    menu_slides(w, menu);
+    vdc_set_map_fill(ending ? hall_fill : NULL);
+    w->zoom = ending == ENDING_ZOOM;
+    if (s == RONDO_PLAYING) return;
+    if (!menu && !ending) ext = 0;
+    p->vdc.wide = w->active = ext;
+    p->vdc.wide_x0 = 0;
+    p->vdc.wide_x1 = 256 + 2 * ext;
+    w->shift = 0;
+    vdc_set_wide_shift(0);
 }
