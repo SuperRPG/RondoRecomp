@@ -451,6 +451,9 @@ void vdc_set_sprite_move(int pattern_lo, int pattern_hi, int dx)
     move_dx = dx;
 }
 
+static VdcSideSource side_source;
+void vdc_set_side_source(VdcSideSource source) { side_source = source; }
+
 /* x0: screen x of out[0] (negative in widescreen) */
 static void render_bg(Vdc *d, int y, int x0, int w, uint16_t *out, int line)
 {
@@ -471,7 +474,19 @@ static void render_bg(Vdc *d, int y, int x0, int w, uint16_t *out, int line)
     const uint16_t *sl = sides ? &side_left[(py >> 3) * VDC_SIDE_TILES] : NULL;
     const uint16_t *sr = sides ? &side_right[(py >> 3) * VDC_SIDE_TILES] : NULL;
     const uint16_t *own_map = map;
+    VdcSideLine beside;
+    bool from_source = side_source && x0 < 0 && side_source(d, line, bxr, py, &beside);
     for (int x = 0; x < w; x++) {
+        if (from_source && (x0 + x < 0 || x0 + x >= 256)) {
+            int at = x0 + x - beside.x;
+            uint16_t c = at >= 0 && at >> 3 < beside.n ? beside.cells[at >> 3] : VDC_SIDE_NONE;
+            uint32_t base = ((uint32_t)(c & 0x7FF) * 16 + (uint32_t)beside.row) & 0x7FFF;
+            uint16_t p01 = d->vram[base], p23 = d->vram[(base + 8) & 0x7FFF];
+            int bit = 7 - (at & 7);
+            int v = ((p01 >> bit) & 1) | ((p01 >> (8 + bit)) & 1) << 1 | ((p23 >> bit) & 1) << 2 | ((p23 >> (8 + bit)) & 1) << 3;
+            out[x] = v && c != VDC_SIDE_NONE ? (uint16_t)((c >> 12) << 4 | v) : 0;
+            continue;
+        }
         int px = (sx + x) & (mw * 8 - 1);
         /* (side VRAM: beyond the original 256 pixels on its side, map and tiles from it) */
         const uint16_t *v = d->vram;

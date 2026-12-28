@@ -313,6 +313,7 @@ static bool creates_entry(uint8_t op)
 static int (*native_call)(Pce *p);
 static void (*patch_hook)(Pce *p, int bank, int off, int len, bool after);
 void pce_set_patch_hook(void (*hook)(Pce *p, int bank, int off, int len, bool after)) { patch_hook = hook; }
+void pce_restored(Pce *p) { if (patch_hook) patch_hook(p, -1, 0, 0, true); }
 void pce_patch(Pce *p, int bank, int off, const uint8_t *bytes, int len)
 {
     if (!p->page[bank]) return;
@@ -455,6 +456,9 @@ void pce_audio_render(Pce *p, int16_t *out, int frames)
 static int extra_lines;
 void pce_set_extra_cpu(int lines) { extra_lines = lines < 0 ? 0 : lines > 263 ? 263 : lines; }
 
+static void (*blank_hook)(Pce *p);
+void pce_set_blank_hook(void (*hook)(Pce *p)) { blank_hook = hook; }
+
 static bool extra_at_blank;
 void pce_set_extra_at_blank(bool on) { extra_at_blank = on; }
 
@@ -501,6 +505,7 @@ void pce_run_frame(Pce *p)
             /* vertical blank half a line in, after the raster compare's interrupt has read
              * the status (vdc_vblank) */
             run_until(p, p->master + PCE_MASTER_PER_LINE / 2);
+            if (blank_hook) blank_hook(p);
             vdc_vblank(&p->vdc);
             if (extra_lines && extra_at_blank) run_free(p, 4 * extra_lines * PCE_MASTER_PER_LINE);
         }

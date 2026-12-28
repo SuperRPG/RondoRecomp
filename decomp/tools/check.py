@@ -27,16 +27,18 @@ RUNTIME = """runtime/cpu/huc6280.c runtime/cpu/huc6280_info.c runtime/pce/pce.c 
 
 def build(why=False, tool="check"):
     """the checker; `why`: with every entry recorded, for --why. Or another tool, with the C as the port runs it"""
-    obj = WORK / ("obj_why" if why else "obj" if tool == "check" else "obj_port")
+    wide = tool == "tour"
+    obj = WORK / ("obj_why" if why else "obj" if tool == "check" else "obj_wide" if wide else "obj_port")
     obj.mkdir(exist_ok=True)
     exe = WORK / "bin" / ("why.exe" if why else f"{tool}.exe")
     flags = ["-O1", "-w", "-Iruntime", "-Ithird_party/lzma", "-Idecomp/include", f"-I{LIFTED}", "-I" + str(WORK / "gen")]
     flags += ["-DCHECK"] if tool == "check" else []
+    flags += ["-Itools/frontend"] if wide else ["-DPCE_FB_MAX_W=512"]      # (as the recorded states have it)
     flags += ["-DWHY"] if why else []
     newest = lambda *fs: max(Path(f).stat().st_mtime for f in fs)
     game = newest(ROOT / "decomp/include/game.h", *(ROOT / "runtime").rglob("*.h"))
     todo, objs = [], []
-    for f in [ROOT / r for r in RUNTIME + [f"decomp/tools/{tool}.c"]] + sorted(LIFTED.glob("*.c")) + [p for p in sorted((ROOT / "decomp/src").rglob("*.c")) if p.name != "runtime.c"]:
+    for f in [ROOT / r for r in RUNTIME + [f"decomp/tools/{tool}.c"] + (["tools/frontend/level.c"] if wide else [])] + sorted(LIFTED.glob("*.c")) + [p for p in sorted((ROOT / "decomp/src").rglob("*.c")) if p.name != "runtime.c"]:
         o = obj / (f.stem + ".o")
         objs.append(o)
         need = max(game, newest(f), newest(LIFTED / "lifted.h") if f.parent == LIFTED or "decomp" in f.parts else 0)

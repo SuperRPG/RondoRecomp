@@ -12,6 +12,7 @@
 #include <string.h>
 
 #include "pce/state.h"
+#include "game.h"
 #include "port.h"
 #include "recomp/recomp.h"
 #include "util/png.h"

@@ -1,0 +1,20 @@
+/* The level as the area's data in memory describes it, whether the game has drawn it yet or not: a
+ * widened picture's background comes from here, however wide it is. */
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "pce/pce.h"
+
+/* The background map's entry for the 8-pixel cell at column cx, row cy of the level (each 0-511: 4096
+ * pixels, 16 screens a side), or VDC_SIDE_NONE: no screen there, or no level in memory. */
+uint16_t level_cell(const Pce *p, int cx, int cy);
+
+/* From now on (off: no longer) the lines of a widened picture take their sides from the level, each from
+ * the scroll layer the game shows on it. */
+void level_sides(Pce *p, bool on);
+
+/* Diagnostics: the layer each line of the last picture was taken from (LEVEL_MAP: the map in VRAM). */
+enum { LEVEL_MAP = -1 };
+const int8_t *level_line_layers(void);

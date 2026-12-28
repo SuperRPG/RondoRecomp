@@ -1,6 +1,7 @@
 /* Save states and rewind. See state.h. */
 #include "state.h"
 
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -10,7 +11,23 @@
 #define STATE_MAGIC "RRSTATE"
 #define STATE_FORMAT 1
 
+/* In a file the picture (all zero there) keeps the 512 pixels a line it had to 1.6, so that states go
+ * from one version to the other. */
+#define FILE_FB_W 512
+enum {
+    FB_END = offsetof(Pce, vdc.fb) + FILE_FB_W * PCE_FB_MAX_H * 4,
+    FB_MORE = (PCE_FB_MAX_W - FILE_FB_W) * PCE_FB_MAX_H * 4,
+    FILE_SIZE = sizeof(Pce) - FB_MORE,
+};
+
 size_t pce_state_size(void) { return sizeof(Pce); }
+size_t pce_state_packed_size(void) { return FILE_SIZE; }
+void pce_state_pack(uint8_t *snap) { memmove(snap + FB_END, snap + FB_END + FB_MORE, sizeof(Pce) - FB_END - FB_MORE); }
+void pce_state_unpack(uint8_t *snap)
+{
+    memmove(snap + FB_END + FB_MORE, snap + FB_END, sizeof(Pce) - FB_END - FB_MORE);
+    memset(snap + FB_END, 0, FB_MORE);
+}
 
 /* Host-side fields: not part of the emulated machine. */
 static void clear_host_fields(Pce *q)
@@ -95,6 +112,7 @@ void pce_state_restore(Pce *p, const uint8_t *in)
     p->on_entry_ctx = keep.on_entry_ctx;
     /* memory changed behind the recompiler's back: its code checks must be redone */
     recomp_invalidate();
+    pce_restored(p);
 }
 
 /* ---- XOR-delta codec ------------------------------------------------------------------ */
@@ -193,6 +211,8 @@ bool pce_state_save(const Pce *p, const char *path, uint64_t disc_id, char *err,
     bool ok = false;
     if (snap && zero && code) {
         pce_state_capture(p, snap);
+        pce_state_pack(snap);
+        n = FILE_SIZE;
         StateHeader h;
         memset(&h, 0, sizeof h);
         memcpy(h.magic, STATE_MAGIC, sizeof STATE_MAGIC);
@@ -222,7 +242,7 @@ bool pce_state_load(Pce *p, const char *path, uint64_t disc_id, char *err, int e
     StateHeader h;
     bool ok = fread(&h, sizeof h, 1, f) == 1 && !memcmp(h.magic, STATE_MAGIC, sizeof STATE_MAGIC);
     if (!ok) { fclose(f); snprintf(err, (size_t)err_len, "not a RondoRecomp save state"); return false; }
-    if (h.format != STATE_FORMAT || h.state_size != sizeof(Pce)) {
+    if (h.format != STATE_FORMAT || h.state_size != FILE_SIZE) {
         fclose(f);
         snprintf(err, (size_t)err_len, "saved by a different version of RondoRecomp");
         return false;
@@ -233,7 +253,8 @@ bool pce_state_load(Pce *p, const char *path, uint64_t disc_id, char *err, int e
     ok = snap && code && fread(code, 1, h.code_len, f) == h.code_len;
     fclose(f);
     if (ok) {
-        delta_apply(snap, n, code, h.code_len);
+        delta_apply(snap, FILE_SIZE, code, h.code_len);
+        pce_state_unpack(snap);
         pce_state_restore(p, snap);
     } else {
         snprintf(err, (size_t)err_len, "cannot read %s", path);

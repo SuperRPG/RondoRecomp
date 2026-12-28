@@ -47,6 +47,9 @@
 #include "savesync.h"
 #include "update.h"
 #include "wide.h"
+#ifdef RONDO_DECOMP
+#include "port.h"
+#endif
 #include "titleart.h"
 #include "title_art_data.h"
 #include "secret.h"
@@ -1464,6 +1467,14 @@ int main(int argc, char **argv)
                                   set.sticky_stairs && !hardcore && !test_mode};
         /* Gameplay > Reduce slowdown: half a frame of extra CPU time a frame (pce.h; it changes how
          * the game runs: not in hardcore) */
+#ifdef RONDO_DECOMP
+        {   /* the decompiled game (it takes no time, so there is no slowdown to reduce). Its hook for
+             * patches is always in: it has to know of them when it is switched on */
+            bool in_c = set.decompiled && !hardcore && !test_mode;
+            pce_set_patch_hook(decomp_patched);
+            pce_set_native(in_c ? decomp_call : NULL);
+        }
+#endif
         pce_set_extra_cpu(set.reduce_slowdown && !hardcore && !test_mode ? 131 : 0);
         {   /* widescreen fills the window's shape, up to 16:9 (off in hardcore mode: it changes
              * the game's code and shows more of the level) */

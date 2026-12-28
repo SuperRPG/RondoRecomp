@@ -138,6 +138,9 @@ static const Item GAMEPLAY_ITEMS[] = {
     TOGGLE("Start screen at launch", start_screen, MENU_SETTINGS_CHANGED),
     TOGGLE("8-way whip and doves", eight_way, MENU_SETTINGS_CHANGED),
     TOGGLE("Limp whip", limp_whip, MENU_SETTINGS_CHANGED),
+#ifdef RONDO_DECOMP
+    TOGGLE("Decompiled code", decompiled, MENU_SETTINGS_CHANGED),
+#endif
     TOGGLE("Reduce slowdown", reduce_slowdown, MENU_SETTINGS_CHANGED),
     TOGGLE("Sticky stairs", sticky_stairs, MENU_SETTINGS_CHANGED),
     TOGGLE("Run", run, MENU_SETTINGS_CHANGED),

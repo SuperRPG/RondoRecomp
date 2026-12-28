@@ -23,6 +23,9 @@
 #include "recomp/recomp.h"
 #include "../recomp/capture_script.h"
 #include "util/png.h"
+#ifdef RONDO_DECOMP
+#include "port.h"
+#endif
 
 typedef struct { long frame; int len; uint8_t mask; } Press;
 
@@ -255,6 +258,12 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--misses") && i + 1 < argc) misses_path = argv[++i];
         else if (!strcmp(argv[i], "--verify") && i + 1 < argc) verify = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--no-native")) no_native = true;
+#ifdef RONDO_DECOMP
+        else if (!strcmp(argv[i], "--decomp")) {   /* the decompiled game (decomp/) */
+            pce_set_native(decomp_call);
+            pce_set_patch_hook(decomp_patched);
+        }
+#endif
         else if (!strcmp(argv[i], "--script")) use_script = true;
         else if (!strcmp(argv[i], "--mute-cd")) mute_cd = true;
         else if (!strcmp(argv[i], "--ram") && i + 1 < argc) {

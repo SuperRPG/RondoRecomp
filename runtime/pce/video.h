@@ -5,7 +5,9 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define PCE_FB_MAX_W 512
+#ifndef PCE_FB_MAX_W
+#define PCE_FB_MAX_W 832      /* 32:9 with square pixels: 256 + 2 * VDC_WIDE_MAX */
+#endif
 #define PCE_FB_MAX_H 256
 #define PCE_LINES_PER_FRAME 263
 
@@ -70,7 +72,18 @@ typedef struct Vdc {
     int wide_x0, wide_x1;
 } Vdc;
 
-#define VDC_WIDE_MAX 128
+#define VDC_WIDE_MAX ((PCE_FB_MAX_W - 256) / 2)
+
+/* Host-side: where the background beside the original 256 pixels comes from, instead of the map in
+ * VRAM (512 pixels wide at most). Asked for every line of a widened picture as it is drawn, with the
+ * line's X scroll and its line of the map; true: the line's cells are *out. */
+typedef struct VdcSideLine {
+    const uint16_t *cells;  /* map entries, 8 pixels each (VDC_SIDE_NONE: nothing there) */
+    int x, n;               /* screen X where the first one starts, how many */
+    int row;                /* the line inside them, 0-7 */
+} VdcSideLine;
+typedef bool (*VdcSideSource)(const Vdc *d, int line, int bxr, int map_y, VdcSideLine *out);
+void vdc_set_side_source(VdcSideSource source);
 
 void vdc_reset(Vdc *d);
 void vdc_write(Vdc *d, uint16_t off, uint8_t val);

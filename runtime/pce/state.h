@@ -8,6 +8,11 @@
 #include "pce.h"
 
 size_t pce_state_size(void);
+/* As stored in files: without the part of the picture past 512 pixels a line (always zero in a snapshot),
+ * so that they fit every version. unpack: a packed one, in a buffer of pce_state_size(), back to its size. */
+size_t pce_state_packed_size(void);
+void pce_state_pack(uint8_t *snap);
+void pce_state_unpack(uint8_t *snap);
 /* Copy the machine state into out (pce_state_size() bytes). Host-side fields (pointers,
  * disc handles, framebuffer, audio output queue, diagnostics, input) are zeroed, so
  * snapshots are comparable across sessions and differ little from frame to frame. */

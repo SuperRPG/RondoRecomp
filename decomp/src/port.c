@@ -1,5 +1,6 @@
 /* The decompiled code in the place of the original's, where the running machine comes to it. */
 #include "port.h"
+#include "game.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -57,6 +58,10 @@ static bool touches(const Place *k, int off, int len)
 void decomp_patched(Pce *p, int bank, int off, int len, bool after)
 {
     if (!stays) start();
+    if (bank < 0) {
+        places_changed();
+        return;
+    }
     bool any = false;
     for (int i = 0; i < n_places; i++) {
         const Place *k = &places[i];
