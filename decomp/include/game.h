@@ -60,9 +60,12 @@ void tia(u16 from, u16 to, u16 n);
 void tai(u16 from, u16 to, u16 n);
 
 /* the function that starts at an address with the banks as they are now */
+void push(u8 v);                      /* on the game's own stack */
+u8 pull(void);
 void idle(void);                     /* until an interrupt has run */
 Regs run_interrupt(u16 at, Regs r);
 extern long original_steps, original_limit;
+extern int idles, idles_enough;
 Regs call_regs(u16 at, Regs r);
 /* the original code there, on the interpreter */
 Regs run_original(u16 at, Regs r);

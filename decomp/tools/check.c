@@ -9,7 +9,7 @@
  * timers, the registers the function gives, and those it is said to keep.
  *
  * Prints a line a function: name, states tried, failed, not finished (it waits for an interrupt), and
- * the first difference. A hang in the C ends the program with 3 after "HANG function state". */
+ * the first difference. A hang or a crash in the C ends the program with 3 after "HANG function state". */
 #include <setjmp.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -227,6 +227,15 @@ static void compare_steps(void)
 static volatile LONG tick;               /* counts the runs, for the watchdog */
 static const char *volatile now_name = "";
 static volatile unsigned now_state;
+static volatile LONG crashed;
+static LONG WINAPI on_crash(EXCEPTION_POINTERS *e)
+{
+    if (e->ExceptionRecord->ExceptionCode < 0xC0000000) return EXCEPTION_CONTINUE_SEARCH;
+    crashed = 1;
+    Sleep(INFINITE);                     /* the watchdog reports it */
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
 static DWORD WINAPI watchdog(void *x)
 {
     (void)x;
@@ -236,7 +245,7 @@ static DWORD WINAPI watchdog(void *x)
         Sleep(500);
         still = tick == last && *now_name ? still + 1 : 0;
         last = tick;
-        if (still >= 3) { report(); printf("HANG\t%s\t%u\n", now_name, now_state); fflush(stdout); TerminateProcess(GetCurrentProcess(), 3); }
+        if (still >= 3 || crashed) { report(); printf("HANG\t%s\t%u\n", now_name, now_state); fflush(stdout); TerminateProcess(GetCurrentProcess(), 3); }
     }
 }
 
@@ -257,6 +266,9 @@ int main(int argc, char **argv)
 {
     if (argc < 3) { fprintf(stderr, "check <game.cue> <trace part> [first state] [function]\n"); return 2; }
     char err[256];
+    ULONG spare = 65536;
+    SetThreadStackGuarantee(&spare);
+    AddVectoredExceptionHandler(1, on_crash);
     G = calloc(1, sizeof *G);
     if (!pce_init(G, argv[1], err, sizeof err) || !pce_boot(G, err, sizeof err)) { fprintf(stderr, "%s\n", err); return 2; }
     recomp_set_enabled(false);
@@ -320,7 +332,23 @@ int main(int argc, char **argv)
         now_state = k;
         now_name = "";
         original_limit = 1000000;
-        if (setjmp(stuck)) { t[2]++; continue; }
+        static bool paused;                       /* it goes on forever: looked at after a few waits */
+        static Regs r;
+        paused = false;
+        idles = idles_enough = 0;
+        if (setjmp(stuck)) {
+            if (!paused && idles > 1) {
+                paused = true;
+                idles_enough = idles > 4 ? 4 : idles - 1;
+                pce_state_restore(G, st);
+                places_changed();
+                G->cpu.p |= HU_FLAG_I;
+            } else if (paused && idles == idles_enough) {
+                r = in;
+                goto look;
+            } else { t[2]++; continue; }
+        }
+        idles = 0;
 #ifdef WHY
         if (!steps[0]) for (int i = 0; i < 2; i++) steps[i] = malloc(STEPS * sizeof(Step));
         n_steps[0] = n_steps[1] = 0;
@@ -328,8 +356,9 @@ int main(int argc, char **argv)
         original_step = on_original;
 #endif
         original_steps = 0;
-        Regs r = f->flags & 1 ? run_interrupt(pc, in) : run_original(pc, in);
+        r = f->flags & 1 ? run_interrupt(pc, in) : run_original(pc, in);
         original_steps = 0;
+    look:
 #ifdef WHY
         original_step = NULL;
         side = 1;
@@ -348,8 +377,16 @@ int main(int argc, char **argv)
         places_changed();
         G->cpu.p |= HU_FLAG_I;
         now_name = f->name;
+        idles = 0;
+        original_steps = 0;
         if (setjmp(stuck)) {
-            snprintf(why, sizeof why, "the original finished, a part of it now doesn't");
+            if (paused && idles == idles_enough) {
+                now_name = "";
+                keep(&B, in);
+                if (same(f, s)) continue;
+                snprintf(why, sizeof why, "after %d waits %s", idles, strcpy((char[160]){0}, why));
+            } else
+                snprintf(why, sizeof why, "the original finished, a part of it now doesn't");
 #ifdef WHY
             printf("%s, state %u: %s\n", f->name, k, why);
             compare_steps();

@@ -24,6 +24,7 @@ from pathlib import Path
 
 sys.path[:0] = [str(Path(__file__).parent), str(Path(__file__).resolve().parents[2] / "tools")]
 from pce.huc6280 import BRANCH, CALL, HALT, INDIRECT, JUMP, MODE_LEN, OPCODES, RET, decode  # noqa: E402
+from program import takes_table  # noqa: E402
 from tracedata import WORK, Part, States, offsets, parts  # noqa: E402
 
 OFF = offsets()
@@ -77,12 +78,6 @@ def pick_states(d, st):
         z = st.part(k, zo, 0x100)
         seen[(z[0x30], z[0x81], z[0xA2], z[0x9F])] = k
     return sorted(set(seen.values()))
-
-
-def takes_table(rd, t):
-    """Is there a routine at t that jumps through the table right after its call, to the entry A tells?"""
-    b = [rd(t + k) for k in range(12)]
-    return b[:5] == [0x0A, 0x1A, 0xAA, 0x68, 0x8D] and b[7:9] == [0x68, 0x8D] and b[11] == 0x7C
 
 
 class Walk:

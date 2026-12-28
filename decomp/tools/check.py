@@ -130,7 +130,7 @@ def main():
             q = line.split("\t")
             if q[0] == "HANG":
                 hang[q[1]] += 1
-                note.setdefault(q[1], f"{part}: hangs at state {q[2]}")
+                note.setdefault(q[1], f"{part}: hangs or crashes at state {q[2]}")
             elif q[0] == "ENDED":
                 ended.append(q[1:])
             elif q[0] in ("CHANGES", "WANTS", "GIVES"):
@@ -144,7 +144,7 @@ def main():
                 stuck[name] += int(q[3])
                 if int(q[2]):
                     note.setdefault(name, f"{part}: {q[4]}")
-    names = sorted(set(tried) | set(hang))
+    names = sorted((set(tried) | set(hang)) - {""})
     bad = [m for m in names if failed[m] or hang[m]]
     good = [m for m in names if m not in bad and tried[m] > stuck[m]]
     print(f"{len(good)} functions agree in all their {sum(tried[m] - stuck[m] for m in good)} states; {len(bad)} don't; "

@@ -85,6 +85,7 @@ Regs call_regs(u16 at, Regs r)
 enum { DONE = 0xFF40, DONE_TWICE = 0xFF50, DONE_INTERRUPT = 0xFF60 };      /* in the System Card's bank, never run */
 long original_limit = 20000000;      /* instructions before giving up */
 long original_steps;                 /* since check.c set it to 0 */
+int idles, idles_enough;             /* waits since then; and after how many check.c wants to look */
 void (*original_stuck)(void);
 void (*original_step)(void);         /* for check.c: before each instruction */
 
@@ -102,6 +103,9 @@ static Regs get(void)
     const HuC6280 *c = &G->cpu;
     return (Regs){c->a, c->x, c->y, c->p & HU_FC, c->p & HU_FZ, c->p & HU_FN, c->p & HU_FV, false};
 }
+
+void push(u8 v) { ram[0x100 + G->cpu.s--] = v; }
+u8 pull(void) { return ram[0x100 + ++G->cpu.s]; }
 
 Regs card(int n, Regs r)
 {
@@ -158,7 +162,7 @@ void idle(void)
     enum { VBLANK = 0x4177, AT_THE_END = 0x20 };
     HuC6280 *c = &G->cpu;
     Regs r = get();
-    if (++original_steps > original_limit && original_stuck) original_stuck();
+    if ((++idles == idles_enough || idles > 400 || ++original_steps > original_limit) && original_stuck) original_stuck();
     G->vdc.status |= AT_THE_END;
     u8 p = c->p;
     r = run_interrupt(VBLANK, r);

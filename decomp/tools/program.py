@@ -38,6 +38,12 @@ def one(f, get, pc):
     return replace(i, flow=INDIRECT) if i.flow == CALL and pc in f["targets"] else i
 
 
+def takes_table(rd, t):
+    """Is there a routine at t that jumps through the table right after its call, to the entry A tells?"""
+    b = [rd(t + k) for k in range(12)]
+    return b[:5] == [0x0A, 0x1A, 0xAA, 0x68, 0x8D] and b[7:9] == [0x68, 0x8D] and b[11] == 0x7C
+
+
 class Block:
     __slots__ = ("pc", "ins", "succ", "term", "tail")
 
@@ -269,6 +275,8 @@ def effects(f, i):
     d = f.depth.get(i.addr, 0)
     if i.flow == INDIRECT and mn == "JSR":
         return [(F("axczn"), F("a"), False)]
+    if f.odd and (mn in SAVES or mn in PULLS):
+        return [(F(), F(SAVES[mn]), False)] if mn in SAVES else [(F([PULLS[mn]]) | NZ, F(), False)]
     if mn in SAVES:
         return [(F([f"s{d}"]), F(SAVES[mn]), True)]
     if mn == "PHP":
@@ -719,6 +727,7 @@ def decimal_modes(funcs):
     leave = defaultdict(set)              # (function, mode at its entry) -> modes it can leave
     called = {t for f in funcs for ts in [*f.calls.values(), *f.targets.values()] for t in ts if t is not f}
     enter = {f: set() if f in called else {0} for f in funcs}
+    maybe = {t for f in funcs if any(i.mnemonic == "SED" for i in f.ins.values()) for ts in f.calls.values() for t in ts}
     changed = True
     while changed:
         changed = False
@@ -761,7 +770,7 @@ def decimal_modes(funcs):
         if not changed:                   # a ring only reached from itself
             left = [f for f in funcs if not enter[f]]
             if left:                      # not one that adds: it may well be entered in decimal mode
-                f = min(left, key=lambda f: any(i.mnemonic in ("ADC", "SBC", "CLD") for i in f.ins.values()))
+                f = min(left, key=lambda f: f in maybe or any(i.mnemonic in ("ADC", "SBC", "CLD") for i in f.ins.values()))
                 enter[f] = {0}
                 changed = True
     for f in funcs:
@@ -783,10 +792,46 @@ def registers():
     return out
 
 
+def settle_stacks(funcs):
+    """Routines that leave with something pushed, for the one they jump to, or that pull what was pushed
+    before (f.odd) work on the game's own stack in the C too: push() and pull(). f.net: what a function's
+    returns leave on the stack. Only a jump leads to one that pulls more than its own: a call that seems to
+    is a mistake of the map (another bank), and such a routine nothing leads to is a piece of others."""
+    for f in funcs:
+        f.net = {}
+    more = True
+    while more:
+        more = False
+        for f in funcs:
+            for b, k, ts, card in exits(f):
+                d = f.depth.get(b.ins[-1].addr)
+                if d is None:
+                    continue
+                for e in {d} if ts is None or card else {d + e for g in ts for e in g.net if g is not f}:
+                    if e not in f.net and abs(e) < 16:
+                        f.net[e] = more = True
+    low = {f for f in funcs if f.net and max(f.net) < 0 and -2 not in f.net}
+    for f in funcs:
+        for site, ts in f.calls.items():
+            if not isinstance(site, tuple):
+                ts -= low
+        for site, ts in f.targets.items():
+            if ts - low:
+                ts -= {g for g in low if f.depth[site] + max(g.net) < 0}
+    while True:
+        led = {g for f in funcs for ts in [*f.calls.values(), *f.targets.values()] for g in ts if g is not f}
+        out = [f for f in funcs if f not in led and (f in low or f.odd and not f.ran or all(f.raw[p]["kinds"] == {"tail"} for p in f.places)
+                                                     or takes_table(f.mem.get, f.pc))]
+        if not out:
+            return
+        funcs[:] = [f for f in funcs if f not in out]
+
+
 def solve(funcs, grant=True):
     """what every function may set, takes (uses) and gives back (out), over the whole program"""
     for f in funcs:
         stack_depths(f)
+    settle_stacks(funcs)
     more = True
     while more:                           # ending in one that returns twice is returning twice
         more = False

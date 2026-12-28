@@ -296,7 +296,7 @@ class Lift:
         self.temps = 0
         self.wide = {}
         self.unknown = []
-        if f.odd:
+        if any(o[0] != "exit" for o in f.odd) or f.odd and any(i.mnemonic in ("PHP", "PLP", "TSX") for i in f.ins.values()):
             raise Unsupported("stack: " + ", ".join(sorted({o[0] for o in f.odd})))
         self.facts()
         self.blocks = {}
@@ -493,8 +493,6 @@ class Lift:
 
     def reach(self, i, target, ts, site):
         """a call (or a jump, as a call and a return) to address `target`, which is one of ts"""
-        if not ts:
-            raise Unsupported(f"calls {target:04X}, unknown")
         u, may, must, known = group_effect(ts)
         gives = F().union(*(t.out for t in ts)) - F(known)
         f = self.f
@@ -670,6 +668,12 @@ class Lift:
             out.append(("do", "cpu_slow", ()))
         elif mn in ("SEI", "CLI"):
             out.append(("do", "irq_off" if mn == "SEI" else "irq_on", ()))
+        elif mn in ("PHA", "PHX", "PHY") and self.f.odd:
+            out.append(("do", "push", (V(mn[2].lower()),)))
+        elif mn in ("PLA", "PLX", "PLY") and self.f.odd:
+            r = mn[2].lower()
+            out.append(("call", [("a", r)], ("helper", "pull"), (), ()))
+            self.flags(V(r))
         elif mn in ("PHA", "PHX", "PHY"):
             S(f"s{d}", V(mn[2].lower()))
         elif mn in ("PLA", "PLX", "PLY"):
@@ -1421,6 +1425,8 @@ class Printer:
             regs = [r for r in REGS if r in bios_effect(0xE000 + 3 * how[1])[1]]
             ret, ptrs, _ = signature((), regs)
             extra = []
+        elif how[0] == "helper":
+            ret, ptrs, name, extra = "a", (), how[1], []
         elif how[0] == "function":
             ret, ptrs, _ = signature(how[1].uses, how[1].out, how[1].hands, how[1].twice)
             name = self.n.function(how[1])
