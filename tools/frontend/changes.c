@@ -1,6 +1,7 @@
 /* See changes.h. */
 #include "changes.h"
 
+#include <stddef.h>
 #include <string.h>
 
 #include "level.h"
@@ -19,7 +20,8 @@ enum {
 };
 
 typedef struct { uint16_t cx, cy, entry; uint8_t slot, kind; } Change;
-static struct { uint32_t stamp, count, level; Change list[MOST]; } now;         /* (goes with the save states) */
+typedef struct { uint32_t stamp, count, level; Change list[MOST]; } Changes;
+static Changes now, on_screen;                                           /* as the game has them; in the picture (both go with the save states) */
 static uint32_t stamps;                                                  /* every list there ever was has its own */
 static Pce *machine;
 
@@ -43,21 +45,26 @@ uint16_t changes_cell(int cx, int cy, uint16_t entry)
 static uint16_t shown[WORLD][WORLD];
 static bool is_shown[WORLD][WORLD];
 static struct { uint16_t cx, cy; } shown_at[MOST];
-static uint32_t shown_count, shown_stamp;
+static uint32_t shown_count;
 
-void changes_show(void)
+static void find_faster(void)
 {
-    if (shown_stamp == now.stamp) return;
-    shown_stamp = now.stamp;
     for (uint32_t i = 0; i < shown_count; i++) is_shown[shown_at[i].cy][shown_at[i].cx] = false;
-    for (uint32_t i = 0; i < now.count; i++) {
-        const Change *c = &now.list[i];
+    for (uint32_t i = 0; i < on_screen.count; i++) {
+        const Change *c = &on_screen.list[i];
         is_shown[c->cy][c->cx] = true;
         shown[c->cy][c->cx] = c->entry;
         shown_at[i].cx = c->cx;
         shown_at[i].cy = c->cy;
     }
-    shown_count = now.count;
+    shown_count = on_screen.count;
+}
+
+void changes_show(void)
+{
+    if (on_screen.stamp == now.stamp) return;
+    memcpy(&on_screen, &now, offsetof(Changes, list) + now.count * sizeof *now.list);
+    find_faster();
 }
 
 uint16_t changes_shown(int cx, int cy, uint16_t entry)
@@ -134,7 +141,18 @@ void changes_at_blank(int left, int right)
     }
 }
 
-void changes_go_with_states(void) { pce_add_state_extra(&now, sizeof now); }
+void changes_go_with_states(void)
+{
+    pce_add_state_extra(&now, sizeof now);
+    pce_add_state_extra(&on_screen, sizeof on_screen);
+}
+void changes_loaded(void)
+{
+    if (now.count > MOST) now.count = 0;
+    if (on_screen.count > MOST) on_screen.count = 0;
+    if (stamps < now.stamp) stamps = now.stamp;
+    find_faster();
+}
 
 void changes_keep(Pce *p, bool on)
 {

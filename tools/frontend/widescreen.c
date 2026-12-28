@@ -40,7 +40,7 @@ typedef struct {
 } Room;
 #define ROOM_NOW ((Room *)(machine->wram + 0x0600 + 0x30))
 
-static struct { int side, x0, x1, left, room_left, room_right, carriage, wanted; uint32_t turn; } next, shown;       /* the picture being made; on the screen */
+static struct { int side, x0, x1, left, room_left, room_right, carriage, carriage_dx, wanted; bool runs_round, moon, past_ends; } next, shown;       /* the picture being made; on the screen */
 
 /* a distance across the level, the shorter way round */
 static int across(int d) { return ((d + WORLD / 2) & (WORLD - 1)) - WORLD / 2; }
@@ -277,14 +277,23 @@ static void camera_moved(bool room_starts)
     next.room_right = room->right;
 }
 
-static uint32_t turn;                /* `shown` as the video chip has it; another one: a state was loaded */
+/* `shown`, as the video chip has it */
 static void show(void)
 {
     machine->vdc.wide = wanted;
     machine->vdc.wide_x0 = shown.x0;
     machine->vdc.wide_x1 = shown.x1;
     vdc_set_wide_shift(wanted - shown.side);
-    turn = shown.turn;
+    if (shown.runs_round) {
+        level_runs_round(true, CARRIAGE_ROW, CARRIAGE_ROW_END, shown.carriage);
+        vdc_set_bg_dx(shown.carriage_dx, CARRIAGE_ROW, CARRIAGE_ROW_END, -1);
+    } else {
+        level_runs_round(false, 0, 0, 0);
+        vdc_set_bg_dx(0, 0, 0, -1);
+    }
+    if (shown.moon) vdc_set_mirror_without(96, 160, 24, 88, 48);
+    else vdc_set_mirror_without(0, 0, 0, 0, 0);
+    level_past_ends(shown.past_ends);
 }
 
 /* the picture that is made is the next one shown, from the vertical blank that hands it on */
@@ -295,18 +304,11 @@ static void at_blank(Pce *p)
     if (p->wram[BUSY] || !playing()) return;
     shown = next;
     shown.wanted = wanted;
-    shown.turn = turn + 1;
-    level_past_ends(ROOM_NOW->arena != NO_ARENA);
-    if (runs_round()) {
-        /* (the game shows the layer's own place in the level; its map holds the carriage and a screen of nothing) */
-        level_runs_round(true, CARRIAGE_ROW, CARRIAGE_ROW_END, shown.carriage);
-        vdc_set_bg_dx(between(-shown.carriage, -256, 256) - (carriage_layer() + 256), CARRIAGE_ROW, CARRIAGE_ROW_END, -1);
-    } else {
-        level_runs_round(false, 0, 0, 0);
-        vdc_set_bg_dx(0, 0, 0, -1);
-    }
-    if (p->wram[AREA] == 0x02 && p->wram[ROOM] == 1) vdc_set_mirror_without(96, 160, 24, 88, 48);      /* (the moon) */
-    else vdc_set_mirror_without(0, 0, 0, 0, 0);
+    shown.past_ends = ROOM_NOW->arena != NO_ARENA;
+    shown.runs_round = runs_round();
+    /* (the game shows the layer's own place in the level; its map holds the carriage and a screen of nothing) */
+    shown.carriage_dx = between(-shown.carriage, -256, 256) - (carriage_layer() + 256);
+    shown.moon = p->wram[AREA] == 0x02 && p->wram[ROOM] == 1;
     show();
 }
 
@@ -329,6 +331,10 @@ void view_start(void)
     pce_add_state_extra(&next, sizeof next);
     pce_add_state_extra(&shown, sizeof shown);
     pce_add_state_extra(&door_camera_now, sizeof door_camera_now);
+    pce_add_state_extra(&view, sizeof view);
+    pce_add_state_extra(rounds, sizeof rounds);
+    pce_timing_goes_with_states();
+    vdc_sprites_go_with_states();
 }
 
 void view_frame(Pce *p, const ViewOptions *o)
@@ -345,17 +351,21 @@ void view_frame(Pce *p, const ViewOptions *o)
     view_cell = on ? cell_at : NULL;
     vdc_set_walls_hide(on);
     vdc_set_walls_mirror(on && !o->walls_black);
+    static uint32_t loaded;
+    bool is_loaded = loaded != pce_restores;
+    loaded = pce_restores;
+    if (is_loaded) changes_loaded();
     if (on && playing() && !p->wram[BUSY] && (!with_state || shown.wanted != wanted)) {
         /* loaded from a version that didn't know of it, or from another width */
         ram = p->wram;
         camera_moved(false);
         shown = next;
         shown.wanted = wanted;
-        shown.turn = turn + 1;
         level_at_blank(p);
+        is_loaded = true;
     }
     with_state = true;
-    if (on && playing() && shown.turn != turn) show();
+    if (on && playing() && is_loaded) show();
     if (!playing()) {
         view = (View){0};
         level_runs_round(false, 0, 0, 0);

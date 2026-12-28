@@ -1,5 +1,6 @@
 /* PC Engine system. See pce.h. */
 #include "pce.h"
+#include "state.h"
 #include "recomp/recomp.h"
 
 #include <stdio.h>
@@ -317,9 +318,12 @@ void pce_set_patch_hook(void (*hook)(Pce *p, int bank, int off, int len, bool af
  * interrupts excepted (and those can owe time in their turn). */
 static struct { int left; uint16_t pc; uint8_t s; } owed[8];
 static int n_owed;
+static bool owed_in_states;
+uint32_t pce_restores;
 void pce_restored(Pce *p)
 {
-    n_owed = 0;
+    pce_restores++;
+    if (!owed_in_states || n_owed < 0 || n_owed > 8) n_owed = 0;
     if (patch_hook) patch_hook(p, -1, 0, 0, true);
 }
 static void owe(const HuC6280 *c, int cycles)
@@ -346,6 +350,13 @@ static bool in_raster(const Pce *p)
     return raster_s >= 0;
 }
 void pce_set_native(int (*call)(Pce *p)) { native_call = call; }
+void pce_timing_goes_with_states(void)
+{
+    pce_add_state_extra(owed, sizeof owed);
+    pce_add_state_extra(&n_owed, sizeof n_owed);
+    pce_add_state_extra(&raster_s, sizeof raster_s);
+    owed_in_states = true;
+}
 int (*pce_native(void))(Pce *p) { return native_call; }
 
 /* run the CPU (and HLE) up to master clock `end` */

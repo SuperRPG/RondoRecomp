@@ -1498,7 +1498,7 @@ int main(int argc, char **argv)
 #ifdef RONDO_DECOMP
         {   /* the decompiled game. Its hook for patches is always in: it has to know of them when it is
              * switched on */
-            bool in_c = set.decompiled && !hardcore && !test_mode;
+            bool in_c = set.decompiled && !hardcore;
             pce_set_patch_hook(decomp_patched);
             pce_set_native(in_c ? decomp_call : NULL);
             decomp_in_play_only = true;
@@ -1893,7 +1893,7 @@ int main(int argc, char **argv)
                 Menu cm = {0};
                 menu_open(&cm);
                 cm.opened_ms = 0;
-                for (int d = 0; d < 7; d++) menu_nav(&cm, &set, NAV_DOWN);
+                for (int d = 0; d < 8; d++) menu_nav(&cm, &set, NAV_DOWN);   /* Resume ... Cheats */
                 menu_nav(&cm, &set, NAV_OK);
                 for (int d = 0; d < 13; d++) menu_nav(&cm, &set, NAV_DOWN);   /* past Move x4 and Jump ... Rewind */
                 menu_nav(&cm, &set, NAV_OK);
@@ -1973,7 +1973,7 @@ int main(int argc, char **argv)
             screenshot(ren, path);
             TLOG("features: Stage 1 at frame %llu (state %02X/%02X), widescreen %d px a side of the %d wanted "
                  "(background changes %s)\n", (unsigned long long)pce.frame, pce.wram[RONDO_STATE],
-                 pce.wram[RONDO_SUB], pce.vdc.fb_wide, wide.want, wide.patched ? "in" : "MISSING");
+                 pce.wram[RONDO_SUB], pce.vdc.fb_wide, wide.want, pce_native() ? "not needed: the decompiled code" : wide.patched ? "in" : "MISSING");
             TLOG("features: title screen's PUSH RUN BUTTON! %s (%d frames, as the %s)\n",
                  prompt.frames ? "replaced" : "NOT REPLACED", prompt.frames, prompt.pad ? "controller's" : "keyboard's");
         }

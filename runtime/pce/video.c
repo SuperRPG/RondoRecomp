@@ -382,6 +382,18 @@ void vdc_more_sprite(int y, int x, uint16_t pattern, uint16_t attr)
     if (n_more_built < VDC_MORE_SPRITES) more_built[n_more_built++] = (struct More){(int16_t)y, (int16_t)x, pattern, attr};
 }
 
+void pce_add_state_extra(void *bytes, size_t size);     /* (state.h, whose pce.h has names of here for others) */
+void vdc_sprites_go_with_states(void)
+{
+    pce_add_state_extra(more_built, sizeof more_built);
+    pce_add_state_extra(more_shown, sizeof more_shown);
+    pce_add_state_extra(&n_more_built, sizeof n_more_built);
+    pce_add_state_extra(&n_more_shown, sizeof n_more_shown);
+    pce_add_state_extra(tags_build, sizeof tags_build);
+    pce_add_state_extra(tags_sent, sizeof tags_sent);
+    pce_add_state_extra(tags_shown, sizeof tags_shown);
+}
+
 /* ---- timing ---------------------------------------------------------------- */
 
 void vdc_line_start(Vdc *d, int line)

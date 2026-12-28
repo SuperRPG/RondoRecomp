@@ -29,13 +29,18 @@ void pce_state_unpack(uint8_t *snap)
     memset(snap + FB_END, 0, FB_MORE);
 }
 
-static struct { uint8_t *bytes; size_t size; } extras[8];
+enum { EXTRAS = 24 };
+static struct { uint8_t *bytes; size_t size; } extras[EXTRAS];
 static size_t extra_size;
 void pce_add_state_extra(void *bytes, size_t size)
 {
     int n = 0;
-    while (n < 8 && extras[n].bytes && extras[n].bytes != bytes) n++;
-    if (n == 8 || extras[n].bytes || extra_size + size > FB_MORE) return;
+    while (n < EXTRAS && extras[n].bytes && extras[n].bytes != bytes) n++;
+    if (n < EXTRAS && extras[n].bytes) return;
+    if (n == EXTRAS || extra_size + size > FB_MORE) {
+        fprintf(stderr, "save states: no room for %zu more bytes\n", size);
+        return;
+    }
     extras[n].bytes = bytes;
     extras[n].size = size;
     extra_size += size;
@@ -44,11 +49,11 @@ void pce_add_state_extra(void *bytes, size_t size)
 static uint8_t *extra_in(uint8_t *snap) { return snap + FB_END; }
 static void get_extras(uint8_t *to)
 {
-    for (int n = 0; n < 8 && extras[n].bytes; to += extras[n++].size) memcpy(to, extras[n].bytes, extras[n].size);
+    for (int n = 0; n < EXTRAS && extras[n].bytes; to += extras[n++].size) memcpy(to, extras[n].bytes, extras[n].size);
 }
 static void put_extras(const uint8_t *from)
 {
-    for (int n = 0; n < 8 && extras[n].bytes; from += extras[n++].size) memcpy(extras[n].bytes, from, extras[n].size);
+    for (int n = 0; n < EXTRAS && extras[n].bytes; from += extras[n++].size) memcpy(extras[n].bytes, from, extras[n].size);
 }
 
 /* Host-side fields: not part of the emulated machine. */
