@@ -1,38 +1,36 @@
-/* The music driver's command reader. */
-#include "game.h"
-#include "lifted.h"
+/* A channel reads its commands (handlers.c has the list of them) up to its next note, or to its end. */
+#include "objects.h"
 
-/* Reads a channel's commands up to the next note. Returns true at the end of the channel's data. */
-bool f_76_B645_1a7b(u8 x)
+enum { GATES = 0x60, VOLUMES = 0x70, REST = 0xE0, TIE = 0xE1, FIRST_SPECIAL = 0xE2 };
+enum { HANDLERS = 0xB7C2 };                                  /* the routines for those from FIRST_SPECIAL on, less one */
+
+/* True at the end of the channel's data. */
+bool channel_reads(u8 x)
 {
-    enum { FIRST_SPECIAL = 0xE2, HANDLERS = 0xB7C2 };
     for (;;) {
-        f_76_B6A3_ee3a(x);
-        u8 command = B_22E2;
+        command_read(x);
+        u8 command = driver.command;
         if (command >= FIRST_SPECIAL) {
-            /* the table holds the handlers' addresses less one: the original gets there with RTS */
-            u8 at = (u8)((command - FIRST_SPECIAL) * 2);
-            Regs r = call_regs((u16)((rd(HANDLERS + at) | rd(HANDLERS + 1 + at) << 8) + 1), (Regs){.x = B_2052});
-            if (r.leave) return r.c;
-            x = r.x;
-        } else if (command == 0xE0) {
-            f_75_8AB0_9060(x);
+            Regs r = call_regs(nth(HANDLERS, command - FIRST_SPECIAL) + 1, (Regs){.x = driver.at_work});
+            if (r.leave) return true;                        /* command_return */
+        } else if (command == REST) {
+            command_rest(x);
             break;
-        } else if (command == 0xE1) {
-            f_75_8ACB_1da1(x);
+        } else if (command == TIE) {
+            command_tie(x);
             break;
-        } else if (command >= 0x70) {
-            A_25C8[x] = command & 0x0F;
-        } else if (command >= 0x60) {
-            A_25C0[x] = command & 0x0F;
+        } else if (command >= VOLUMES) {
+            channel.usual_volume[x] = command & 0x0F;
+        } else if (command >= GATES) {
+            channel.usual_gate[x] = command & 0x0F;
         } else {
-            A_2550[x] = 0;
-            B_22E4 = A_25C0[x];
-            B_22E5 = A_25C8[x];
-            f_75_8610_e075(x);
+            channel.rests[x] = 0;
+            driver.args[1] = channel.usual_gate[x];
+            driver.args[2] = channel.usual_volume[x];
+            note_set(x);
             break;
         }
     }
-    f_75_85FC_7c91(x);
+    channel_place_kept(x);
     return false;
 }

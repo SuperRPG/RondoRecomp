@@ -3,50 +3,102 @@
 # weapons, $10-$53 all else, $54-$57 the status bar.
 2000	10	tmp	the original's scratch bytes; some hand values over
 2010	8	arg	the same, mostly for what is handed to a routine
+2018	1	music_mode	how the System Card plays a track: $41 over and over, $42 once
 2020	3	game.seed
 2023	1	game.random	a new one at each call of random_next
 2024	3	game.score	decimal, the lowest digits first
 2027	1	game.file	the save file in use: where it is in the backup RAM's table; bit 7: none
+202F	1	game.other_banks	bit 0: pictures come from other banks; never set
 2030	1	game.mode	2 opening, 3 demo, 4 file menu, 5 play, 6 on to another area, 7 game over, 9 and 10 scenes
 2031	1	game.phase	of the mode
 2032	1	game.ticks	screens, counted by the interrupt
 2033	1	game.busy	the frame's work isn't done yet
 2034	1	game.sound_busy
+2035	1	game.demo	1 while a demo plays
 2037	1	game.step	of the phase
 2038	1	game.leaving	how the play ends: what comes next
+2039	1	game.dark_for	screens until the picture is turned on
 203A	1	game.interrupts	the video chip's, as they came
+203B	1	game.holds	bit 0: paused; bit 1: the panel with the score and the hearts turns around
+203C	1	game.cannot_pause	START does nothing
+203E	1	game.next_demo	0 the story, 1-4 a hero in a stage
 2045	1	game.raster	which routine splits the screen; 0: none
 2046	1	game.raster_line	where it starts
+2047	1	game.screens	all of them, counted; game.ticks only those whose frame was done in time
 204A	1	game.vdc_control	register 5 of the video chip
+204B	1	game.vdc_control_high	register 5's high byte: 0: video RAM is stepped through word by word
+204C	1	game.width	of the picture: which of two; 0: 256 pixels, the only one used
 204F	1	game.vdc_register	the one selected
-2050	10	driver.b	the sound driver's
+2050	1	driver.bit	the bit of the channel at work
+2051	1	driver.playing	a bit for each channel with something to play: 0-5 the music's, 6 and 7 the effects'
+2052	1	driver.at_work	that channel
+2053	2	driver.next	where its next command is
+2055	2	driver.value	what is being worked out: a product, a pitch, an address
+2057	2	driver.rest	of a division; and what the pitch needs on the way (sound/pitch.c, psg.c)
+2059	1	driver.divisor
+205A	2	driver.quotient
+205C	2	driver.entry	a sound's entry in its table
+2071	1	driver.stereo	0: mono
+2078	1	game.countdown	frames until something: the logo's colors, a demo's end
+2079	1	game.countdown_2	the logo's second one
+207A	2	scene_clock	frames since the scene began, which its script's commands wait for; some count down with the first byte when it is over
+207C	1	game.demo_buttons	the pad as a demo's recording has it
+207D	1	game.demo_frames	how much longer it stays so
 207E	2	script	a pointer to what an object reads
+2080	1	game.substep	of the phase, where one has steps of its own: menus, the end of a stage
 2081	1	game.stage	two for each stage, the other route's with bit 0; $10 the last. bit 7: under way
 2082	1	game.part	of the stage
 2083	1	game.room
+2084	1	game.way_on	how the next part of the stage is reached: which of the routines in level/way_on.c
+2085	1	game.way_step	which step of that; doors open at 2
+2086	1	game.room_before	the room before this one
 2087	1	game.entrance
+2088	1	game.walk_step	of the walk through a door from room to room
+2089	1	game.hero_is_down	dead, and the fall or the blood is over
+208A	1	game.arrival	how the hero comes in: which of the routines at A003
 208B	1	game.frame	counts the frames of play
+208C	1	game.exit	the exit taken, from 1; 5 and more are another way out of the stage; bit 7: done with
 208D	1	game.lives	decimal
-208E	1	game.flags
+208E	1	game.flags	1: the stage's title has been shown; 4: the boss's bar is there
 208F	1	game.switches	bits that objects set for each other
+2090	1	game.life_taken	the stage's extra life has been taken: there is a big heart in its place
+2092	1	game.stage_flag	each stage's own use
 2093	1	game.subweapon
 2094	1	game.hearts	decimal
+2095	1	game.hearts_shown	the number in the panel: goes after game.hearts
+2096	2	game.gold	what has been picked up, decimal, the lowest digits first
 2098	1	game.health
+2099	1	game.health_shown	how long the bar is: goes after game.health, one a frame
 209A	1	game.continued
+209B	1	game.music_pauses	1: the disc's music has to stop for a while, 2: to go on
+209C	1	game.tune	what the disc plays: number in the list of tracks
+209D	1	game.chip_tune	what the sound chip plays instead of the disc
 209E	1	game.sprite_order	which slots' sprites come first
 209F	1	game.character	0 Richter, 1 Maria
+20A0	1	game.hero_loaded	whose code and pictures are in memory; $FF: nobody's
+20A1	1	game.stage_asked	game.stage as it was before the area was set up; bit 6: that very stage, not the one after it
 20A2	1	game.area	whose data is loaded
+20A3	1	game.room_after	where play goes on after a scene
 20C0	1	game.pad	what the hero's pad holds: up $10, right $20, down $40, left $80, I 1, II 2, SELECT 4, RUN 8
 20C1	1	game.pressed	what it has pressed anew
 20C2	1	game.pad_before
+20C4	1	hero.turn_wait	on stairs: how long the pad has pointed the other way, up to 7 frames
+20C6	1	hero.has_turned	in the air: once is all they can turn around
 20C9	1	game.hero_flags
+20CA	1	hero.sunk_in_object	how far the feet are in the object they stand on (hero_lands_on)
+20CB	1	hero.pushed	how far an object pushes them aside
 20CC	1	game.carried_x_part	what the hero stands on takes them along
 20CD	1	game.carried_x
 20CE	1	game.carried_y_part
 20CF	1	game.carried_y
+20D0	1	hero.crash	Maria's item crash: 0 phoenix, 1 tiger, 2 turtle, 3 dragon, 4 egg, 5 key, 6 song
+20D1	1	hero.crash_step
+20D2	1	hero.crash_sign	between Maria and the animal of her crash: 1 it is where she is, 2 she is on it
+20D5	1	hero.over_falls	from the pool over the waterfall into the river (stage 4'): bit 0: they face left, bit 1: they are on a raft
 20D9	1	game.self	the slot at work, kept
 20DA	1	game.other	another slot or value, kept
 20DB	1	game.first_bank	of the area's data
+20F5	1	own_interrupts	System Card's: which interrupts go to the game's own routines: 2 the video chip's, 4 the timer's
 20F8	1	bios.al	what a System Card call is given
 20F9	1	bios.ah
 20FA	1	bios.bl
@@ -55,6 +107,115 @@
 20FD	1	bios.ch
 20FE	1	bios.dl
 20FF	1	bios.dh
+2214	2	sprite_table_at	System Card's: where in video RAM the sprites' table is
+2228	5	pads_held	what each of the five pads holds (System Card)
+222D	5	pads_pressed	what each of the five pads has pressed anew (System Card): up $10, right $20, down $40, left $80, I 1, II 2, SELECT 4, RUN 8
+22D0	1	driver.sound	the one asked for last
+22DA	1	driver.fade	the music fades out: what is off its volume by now; 0: it doesn't
+22DB	1	driver.fade_wait
+22E0	1	driver.busy	starting a sound: the interrupt leaves it alone
+22E1	1	driver.paused	what it knows of the game's pause
+22E2	1	driver.command
+22E3	3	driver.args	of the command
+22E6	1	driver.fast	bit 0: a tick in nearly every frame, whatever the tempo; nobody sets it
+22E7	1	driver.transfer	a block transfer, written as an instruction: a waveform goes to the sound chip
+22E8	2	driver.transfer_from
+22EA	2	driver.transfer_to
+22EC	2	driver.transfer_size
+22EE	1	driver.transfer_end
+22F0	8	channel.at_low	where its next command is
+22F8	8	channel.at_high
+2300	8	channel.tempo_speed	the tempo slides: 256ths a tick
+2308	8	channel.tempo_part
+2310	8	channel.tempo_target
+2318	8	channel.tick_part	how much of a tick has gone by
+2320	8	channel.tempo	256ths of a tick in a frame
+2328	8	channel.ticks_left	until the next note
+2330	8	channel.held_for	ticks until the note is let go
+2338	8	channel.length	of the note, in ticks
+2340	8	channel.gate	how much of its length the note is held, in 16ths; 0: all
+2348	10	channel.loop_count	two loops, one inside the other: the second one's are 8 further on
+2358	10	channel.loop_volume	what each time round has added
+2368	10	channel.loop_pitch_part
+2378	10	channel.loop_pitch
+2388	10	channel.loop_low	where it starts
+2398	10	channel.loop_high
+23A8	8	channel.ending	a part with two endings: 0 the first time, 1 at the first ending, 2 the second time
+23B0	8	channel.repeat_low	where that part starts
+23B8	8	channel.repeat_high
+23C0	8	channel.ending_low	where the second ending starts
+23C8	8	channel.ending_high
+23D0	8	channel.quieter_speed_part	the volume slides
+23D8	8	channel.quieter_speed
+23E0	8	channel.quieter_part
+23E8	8	channel.quieter	the channel's volume: how much is off (0-15)
+23F0	8	channel.quieter_target
+23F8	8	channel.volume	the note's: $10-$1F; 0 a rest
+2400	8	channel.pan_speed_part
+2408	8	channel.pan_speed
+2410	8	channel.pan_part
+2418	8	channel.pan	1 right, 8 the middle, 15 left
+2420	8	channel.pan_target
+2428	8	channel.pan_set	where it was put last, without the slides
+2430	8	channel.spare1	set, but never read
+2438	8	channel.bend_left	ticks until the pitch gets where it slides to
+2440	8	channel.bend_wait	ticks until it starts to
+2448	8	channel.pitch_part	256ths of a semitone
+2450	8	channel.pitch	the note
+2458	8	channel.bend_step_part	a tick
+2460	8	channel.bend_step
+2468	8	channel.bend_target_part
+2470	8	channel.bend_target
+2478	8	channel.bend_in	ticks each note takes to slide to its pitch; 0: it starts there
+2480	8	channel.bend_in_wait
+2488	8	channel.bend_in_from_last	1 from the last note, 0 from so far below:
+2490	8	channel.bend_in_below_part
+2498	8	channel.bend_in_below
+24A0	8	channel.vibrato_waited
+24A8	8	channel.vibrato_at	its angle: 128 a turn
+24B0	8	channel.vibrato_part
+24B8	8	channel.vibrato	how deep it is by now
+24C0	8	channel.vibrato_depth	how deep it gets; 0: none
+24C8	8	channel.vibrato_wait	ticks into the note
+24D0	8	channel.vibrato_speed
+24D8	8	channel.vibrato_swell_part	deeper by this much each tick
+24E0	8	channel.vibrato_swell
+24E8	8	channel.jitter_at_part
+24F0	8	channel.jitter_at	the pitch jumps about: place in the random numbers
+24F8	8	channel.jitter_speed	0: it doesn't
+2500	8	channel.jitter_mask_part	how far
+2508	8	channel.jitter_mask
+2510	8	channel.tremolo_at
+2518	8	channel.tremolo_waited
+2520	8	channel.tremolo_depth	no sound of the game has any
+2528	8	channel.tremolo_speed
+2530	8	channel.tremolo_wait
+2538	8	channel.instrument	its waveform; $FF noise
+2540	8	channel.transpose	semitones
+2548	8	channel.detune	256ths of one
+2550	8	channel.rests
+2558	8	channel.release	how fast a note let go dies away; 0: at once
+2560	8	channel.released_part
+2568	8	channel.released	volume it has lost since
+2570	8	channel.attack_time	the envelope: frames for each step up to full volume
+2578	8	channel.attack_from	how much is off at first
+2580	8	channel.decay_time	frames for each step down to:
+2588	8	channel.fade_time	and from there on
+2590	8	channel.sustain	how much is off then
+2598	8	channel.envelope	1 starts, 2 rises, 3 falls, 4 fades; 0 none
+25A0	8	channel.envelope_wait
+25A8	8	channel.envelope_off	what it takes off the volume
+25B0	8	channel.spare2
+25B8	8	channel.sound	which one it plays; for 6 and 7: 0 none, and the music has the sound chip's channel
+25C0	8	channel.usual_gate	for the notes to come
+25C8	8	channel.usual_volume
+25D0	8	channel.back_low	where a part played by a call goes back to
+25D8	8	channel.back_high
+25E0	8	channel.spare3
+25F0	8	channel.priority	of its sound: one with less doesn't get it
+25F8	1	driver.voice_priority
+25F9	1	driver.voice_flags	1 it waits for the one before it to stop, $80 it is in the table for stages 6 and 7
+25FC	1	driver.voice	which one
 26D0	2	room_list.at	the room's list of what appears (objects/spawn.c)
 26D2	1	room_list.way	0 across, 1 down
 26D3	20	room_list.gone	a bit for each that isn't to be made again
@@ -64,6 +225,11 @@
 2710	10	weapons.x	the middles of the hero's and the weapons' boxes (objects/hits.c)
 2720	10	weapons.y
 2730	10	weapons.outside
+2740	1	game.wiped_out	all that it can kill dies: 1 the room is over, 2 the rosary
+2741	1	game.rosary	one is at work
+2742	1	game.boss_health_shown	how long the boss's bar is: goes after the boss's health, one a frame
+2743	1	game.doors_locked	1: no door lets the hero out
+2744	1	game.room_starts	what is in the first picture is being made
 2750	58	obj.kind	0: a free slot. The area's table has the routine (bit 7 doesn't count)
 27A8	58	obj.state	0: not set up yet
 2800	58	obj.step	of the state
@@ -117,6 +283,42 @@
 3A38	58	obj.box_h
 3A90	58	obj.v11
 3AE8	58	obj.palette_kept
+3B80	1	select_line	the hidden stage select: the stage chosen, 0 to 0x16
+3B81	1	select_character	the character chosen there
+3BC3	5	hero.ground	what the level has below the hero's middle, front, back, and further in front (15 and 23 pixels)
+3BC8	5	hero.sunk	how far down in their cells those places are: to come up by
+3BCD	5	hero.cell_x	and how far across
+3BD2	1	hero.to_stairs	pixels to walk to the foot of the stairs, signed
+3BD3	1	hero.on_stairs	1: on stairs, or on the animal of an item crash: walls and floors don't count
+3BD4	1	hero.past_flight	where stairs caught in a fall end: do they face left there?
+3BD5	1	hero.attack	what they strike with: 0 the whip or the doves, 1 to 3 the subweapon and how it is thrown, $FF Maria's fist
+3BD6	1	hero.subweapon_unloaded	the subweapon's pictures have to be loaded before it is thrown
+3BD7	1	hero.goes_out	they stand or walk facing the nearer side of the screen: doors let them out
+3BD8	1	game.slowed	in which frames others work: 0 all, 1 the stopwatch, 2 an item crash, 3 one of four
+3BD9	4	hero.on_flight	1 while they are on stairs in the state of 5 to 8: exits on stairs ask for it
+3BDD	1	hero.kept_select	SELECT, pressed too early and kept until it can be done
+3BDE	1	hero.invisible	the potion: counts down, a step in four frames
+3BDF	1	hero.kept_buttons	I and II, the same
+3BE0	1	hero.crash_affordable	$0F: there are hearts for an item crash; their number flashes
+3BE1	1	hero.whip_has_hit
+3BE2	1	hero.petrified	turned to stone, until buttons are pressed often enough
+3BE3	1	hero.shaken	those presses, 8
+3BE4	1	hero.under_ceiling	Maria has no room to stand up
+3BE5	1	hero.fist_step	how much of the pad's way for Maria's fist is in
+3BE6	1	hero.fist_wait	frames for the next of it
+3BE7	1	hero.fist_ready
+3BE8	1	hero.slowed	they work every other frame only, so many frames
+3BE9	1	hero.slowed_rounds	and as many times 256
+3BEA	1	hero.kept_sprite_order	game.sprite_order from before Richter's rain or Maria's phoenix
+3BEF	1	hero.key_used	the subweapon key has opened a door: it is gone
+3BF0	1	hero.in_scene	a scene has them stand still, looking
+3BF1	1	hero.backflip	Richter's: $80 not from this jump, 1 under way
+3BF2	2	hero.jumped_from	Maria's jump: where in the level; nobody reads it
+3BF4	1	hero.fell_out	out of the room's bottom: dead
+3BF5	1	hero.fell_out_wait
+3BF6	1	hero.carrier	slot of the object they stand on
+3BF7	1	hero.cannot_die	the last bit of health stays: a boss is dying
+3BF8	4	hero.pad_was	Richter's: the pad in the last four frames
 3C00	C	colors.effect	twelve color effects at a time: 1 an animation, 2 fades to black, 3 comes from black, 4 sets one color, 5 the whole screen flashes
 3C0C	C	colors.number	which one
 3C18	C	colors.at	its step
@@ -139,10 +341,13 @@
 3E18	8	layers.y_part
 3E20	8	layers.y
 3E28	8	layers.y_high
+3E30	9	layers.shown_x_part
 3E39	9	layers.shown_x	as this frame's picture has them
 3E42	9	layers.shown_x_high
+3E4B	9	layers.shown_y_part
 3E54	9	layers.shown_y
 3E5D	9	layers.shown_y_high
+3E66	8	layers.squares	how many squares of 32 pixels a layer's new column or row has; bit 7: from two before the picture's edge on
 3E6E	8	layers.speed_y_part
 3E76	8	layers.speed_y
 3E7E	8	layers.speed_x_part
@@ -151,8 +356,28 @@
 3E96	8	layers.x_page
 3E9E	8	layers.moved_x	pixels in this frame
 3EA6	8	layers.moved_y
+3EAE	1	layers.screen	the picture of level_grid that layer 0's corner is in; nobody reads it
+3EB6	1	layers.background	what the room's background does: which of the routines in level/backgrounds.c
+3EB8	1	layers.shake_y	layer 0's height while the picture shakes or the ship rocks
+3EB9	1	layers.shake_y_high
+3EBA	1	layers.draws_near	not 0: new columns and rows come 32 pixels outside the screen, not 64. Nobody sets it
+3EBB	1	layers.list_y	layer 0's height for the heights in the room's list
+3EBC	1	layers.shown_shake_y
+3EBD	1	layers.rocking	the angle of the ship's rocking
 3EBE	8	layers.first_page	how far the room goes
 3EC6	1	layers.last_page
 3EC7	1	layers.last_x
+3ECE	1	layers.top_page	how high the camera goes: this page's beginning
+3ED6	1	layers.bottom_page	and how low: this page
+3ED7	1	layers.bottom_y	at this height
+3F0C	3	game.kept_banks	windows 4-6 as they were before the sound driver's
+3F24	1	game.choice	GAME OVER's menu: 0 on with the stage, 1 to the title, 2 on as the other hero; the file menu: what is wrong with the backup RAM
+3F30	1	game.vdc_control_now	game.vdc_control as this frame's picture has it
+3F31	1	game.raster_now	game.raster, the same
+3F32	1	game.raster_line_now
 3F33	1	game.split	which part of the screen the raster routine is at
 3F40	17	progress	what the save file remembers
+3F80	1	game.narrow	not 0: the picture is 8 pixels narrower; never set
+3F83	1	game.can_skip	RUN skips the opening: the title has been seen, or the backup RAM knows the player
+3F84	1	game.logo_seen	1 once the logo has been shown to its end: from then on RUN skips it
+3F90	70	dissolve	the last boss's room goes line by line: for each two lines (or eight) whether they are gone (bit 7), and how far they are to the side

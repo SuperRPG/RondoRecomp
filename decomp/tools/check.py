@@ -18,7 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path[:0] = [str(Path(__file__).parent)]
-from tracedata import ROOT, WORK, parts, put  # noqa: E402
+from tracedata import ROOT, WORK, parts, patiently, put  # noqa: E402
 
 JOBS = int(os.environ.get("JOBS", 10))
 CC = os.environ.get("CC", "clang")
@@ -137,7 +137,12 @@ def build_mine(mine):
             sys.exit(1)
     plain = WORK / "bin" / "draft.exe"
     if todo or not plain.exists():
-        link(plain, [], set())
+        new = plain.with_name(f"draft_{os.getpid()}.exe")
+        link(new, [], set())
+        try:
+            patiently(lambda: os.replace(new, plain))
+        except PermissionError:                   # another check is running the old one: that will do for them
+            plain = new
     if not mine:
         return plain
     tag = "_".join(mine[0].relative_to(ROOT / "decomp/src").parts)[:-2]
