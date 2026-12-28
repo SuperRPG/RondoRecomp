@@ -131,6 +131,12 @@ static void draw_level(const char *path, int page)
     png_write_argb(path, px, 4096, 256, 4096);
 }
 
+/* 6B:866A, on to the next part: INC part, LDA part, TAY, LDA rooms,Y */
+static bool next_part_at(const uint8_t *b, int q)
+{
+    return b[q] == 0xE6 && b[q + 1] == 0x82 && b[q + 2] == 0xA5 && b[q + 3] == 0x82 && b[q + 4] == 0xA8 && b[q + 5] == 0xB9;
+}
+
 static uint32_t rd32(FILE *f)
 {
     uint8_t b[4] = {0};
@@ -166,22 +172,31 @@ int main(int argc, char **argv)
     pce_set_patch_hook(decomp_patched);
     static long lines[9];
     static int16_t out[4096];
+    if (getenv("PEEK")) {                            /* bank,address,bytes */
+        int bank = 0, at = 0, n = 0;
+        sscanf(getenv("PEEK"), "%x,%x,%d", (unsigned *)&bank, (unsigned *)&at, &n);
+        for (int k = 0; m.page[bank] && k < n; k++) printf("%02X%c", m.page[bank][(at + k) & 0x1FFF], k % 32 == 31 || k == n - 1 ? '\n' : ' ');
+    }
     const char *warp = getenv("WARP");
     int to_step = -1, to_room = 0, to_way = 0;
     if (warp) sscanf(warp, "%x:%x,%d", (unsigned *)&to_step, (unsigned *)&to_room, &to_way);
     for (int i = 0; i < frames && (warped || logic < n_pads); i++) {
-        if (warp && !warped && m.wram[0x30] == 5 && m.wram[0x31] == 1 && i > 2) {
+        static bool on_the_way;
+        if (on_the_way && m.wram[0x31] == 1) on_the_way = false;
+        if (warp && !warped && !on_the_way && m.wram[0x30] == 5 && m.wram[0x31] == 1 && i > 2) {
             uint8_t *w = m.wram;
             if (to_step >= 0) {
-                /* the stage's next part (6B:8654) */
+                /* as the part before it has ended (6B:8654) */
                 const uint8_t *b = m.page[0x6B];
                 int q = 0;
-                while (q < 0x1FF0 && !(b[q] == 0xE6 && b[q + 1] == 0x82 && b[q + 2] == 0xA4 && b[q + 3] == 0x82 && b[q + 4] == 0xB9)) q++;
+                while (q < 0x1FF0 && !next_part_at(b, q)) q++;
                 w[0x39] = 2;
-                w[0x1510] = w[0x0740] = w[0x1568] = w[0x84] = w[0x0A68] = 0;
+                w[0x1510] = w[0x0740] = w[0x1568] = w[0x0A68] = w[0x84] = w[0x85] = w[0x8C] = 0;
                 w[0x82] = (uint8_t)to_step;
-                w[0x83] = q < 0x1FF0 ? b[(b[q + 5] | (b[q + 6] & 0x1F) << 8) + to_step] : 0;
+                w[0x83] = q < 0x1FF0 ? b[(b[q + 6] | (b[q + 7] & 0x1F) << 8) + to_step] : 0;
+                w[0x31] = 3;
                 to_step = -1;
+                on_the_way = true;
                 if (w[0x83] == to_room) warped = warp, warped_at = logic;
             } else {
                 /* what a door does (6B:8AB9) */
@@ -257,6 +272,22 @@ int main(int argc, char **argv)
                 printf("ROOMS %02X: %d\n", m.wram[0xA2], n);
                 break;
             }
+            int steps = 0;                           /* (its parts: a grid of screens for each) */
+            for (int q = 0; b && q < 0x1FF0 && !steps; q++) {
+                if (b[q] != 0xA5 || b[q + 1] != 0x82 || b[q + 2] != 0x0A || (b[q + 3] & 0xFD) != 0xA8 || (b[q + 4] & 0xFB) != 0xB9 || b[q + 7] != 0x85 || b[q + 8] != 0) continue;
+                int t = b[q + 5] | (b[q + 6] & 0x1F) << 8, least = 0x2000;
+                for (; t + steps * 2 < least && steps < 64; steps++) {
+                    int at = b[t + steps * 2] | (b[t + steps * 2 + 1] & 0x1F) << 8;
+                    if (at > t && at < least) least = at;
+                }
+            }
+            for (int q = 0; b && q < 0x1FF0; q++)
+                if (next_part_at(b, q)) {
+                    printf("PARTS %02X, now %02X in room %02X:", m.wram[0xA2], m.wram[0x82], m.wram[0x83]);
+                    for (int s = 0; s < steps; s++) printf(" %02X", b[(b[q + 6] | (b[q + 7] & 0x1F) << 8) + s]);
+                    printf("\n");
+                    break;
+                }
         }
         if (warped && getenv("FOUND") && i == frames - 1)
             printf("FOUND %02X %s at %02X, state %02X/%02X, limits %02X-%02X%02X, screen %s\n", m.wram[0xA2], warp, m.wram[0x83], m.wram[0x30], m.wram[0x31], m.wram[0x1EBE], m.wram[0x1EC6], m.wram[0x1EC7],

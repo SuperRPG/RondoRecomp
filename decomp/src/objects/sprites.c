@@ -1,4 +1,6 @@
 /* Builds the sprite table: every object's picture, piece by piece, into video RAM at $1000. */
+#include <stdlib.h>
+
 #include "view.h"
 #include "lifted.h"
 
@@ -25,6 +27,18 @@ static int moved_out(u8 x)
     return 0;
 }
 
+/* Some rooms have the moon a second time, a screen further on, for when the camera has gone on into the next: only
+ * the one nearer the middle is shown. */
+enum { FURTHEST_LAYER = 0x87 };
+static bool second_moon(u8 x)
+{
+    if (A_2F38[x] != FURTHEST_LAYER) return false;
+    for (u8 k = 0x10; k < BOSS_BAR; k++)
+        if (k != x && A_2750[k] == A_2750[x] && A_2F38[k] == FURTHEST_LAYER && AT_Y(k) == AT_Y(x) && abs(AT_X(k) - AT_X(x)) == 256)
+            return abs(AT_X(k) - 128) < abs(AT_X(x) - 128);
+    return false;
+}
+
 static int round_from;                               /* the next one round, this far from the object itself */
 
 /* The object, and in a wide picture the next ones round. True when the table is full. */
@@ -32,6 +46,7 @@ static bool draw(u8 x)
 {
     const Round *r = &rounds[x];
     round_from = 0;
+    if (view.on && second_moon(x)) return false;
     if (!view.on || r->every == 0 || r->kind != A_2750[x]) return f_72_8066_b1f5(x);
     int at = AT_X(x), camera = (B_3E96 & 15) << 8 | B_3E08;
     if (at + camera < r->end) f_72_8066_b1f5(x);

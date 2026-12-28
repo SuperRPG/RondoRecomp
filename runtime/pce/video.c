@@ -466,7 +466,16 @@ static bool walls_hide;
 void vdc_set_walls_hide(bool on) { walls_hide = on; }
 static bool walls_mirror;
 void vdc_set_walls_mirror(bool on) { walls_mirror = on; }
-enum { MIRROR_FROM = 176, MIRROR_FADE = 224 };   /* its brightness at the wall (of 256), and pixels to black at most */
+static struct { int x0, x1, y0, y1, n; } once;
+void vdc_set_mirror_without(int x0, int x1, int y0, int y1, int n)
+{
+    once.x0 = x0;
+    once.x1 = x1;
+    once.y0 = y0;
+    once.y1 = y1;
+    once.n = n;
+}
+enum { MIRROR_FROM = 210, MIRROR_FADE = 224 };   /* its brightness at the wall (of 256), and pixels to black at most */
 static VdcSideSource side_source;
 void vdc_set_side_source(VdcSideSource source) { side_source = source; }
 
@@ -801,6 +810,7 @@ void vdc_line_end(Vdc *d, const Vce *vce, int line)
                 int d = x < c0 ? c0 - 1 - x : x - c1, m = x < c0 ? c0 + d : c1 - 1 - d, far = x < c0 ? c0 : w - c1;
                 if (far > MIRROR_FADE) far = MIRROR_FADE;
                 if (d < far && m >= c0 && m < c1) {
+                    if (once.n && row >= once.y0 && row < once.y1 && m - orig >= once.x0 && m - orig < once.x1) m = orig + once.x1 + (m - orig - once.x0) % once.n;
                     uint32_t c = bg[m] ? pal[bg[m]] : back, k = (uint32_t)(MIRROR_FROM * (far - d) / far);
                     past |= ((c & 0xFF00FF) * k >> 8 & 0xFF00FF) | ((c & 0xFF00) * k >> 8 & 0xFF00);
                 }

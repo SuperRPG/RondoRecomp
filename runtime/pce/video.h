@@ -94,6 +94,9 @@ enum { VDC_ATTR_OUTSIDE = 0x10 };
 void vdc_set_walls_hide(bool on);
 /* On, with that: past the walls the room's background again, mirrored, fading to black (else black). */
 void vdc_set_walls_mirror(bool on);
+/* What is seen once only (the moon), at x0 to x1, y0 to y1 of the original picture, isn't mirrored: what is to its
+ * right, from x1 up to x1 + n, is in its place. n 0: nothing like it. */
+void vdc_set_mirror_without(int x0, int x1, int y0, int y1, int n);
 void vdc_more_sprite(int y, int x, uint16_t pattern, uint16_t attr);
 
 void vdc_reset(Vdc *d);

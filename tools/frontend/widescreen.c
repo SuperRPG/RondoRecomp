@@ -219,6 +219,8 @@ static void at_blank(Pce *p)
         level_runs_round(false, 0, 0, 0);
         vdc_set_bg_dx(0, 0, 0, -1);
     }
+    if (p->wram[AREA] == 0x02 && p->wram[ROOM] == 1) vdc_set_mirror_without(96, 160, 24, 88, 48);      /* (the moon) */
+    else vdc_set_mirror_without(0, 0, 0, 0, 0);
     p->vdc.wide = wanted;
     p->vdc.wide_x0 = shown.x0;
     p->vdc.wide_x1 = shown.x1;
