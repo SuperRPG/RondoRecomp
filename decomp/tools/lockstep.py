@@ -1,6 +1,6 @@
 """Builds lockstep.c with the C that lift.py wrote and plays every recorded part in it, original and C side by side.
 
-    python decomp/tools/lockstep.py <game.cue> [--auto] [--only NAME] [--key FILE] [--frames N]
+    python decomp/tools/lockstep.py <game.cue> [--auto] [--only NAME] [--key FILE or boot] [--frames N]
 
 By default the parts of the recorded run (key to key); --auto: every stage step by itself. JOBS at a time (10)."""
 import os

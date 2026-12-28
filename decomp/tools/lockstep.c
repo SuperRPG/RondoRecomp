@@ -2,7 +2,7 @@
  * interpreter, and with the decompiled code in its place (decomp_call), and compares the two machines after
  * every logic frame.
  *
- *   lockstep <game.cue> <key_NN.bin> --input FILE [FRAMES]
+ *   lockstep <game.cue> <key_NN.bin or boot> --input FILE [FRAMES]
  *   lockstep <game.cue> <key_NN.bin> --auto STEP SEED FRAMES [maria]
  *
  * The original is given all the CPU time it needs right at the blank, as the C takes none. Where they differ
@@ -116,7 +116,10 @@ static bool compare(uint32_t f, const Snap *a, const Snap *b)
 #define APART(what) (memcmp(a->what, b->what, sizeof a->what) != 0)
     const Vdc *v = &m[0].vdc, *w = &m[1].vdc;
     bool pic = v->fb_w != w->fb_w || v->fb_h != w->fb_h || memcmp(v->fb, w->fb, (size_t)(v->fb_w * v->fb_h) * 4);
-    bool what[8] = {n, APART(vram), APART(pal), APART(reg), APART(satb), APART(superram) || APART(cdram), pic, APART(adpcm)};
+    /* 6B:9E00: the jump table helper keeps an address in its own code (check.c) */
+    enum { SCRATCH = 0x3 * 0x2000 + 0x1E00 };
+    bool code = memcmp(a->superram, b->superram, SCRATCH) || memcmp(a->superram + SCRATCH + 2, b->superram + SCRATCH + 2, sizeof a->superram - SCRATCH - 2) || APART(cdram);
+    bool what[8] = {n, APART(vram), APART(pal), APART(reg), APART(satb), code, pic, APART(adpcm)};
     static const char *const name[8] = {"RAM", "video RAM", "palette", "video registers", "sprites", "code RAM", "picture", "sample RAM"};
     bool any = false;
     for (int i = 0; i < 8; i++) { different[i] += what[i]; any |= what[i]; }
@@ -128,6 +131,10 @@ static bool compare(uint32_t f, const Snap *a, const Snap *b)
             if (a->wram[i] != b->wram[i] && !(i >= 0x100 && i < 0x200)) { printf(" $%04X %02X not %02X", 0x2000 + i, b->wram[i], a->wram[i]); k++; }
         for (int i = 0; what[1] && i < 0x8000; i++)
             if (a->vram[i] != b->vram[i]) { printf(" video %04X %04X not %04X", i, b->vram[i], a->vram[i]); break; }
+        for (int i = 0; what[5] && i < 0x30000; i++)
+            if (a->superram[i] != b->superram[i]) { printf(" %02X:%04X %02X not %02X", 0x68 + (i >> 13), i & 0x1FFF, b->superram[i], a->superram[i]); break; }
+        for (int i = 0; what[5] && i < 0x10000; i++)
+            if (a->cdram[i] != b->cdram[i]) { printf(" %02X:%04X %02X not %02X", 0x80 + (i >> 13), i & 0x1FFF, b->cdram[i], a->cdram[i]); break; }
         for (int i = 0; what[3] && i < 32; i++)
             if (a->reg[i] != b->reg[i]) printf(" register %d %04X not %04X", i, b->reg[i], a->reg[i]);
         for (int i = 0; pic && i < v->fb_h; i++)
@@ -151,9 +158,11 @@ int main(int argc, char **argv)
     size_t sz = pce_state_size();
     uint8_t *state = calloc(1, sz);
     uint32_t head[2];
-    FILE *f = fopen(argv[2], "rb");
-    if (!f || fread(head, 4, 2, f) != 2 || fread(state, 1, sz, f) != sz) { fprintf(stderr, "%s: can't read\n", argv[2]); return 1; }
-    fclose(f);
+    bool boot = !strcmp(argv[2], "boot");
+    FILE *f = boot ? NULL : fopen(argv[2], "rb");
+    if (boot) head[0] = head[1] = 0;
+    else if (!f || fread(head, 4, 2, f) != 2 || fread(state, 1, sz, f) != sz) { fprintf(stderr, "%s: can't read\n", argv[2]); return 1; }
+    if (f) fclose(f);
     recomp_set_enabled(false);
     uint32_t frames = 0xFFFFFFFF;
     bool maria = false;
@@ -176,7 +185,7 @@ int main(int argc, char **argv)
     }
     for (int k = 0; k < 2; k++) {
         if (!pce_init(&m[k], argv[1], err, sizeof err) || !pce_boot(&m[k], err, sizeof err)) { fprintf(stderr, "%s\n", err); return 1; }
-        pce_state_restore(&m[k], state);
+        if (!boot) pce_state_restore(&m[k], state);
         m[k].mute_cdda = true;
         m[k].on_step = on_step;
         logic[k] = head[0];
