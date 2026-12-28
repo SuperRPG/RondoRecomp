@@ -37,15 +37,13 @@ void f_70_B4C3_4b85(u8 x)
 }
 
 /* What drifts by far behind, once every two screens. */
-void f_70_B525_43b2(u8 x, u8 *r_y)
+void f_70_B525_43b2(u8 x)
 {
-    u8 y = r_y ? *r_y : LEFTOVER(y);
-    f_70_AE89_df7f(x, &y);
+    f_70_AE89_df7f(x);
     A_2B18[x] = 0x87;
     A_30F0[x] |= 2;
     if (AT_X(x) >= 0x180 && AT_X(x) < 0x200) A_2B70[x] = 0xFF;
     goes_round(x, 512);
-    if (r_y) *r_y = y;
 }
 
 void f_71_D9EA_cd10(u8 x)

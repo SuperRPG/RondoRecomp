@@ -128,6 +128,25 @@ def span(e):
     raise AssertionError(e)
 
 
+def masked(e, m):
+    """e as plain as it gets with only its bits in m counting"""
+    t = e[0]
+    if t == "k":
+        return K(e[1] & m)
+    if t == "u8":
+        q = masked(e[1], m & 255)
+        return q if span(q)[0] >= 0 and span(q)[1] <= 255 else ("u8", q) if q is not e[1] else e
+    if t in ("|", "^"):
+        ks = [masked(q, m) for q in e[1:]]
+        return e if ks[0] is e[1] and ks[1] is e[2] else simple((t, *ks))
+    if t in ("<<", ">>") and e[2][0] == "k" and span(e[1])[0] >= 0:
+        n = m >> e[2][1] if t == "<<" else m << e[2][1]
+        q = masked(e[1], n) if n else ZERO
+        return e if q is e[1] else simple((t, q, e[2]))
+    lo, hi = span(e)
+    return ZERO if lo >= 0 and (1 << hi.bit_length()) - 1 & m == 0 else e
+
+
 def simple(e):
     """an expression's plainer form, one level (its parts already are)"""
     t = e[0]
@@ -196,6 +215,9 @@ def simple(e):
         lo, hi = span(a)
         if b[1] == 0:
             return ZERO
+        q = masked(a, b[1]) if lo >= 0 else a
+        if q is not a and q != a:
+            return simple(("&", q, b))
         if lo >= 0 and hi & ~b[1] == 0 and hi == (1 << hi.bit_length()) - 1:
             return a
         if a[0] == "u8" and b[1] <= 255:
@@ -562,6 +584,8 @@ class Lift:
         S = lambda v, e: out.append(("set", v, e))
         a, x, y, c = V("a"), V("x"), V("y"), V("c")
         ck, dec = self.carry[i.addr]
+        if i.addr in (self.f.unused_carry or ()):
+            ck = 0
         cin = c if ck is None else K(ck)
         d = self.f.depth[i.addr]
         if mn in ("LDA", "LDX", "LDY", "CLA", "CLX", "CLY"):

@@ -67,7 +67,7 @@ static bool works(u8 x)
     return !skips_this_frame(x);
 }
 
-u8 objects_from(u8 x, bool moved, u8 *r_y)
+u8 objects_from(u8 x, bool moved)
 {
     enum { SLOT_TAKES = 23, OBJECT_TAKES = 240 };    /* cycles, in the original */
     for (; x < SLOTS; x++, moved = false) {
@@ -85,21 +85,17 @@ u8 objects_from(u8 x, bool moved, u8 *r_y)
         if (!object_works) r = call_regs(0xA313, (Regs){.x = x});
         else if (!object_works(x, &r)) return x;
         x = r.x;
-        *r_y = r.y;
         if (free_of_time) accesses = spent, objects_took = took;
     }
     if ((B_208B & 3) == 0) {
         /* one sound of ten (or none) every fourth frame */
-        *r_y = rd(0xA13C + B_270F);
-        f_69_4018_3d7d(*r_y, 0);
+        f_69_4018_3d7d(rd(0xA13C + B_270F), 0);
         if (++B_270F >= 10) B_270F = 0;
     }
     return SLOTS;
 }
 
-void f_70_A000_d30f(u8 *r_y)
+void f_70_A000_d30f(void)
 {
-    u8 y = 0;
-    objects_from(FIRST, false, &y);
-    if (r_y) *r_y = y;
+    objects_from(FIRST, false);
 }

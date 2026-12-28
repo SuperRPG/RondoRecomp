@@ -33,13 +33,13 @@ static inline void add_pair(u8 *high, u8 *low, int value)
 static inline bool animate(u8 x, u16 pictures)
 {
     SET16(arg[0], pictures);
-    return f_6A_618A_d377(x, NULL, NULL, NULL);
+    return f_6A_618A_d377(x, NULL, NULL);
 }
 static inline bool animation_ended(u8 x, u16 pictures)
 {
     bool ended;
     SET16(arg[0], pictures);
-    f_6A_618A_d377(x, NULL, NULL, &ended);
+    f_6A_618A_d377(x, NULL, &ended);
     return ended;
 }
 
@@ -48,7 +48,7 @@ enum { OBJECTS_START = 0x10, OBJECTS_END = SLOTS };
 
 /* From slot x on (which has moved with the background already, if `moved`). Gives back OBJECTS_END, or the slot whose work
  * object_works, where it is set, has turned down. */
-u8 objects_from(u8 x, bool moved, u8 *r_y);
+u8 objects_from(u8 x, bool moved);
 extern bool (*object_works)(u8 x, Regs *r);
 extern long objects_took;          /* cycles, in the original: the loop's own, and what object_works adds */
 extern u8 object_at_work;          /* the slot whose turn it is, or was last */

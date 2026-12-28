@@ -24,11 +24,10 @@ static int with_the_picture(u8 x, u8 y, int before)
 }
 
 /* Layer y half as fast as layer x. */
-bool f_6F_A132_c20a(u8 x, u8 y)
+void f_6F_A132_c20a(u8 x, u8 y)
 {
     int before = (s8)A_3E86[x] << 8 | A_3E7E[x];
     int speed = view.on ? with_the_picture(x, y, before) : before >> 1;
     A_3E86[y] = speed >> 8;
     A_3E7E[y] = speed;
-    return before & 1;
 }

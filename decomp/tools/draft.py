@@ -88,6 +88,8 @@ OBJ_NAMES = {}
 
 
 def plus(e, n):
+    if n and re.search(r"[|&^?]|<<|>>|[<>=]=?", re.sub(r"\([^()]*(\([^()]*(\([^()]*\)[^()]*)*\)[^()]*)*\)|\[[^][]*\]", "", e)):
+        e = f"({e})"
     return e if n == 0 else f"{e} + {n}" if n < 10 else f"{e} + 0x{n:X}"
 
 
@@ -286,8 +288,8 @@ def calls(lines):
             continue
         l = l.replace("f_69_405D_7b08(", "f_69_59ED_43a0(")
         l = re.sub(r"f_6A_6184_d8dc\((\w+), (\w+)\)", r"f_6A_615F_c0eb(\2, \1)", l)
-        l = re.sub(rf"{ANIMATE}\((\w+), NULL, NULL, NULL\)", r"animate(\1, PTR(B_2010))", l)
-        l = re.sub(rf"^( *){ANIMATE}\((\w+), NULL, NULL, &(\w+)\);", r"\1\3 = animation_ended(\2, PTR(B_2010));", l)
+        l = re.sub(rf"{ANIMATE}\((\w+), NULL, NULL\)", r"animate(\1, PTR(B_2010))", l)
+        l = re.sub(rf"^( *){ANIMATE}\((\w+), NULL, &(\w+)\);", r"\1\3 = animation_ended(\2, PTR(B_2010));", l)
         out.append(l)
     done = []
     for l in out:                         # the pictures' address goes along

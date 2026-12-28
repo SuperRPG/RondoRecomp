@@ -59,7 +59,7 @@ static u8 slot_for(u16 first, u16 record, int from, int to)
     return 0;
 }
 
-static void make_one(u16 first, u16 record, int from, int to, u8 x)
+static void make_one(u16 first, u16 record, int from, int to)
 {
     u8 type = at_record(record, 2), number = at_record(record, 9), byte;
     u8 bit = f_69_5B03_0f85(number, &byte);
@@ -77,11 +77,11 @@ static void make_one(u16 first, u16 record, int from, int to, u8 x)
         f_69_5FF9_0b93();
         if (type == OBJECT_ANEW) return;
     } else {
-        call_at_axyc(rd(0x5FEB + type * 2) | rd(0x5FEC + type * 2) << 8, 0, x, type * 2, false);
+        call_at(rd(0x5FEB + type * 2) | rd(0x5FEC + type * 2) << 8);
     }
 }
 
-static void make_within_reach(bool room_starts, u8 x)
+static void make_within_reach(bool room_starts)
 {
     u8 *v = VIEW_RAM;
     int from = camera() - BEHIND - (view.near ? 0 : view.left), to = camera() + AHEAD + (view.near ? 0 : view.right);
@@ -93,18 +93,18 @@ static void make_within_reach(bool room_starts, u8 x)
     u16 first = first_record();
     if (room_starts) {
         for (u16 r = first; place_of(r) < 0x8000; r += SIZE)
-            if (wide_makes(at_record(r, 2)) && place_of(r) >= camera() && place_of(r) <= to) make_one(first, r, from, to, x);
+            if (wide_makes(at_record(r, 2)) && place_of(r) >= camera() && place_of(r) <= to) make_one(first, r, from, to);
         had_from = camera();
         had_to = to;
     }
     u16 last = first;
     for (u16 r = first; place_of(r) < 0x8000; last = r, r += SIZE)
-        if (wide_makes(at_record(r, 2)) && place_of(r) > had_to && place_of(r) <= to) make_one(first, r, from, to, x);
+        if (wide_makes(at_record(r, 2)) && place_of(r) > had_to && place_of(r) <= to) make_one(first, r, from, to);
     for (u16 r = last; from < had_from; r -= SIZE) {
         int at = place_of(r);
         bool load = at_record(r, 2) == LOAD_COLORS || at_record(r, 2) == LOAD_PATTERNS;
         if (wide_makes(at_record(r, 2)) && at >= from && at < had_from && !(room_starts && load && at < camera() - BEHIND))
-            make_one(first, r, from, to, x);
+            make_one(first, r, from, to);
         if (r == first) break;
     }
     v[KNOWN] = IS_KNOWN;
@@ -118,7 +118,7 @@ static void make_within_reach(bool room_starts, u8 x)
 /* ---- the game's ---- */
 
 /* As a room starts: everything from the camera to the line ahead, then back to the line behind. */
-void f_69_4093_5bfc(u8 x)
+void f_69_4093_5bfc(void)
 {
     if (view_camera_moved) view_camera_moved(true);
     B_2744 = 1;
@@ -130,14 +130,14 @@ void f_69_4093_5bfc(u8 x)
         B_26FF = way == 0 ? 1 : 0;
         B_2700 = 0x41;
         B_2006 = 1;
-        f_69_5DE7_f559(x);
+        f_69_5DE7_f559();
     }
-    if (!all_of_it()) make_within_reach(true, x);
+    if (!all_of_it()) make_within_reach(true);
     B_2744 = 0;
 }
 
 /* Every frame: what the camera's lines have passed. */
-void f_69_4096_0e84(u8 x)
+void f_69_4096_0e84(void)
 {
     if (view_camera_moved) view_camera_moved(false);
     B_2010 = B_26D0;
@@ -148,21 +148,21 @@ void f_69_4096_0e84(u8 x)
     if (moved > 0) {
         set_line(camera() + AHEAD);
         B_2006 = moved;
-        f_69_5ECC_f463(x);
+        f_69_5ECC_f463();
     } else if (moved < 0) {
         int line = camera() - BEHIND;
         B_2004 = line;
         if (!((u8)(line >> 8) & 0x80)) {
             set_line(line);
             B_2006 = -moved;
-            f_69_5F44_3463(x);
+            f_69_5F44_3463();
         }
     }
-    if (!all_of_it()) make_within_reach(false, x);
+    if (!all_of_it()) make_within_reach(false);
 }
 
 /* Makes, loads or does what the record at B_2010 says. */
-void f_69_5FA5_697c(u8 x)
+void f_69_5FA5_697c(void)
 {
     u16 record = PTR(B_2010);
     for (int k = 2; k < SIZE; k++) A_2000[6 + k] = rd(record + k);
@@ -172,6 +172,6 @@ void f_69_5FA5_697c(u8 x)
     if (!all_of_it() && wide_makes(B_2008)) return;
     u8 y = B_2008 << 1;
     B_2000 = rd(0x5FEB + y);
-    u8 a = B_2001 = rd(0x5FEC + y);
-    call_at_axyc(PTR(B_2000), a, x, y, B_2008 >> 7);
+    B_2001 = rd(0x5FEC + y);
+    call_at(PTR(B_2000));
 }

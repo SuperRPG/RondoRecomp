@@ -85,6 +85,7 @@ class Function:
         self.uses = F()
         self.out = F()
         self.name = None
+        self.unused_carry = None
 
     @property
     def id(self):
@@ -269,6 +270,28 @@ def stack_depths(f):
             todo.append((b, k, t, d))
 
 
+def carry_unused(f):
+    """the ROL A and ROR A whose carry in only gets to bits that an AND or ORA soon after covers"""
+    out = set()
+    for b in f.blocks.values():
+        for k, i in enumerate(b.ins):
+            if i.mnemonic not in ("ROL", "ROR") or i.mode != "acc":
+                continue
+            bit = 0 if i.mnemonic == "ROL" else 7
+            for q in b.ins[k + 1:]:
+                if q.mnemonic in ("ROL", "ASL", "ROR", "LSR") and q.mode == "acc":
+                    bit += 1 if q.mnemonic in ("ROL", "ASL") else -1
+                    if not 0 <= bit < 8:
+                        break
+                elif q.mnemonic in ("AND", "ORA") and q.mode == "imm":
+                    if q.operands[0] >> bit & 1 == (q.mnemonic == "ORA"):
+                        out.add(i.addr)
+                        break
+                elif q.mnemonic not in ("EOR", "CLC", "SEC"):
+                    break
+    return out
+
+
 def effects(f, i):
     """[(set, read, pure)] of an instruction, with stack places as registers of their own. What a pure one
     reads only counts if something it sets is used."""
@@ -293,6 +316,11 @@ def effects(f, i):
     if mn == "SXY":
         return [(F("x"), F("y"), True), (F("y"), F("x"), True)]
     u, df = effect(i)
+    if mn in ("ROL", "ROR") and i.mode == "acc":
+        if f.unused_carry is None:
+            f.unused_carry = carry_unused(f)
+        if i.addr in f.unused_carry:
+            u = u - {"c"}
     pure = bool(df) and mn not in ("TSB", "TRB", "INC", "DEC", "ASL", "LSR", "ROL", "ROR") or i.mode == "acc"
     if not pure and df and mn in ("INC", "DEC", "ASL", "LSR", "ROL", "ROR"):
         return [(F(), u, False), (df, F(), True)]
@@ -445,6 +473,8 @@ def placed_calls(raw, funcs, at, reach):
                 fn.address[site] = param(fn, [t for t, _ in rows])
         again = sum(len(f.params) for f in funcs) != n
 
+CONFIG = Path(__file__).resolve().parents[1] / "config"
+
 
 def load_functions():
     raw = pickle.loads((WORK / "map.pickle").read_bytes())
@@ -518,6 +548,12 @@ def load_functions():
             fn = next(iter(ts))
         return fn
     placed_calls(raw, funcs, at, reach)
+    no = {r for r in (CONFIG / "not_code.tsv").read_text().split("\n") if r and r[0] != "#"}
+    no = {f for f in funcs if f.id in no}
+    funcs = [f for f in funcs if f not in no]
+    for fn in funcs:
+        fn.calls = {k: v - no for k, v in fn.calls.items()}
+        fn.targets = {k: v - no for k, v in fn.targets.items()}
     passed = {}
     for fn in funcs:
         fn.past = defaultdict(set)
@@ -784,10 +820,11 @@ def decimal_modes(funcs):
 
 
 def registers():
-    """decomp/config/registers.tsv, what check.py found out: (function, "changes", "wants" or "gives") -> registers.
+    """decomp/config/registers.tsv, what check.py found out: (function, "changes", "wants", "gives", "ignores" or "keeps") -> registers.
     changes: it doesn't keep them, as it seemed to. wants: what calls leave in them does matter to it.
-    gives: what it leaves in them matters to some caller."""
-    path = Path(__file__).resolve().parents[1] / "config" / "registers.tsv"
+    gives: what it leaves in them matters to some caller. ignores: it reads them, but they change nothing.
+    keeps: it saves and restores them, in ways the code alone doesn't show."""
+    path = CONFIG / "registers.tsv"
     out = {}
     if path.exists():
         for line in path.read_text().split("\n"):
@@ -902,6 +939,9 @@ def solve(funcs, grant=True):
                 if r in f.maydef and r not in f.seen[2] and f.known.get(r, ("m",))[0] == "m" and r not in told.get((f.id, "changes"), ""):
                     f.known[r] = ("in", r)
                     f.kept |= {r}                   # by what was seen: check.c has to confirm it
+        for r in told.get((f.id, "keeps"), F()) & f.maydef:
+            f.known[r] = ("in", r)
+            f.kept |= {r}
     for f in funcs:
         f.maydef -= {r for r, v in f.known.items() if v == ("in", r)}      # kept as it was
         f.known = {r: v for r, v in f.known.items() if r in f.maydef}
@@ -1029,7 +1069,11 @@ def solve(funcs, grant=True):
         return out
 
     granted = Counter()
+    settled = False
     while True:
+        if settled:                       # again from nothing: what was asked for by something that no longer needs it is left out
+            for f in funcs:
+                f.out, f.uses = told.get((f.id, "gives"), F()) & f.maydef, F()
         changed = True
         while changed:
             changed = False
@@ -1087,8 +1131,8 @@ def solve(funcs, grant=True):
                             again = True
                 s, w = live[f.pc]
                 f.live = live
-                n = (s | {r for r, o in w if o not in (r, "*") or o == "*" and (f.seen and r in f.seen[0] or r in told.get((f.id, "wants"), F()))}) & ALL
-                f.hands = F(r for r, o in w if r == o and r not in n)
+                n = (s | {r for r, o in w if o not in (r, "*") or o == "*" and (f.seen and r in f.seen[0] or r in told.get((f.id, "wants"), F()))}) & ALL - told.get((f.id, "ignores"), F())
+                f.hands = F(r for r, o in w if r == o and r not in n) | (told.get((f.id, "ignores"), F()) & f.out - f.mustdef)
                 if n != f.uses:
                     f.uses = n
                     changed = True
@@ -1096,6 +1140,8 @@ def solve(funcs, grant=True):
                 if not F(w) <= g.out:
                     g.out = g.out | F(w)
                     changed = True
+        if settled:
+            break
         # refused, but read by something that never ran: give it after all
         more = set()
         for g in funcs:
@@ -1111,7 +1157,8 @@ def solve(funcs, grant=True):
         if unasked:
             print("given, though no known caller asks:", len(unasked), file=sys.stderr)
         if not (more or unasked) or not grant:
-            break
+            settled = True
+            continue
         for g, r in more:
             g.seen = (g.seen[0], g.seen[1] | {r}, *g.seen[2:])
             granted[r] += 1
@@ -1129,8 +1176,7 @@ def solve(funcs, grant=True):
 def program():
     """The solved program, from work/decomp/program.pickle when neither the map nor this file is newer."""
     kept = WORK / "program.pickle"
-    config = Path(__file__).resolve().parents[1] / "config" / "registers.tsv"
-    if kept.exists() and kept.stat().st_mtime > max(config.stat().st_mtime if config.exists() else 0, (WORK / "map.pickle").stat().st_mtime, Path(__file__).stat().st_mtime,
+    if kept.exists() and kept.stat().st_mtime > max((CONFIG / "registers.tsv").stat().st_mtime, (CONFIG / "not_code.tsv").stat().st_mtime, (WORK / "map.pickle").stat().st_mtime, Path(__file__).stat().st_mtime,
                                                           *((d / "insns.bin").stat().st_mtime for d in parts())):
         funcs, links = pickle.loads(kept.read_bytes())
     else:

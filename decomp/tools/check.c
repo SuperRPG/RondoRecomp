@@ -92,6 +92,7 @@ static void keep(Result *q, Regs r)
 }
 
 static Result A, B;
+static const char *volatile now_name = "";
 static char why[200];
 static const char *const REG[] = {"a", "x", "y", "c", "z", "n", "v"};
 
@@ -144,6 +145,51 @@ static u32 total(const Result *q)
 
 static uint32_t rnd = 0x9E3779B9;
 static uint32_t rand32(void) { rnd ^= rnd << 13; rnd ^= rnd >> 17; rnd ^= rnd << 5; return rnd; }
+
+/* TAKES=axyc: does each of these registers, if the function takes it, matter? Once more with only that one different */
+static void which_matter(const Place *at, const Function *f, Regs in, const u8 *st)
+{
+    static Result first;
+    static int differs_, r, n;             /* (static: they outlive a longjmp) */
+    static Regs with;
+    for (r = -1; r < 4; r++) {
+        if (r >= 0 && (!(f->takes >> r & 1) || !strstr(getenv("TAKES"), REG[r]))) continue;
+        differs_ = 0;
+        for (n = 0; n < (r < 0 ? 1 : 3) && !differs_; n++) {
+            u8 other = r < 0 ? 0 : (u8)(n == 0 ? reg(&in, r) + 1 : rand32());
+            with = in;
+            if (r == 0) with.a = other;
+            if (r == 1) with.x = other;
+            if (r == 2) with.y = other;
+            if (r == 3) with.c = !in.c;
+            pce_state_restore(G, st);
+            places_changed();
+            G->cpu.p |= HU_FLAG_I;
+            original_steps = 0;
+            if (setjmp(stuck)) {
+                differs_ = 1;
+                break;
+            }
+            now_name = f->name;
+            at->run(&with);
+            now_name = "";
+            keep(&B, with);
+            if (r < 0) {
+                memcpy(&first, &B, sizeof B);
+                for (int q = 0; q < 3; q++)
+                    if (f->gives & f->takes & 1 << q) printf("KEEPS\t%s\t%s\t%d\n", f->name, REG[q], reg(&B.r, q) == reg(&in, q));
+                break;
+            }
+#define OTHER(what) (memcmp(first.what, B.what, sizeof B.what) != 0)
+            differs_ = memcmp(first.wram, B.wram, 0x100) || memcmp(first.wram + 0x200, B.wram + 0x200, 0x1E00) || OTHER(small) || OTHER(vram) || OTHER(reg) ||
+                       OTHER(pal) || OTHER(mpr) || OTHER(superram) || OTHER(cdram) || OTHER(satb) || OTHER(bram) || OTHER(adpcm) || first.r.leave != B.r.leave;
+            for (int q = 0; q < 7; q++)
+                if ((f->gives & ~loose) >> q & 1 && reg(&first.r, q) != reg(&B.r, q) && !(q == r && reg(&B.r, q) == other)) differs_ = 1;
+        }
+        if (r >= 0) printf("TAKES\t%s\t%s\t%d\n", f->name, REG[r], differs_);
+        else if (differs_) return;
+    }
+}
 
 static unsigned (*tally)[3], unknown;
 static char (*note)[160];
@@ -228,7 +274,6 @@ static void compare_steps(void)
 #endif
 
 static volatile LONG tick;               /* counts the runs, for the watchdog */
-static const char *volatile now_name = "";
 static volatile unsigned now_state;
 static volatile LONG crashed;
 static LONG WINAPI on_crash(EXCEPTION_POINTERS *e)
@@ -536,7 +581,10 @@ int main(int argc, char **argv)
             if (f->flags & FN_RTI) G->cpu.p |= HU_FLAG_I;      /* RTI: the flags of the code it interrupted */
             keep(&B, mine);
             loose = 0;
-            if (same(f, s) && kept) continue;
+            if (same(f, s) && kept) {
+                if (getenv("TAKES")) which_matter(at, f, in, st);
+                continue;
+            }
 #ifdef WHY
             printf("%s, state %u, a %02X x %02X y %02X c %d: %s\n", f->name, k, in.a, in.x, in.y, in.c, why);
             compare_steps();
@@ -562,7 +610,10 @@ int main(int argc, char **argv)
                 for (int i = 0; i < 7; i++) loose |= (u8)((reg(&again, i) != reg(&mine, i)) << i);
                 bool regs_only = was && same(f, s);
                 keep(&B, again);
-                if (regs_only) continue;
+                if (regs_only) {
+                    if (getenv("TAKES")) which_matter(at, f, in, st);
+                    continue;
+                }
                 bool matters = total(&B) != sum;
                 snprintf(why, sizeof why, "%s%s", matters ? "(leftover) " : "", first_why);
                 leftover = (u8)(w >> 8 ^ w >> 19) | 1;

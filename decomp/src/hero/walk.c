@@ -77,9 +77,9 @@ static u8 camera_after(u8 pixels, u8 part, int way)
 }
 
 /* To the right. */
-void f_6A_6803_e424(u8 a, u8 x)
+void f_6A_6803_e424(u8 x)
 {
-    if (!f_6A_67BB_f841(a, x)) return;           /* a wall */
+    if (!f_6A_67BB_f841(x)) return;           /* a wall */
     camera_goes(0, 0);
     f_6A_66EF_3f0a();
     if (B_2005 >= RIGHT_EDGE) {
@@ -115,24 +115,20 @@ void f_6A_6803_e424(u8 a, u8 x)
 }
 
 /* To the left; and the frame's walk for a hero the camera follows. */
-void f_6A_678E_5f9f(u8 x, u8 y)
+void f_6A_678E_5f9f(u8 x)
 {
-    x = f_6A_65F4_f75d(x, y);
+    x = f_6A_65F4_f75d(x);
     camera_goes(0, 0);
-    u8 a = B_2D80 | B_2DD8;
-    if (a) {
-        a = B_2D80;
-        if ((s8)a >= 0) {
-            f_6A_6803_e424(a, x);
+    if ((B_2D80 | B_2DD8) != 0) {
+        if ((s8)B_2D80 >= 0) {
+            f_6A_6803_e424(x);
             return;
         }
     } else if (!(B_20C9 & 4)) {
-        if (B_20C9 & 2) f_6A_6803_e424(a, x);
+        if (B_20C9 & 2) f_6A_6803_e424(x);
         return;
     }
-    bool open;
-    f_6A_68F5_c524(a, x, NULL, &open);
-    if (!open) return;                           /* a wall */
+    if (!f_6A_68F5_c524(x)) return;              /* a wall */
     f_6A_66EF_3f0a();
     if (B_2005 <= LEFT_EDGE) {
         f_6A_6A06_5cb7();

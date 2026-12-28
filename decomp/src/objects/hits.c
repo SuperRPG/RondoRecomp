@@ -47,11 +47,9 @@ void f_6B_9413_68d7(void)
 static int apart(int a, int b) { return a > b ? a - b : b - a; }
 
 /* One object against all of them: what is hit gets what it hit in A_33B0 and its own work done. */
-void f_6B_9466_e749(u8 x, u16 table1, u16 table2, u8 *r_y)
+void f_6B_9466_e749(u8 x, u16 table1, u16 table2)
 {
     A_33B0[x] = 0;
-    u8 unread;
-    if (!r_y) r_y = &unread;
     if (A_3250[x] == 0 || (A_3988[x] | A_3A38[x]) == 0) return;
     int at_x = middle_x(x);
     B_26FF = at_x;
@@ -63,10 +61,7 @@ void f_6B_9466_e749(u8 x, u16 table1, u16 table2, u8 *r_y)
     /* (those of the other side are looked for from the hero's end or the weapons' end) */
     u8 y = (s8)A_3250[x] >= 0 ? WEAPONS - 1 : 0;
     for (;; y--) {
-        if ((s8)y < 0) {
-            *r_y = y;
-            return;
-        }
+        if ((s8)y < 0) return;
         if (A_3250[y] == 0 || A_2730[y] != 0) continue;
         B_2701 = A_3988[x] + A_3988[y];
         B_2702 = A_3A38[x] + A_3A38[y];
@@ -78,15 +73,13 @@ void f_6B_9466_e749(u8 x, u16 table1, u16 table2, u8 *r_y)
     u8 kind = A_3828[y];
     if (kind == 0) {
         f_69_44E0_b3bf();
-        *r_y = y;
         return;
     }
     u8 entry = (kind - 1) << 1;
     B_2000 = rd(table1 + entry);
     B_2001 = rd(table2 + entry);
     y = B_20DA;
-    call_at_xyc(PTR(B_2000), x, y, (u8)(kind - 1) >> 7);
-    *r_y = y;
+    call_at_xy(PTR(B_2000), x, y);
 }
 
 /* Where it was hit is kept for the spark ... */

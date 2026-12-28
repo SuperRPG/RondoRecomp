@@ -169,11 +169,10 @@ static bool draws(int cell, uint16_t entry)
 /* The loop from slot x on, after the one whose work the machine has done; or from the first, as it is called. */
 static int run_objects(Pce *p, u8 x, bool called)
 {
-    static u8 from, y;
+    static u8 from;
     static bool moved;
     HuC6280 *c = &p->cpu;
     from = x;
-    y = c->y;
     moved = false;
     left_to_machine = before.slot = NONE;
     card_cycles = accesses = transfer_cycles = objects_took = 0;
@@ -186,11 +185,10 @@ static int run_objects(Pce *p, u8 x, bool called)
         moved = true;
         left_to_machine = object_at_work;
     }
-    x = objects_from(from, moved, &y);
+    x = objects_from(from, moved);
     object_works = NULL;
     would_wait = NULL;
     vdc_set_map_hook(NULL);
-    c->y = y;
     if (called) push(c->x);
     if (x == OBJECTS_END) {
         c->x = pull();
