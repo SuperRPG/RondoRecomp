@@ -9,7 +9,7 @@ several Places; the addresses that differ between the places are its parameters 
 import os
 import pickle
 import sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 from functools import reduce
 from operator import or_
 from pathlib import Path
@@ -621,7 +621,7 @@ def solve_known(funcs):
         del f.known_now
 
 
-def solve(funcs):
+def solve(funcs, grant=True):
     """what every function may set, takes (uses) and gives back (out), over the whole program"""
     for f in funcs:
         stack_depths(f)
@@ -650,12 +650,13 @@ def solve(funcs):
                 f.maydef = d
                 changed = True
     solve_known(funcs)
-    seen = flow()
+    seen, ran = flow()
     of = lambda m: F(r for n, r in enumerate(REGS) if m >> n & 1)
     for f in funcs:
         got = [seen[b, pc, f.raw[pc, h]["ins"][0][1]] for pc, h in f.places for b in f.raw[pc, h]["banks"]
                if (b, pc, f.raw[pc, h]["ins"][0][1]) in seen]
         f.seen = None
+        f.ran_ins = {f.pc + pc - p[0] for p in f.places for b in f.raw[p]["banks"] for pc, by in f.raw[p]["ins"] if (b, pc, by) in ran}
         if got:
             f.seen = tuple(of(m) for m in (reduce(or_, (g[n] for g in got)) for n in range(3))) + (sum(g[3] for g in got),)
             for r in "axy":
@@ -699,79 +700,174 @@ def solve(funcs):
 
     for f in funcs:
         f.asked = {}                      # register given back -> (caller, site) that first asked for it
+        f.hands = F()
+        f.lost = set()                    # (site, register): read after that call, which leaves nothing meant in it
 
-    def through(f, site, ts, after, want):
-        """registers live before a call reaching ts, given those live after it"""
+    # What is live before an instruction: registers really read (strong), and (register, end) pairs (weak):
+    # its value only gets to be the function's own result `end`, or ("*") is what a call that gives the
+    # register on some of its ways may leave there. A register that is weak for itself at the entry is
+    # handed on: the function doesn't take it, it leaves it alone on that way.
+    def through(f, site, ts, s, w, want):
         u, may, must, known = group_effect(ts)
+        gives = {}
         for g in ts:
-            w = {r for r in after & g.maydef if r not in known}
+            ask = {r for r in (s | {q for q, o in w}) & g.maydef if r not in known}
             if g.seen:
-                for r in w - g.seen[1]:
+                for r in ask - g.seen[1]:
                     g.refused.setdefault(r, set()).add((f, site))
-                w &= g.seen[1]
-            for r in w - g.out:
+                ask &= g.seen[1]
+            for r in ask - g.out:
                 g.asked.setdefault(r, (f, site))
-            want[g] |= w
-        s = after - must - F(known)
-        for r in after & F(known):
-            if known[r][0] == "in":
-                s |= {known[r][1]}
-        return s | u
+            want[g] |= ask
+            for r in ask:
+                gives.setdefault(r, []).append(g)
+        s2, w2 = set(u), set()
+        for r, o in [(r, None) for r in s] + list(w):
+            if r in known:
+                if known[r][0] == "in":
+                    w2.add((known[r][1], o)) if o else s2.add(known[r][1])
+            elif r not in may:
+                w2.add((r, o)) if o else s2.add(r)
+            elif r in gives and not (r in must or r in u):
+                w2.add((r, o or "*"))
+        return s2, w2
 
-    changed = True
-    while changed:
-        changed = False
-        want = defaultdict(set)
-        for f in order:
-            f.refused = {}
-        for f in order:
-            live = {pc: F() for pc in f.blocks}
-            again = True
-            while again:
-                again = False
-                for pc in sorted(f.blocks, reverse=True):
-                    b = f.blocks[pc]
-                    s = set()
-                    for k, t in enumerate(b.succ):
-                        if k not in b.tail:
-                            s |= live[t]
-                        elif t >= 0xE000:
-                            u, dd = bios_effect(t)
-                            s |= u | (f.out - dd)
-                        else:
-                            s |= through(f, b.ins[-1].addr, tail_targets(f, b, k), f.out, want)
-                    if b.term == "ret":
-                        s |= f.out
-                    elif b.term == "dispatch":
-                        s |= through(f, b.ins[-1].addr, f.targets.get(b.ins[-1].addr, ()), f.out, want)
-                    for i in reversed(b.ins):
-                        if i.flow == CALL:
-                            if is_bios(i):
-                                u, dd = bios_effect(i.target)
-                                s = (s - dd) | u
-                            else:
-                                s = set(through(f, i.addr, f.calls.get(i.addr, ()), F(s), want))
+    def readers(f, site, reg):
+        """the instructions that read what the call at `site` leaves in reg: [(function, address)]"""
+        out, seen, todo = [], set(), [(f, site)]
+        while todo:
+            h, at = todo.pop()
+            if (h, at) in seen:
+                continue
+            seen.add((h, at))
+            if at is None:
+                ways, done = [(h.pc, 0)], {h.pc}
+            else:
+                b = next(b for b in h.blocks.values() if any(i.addr == at for i in b.ins))
+                ways, done = [(b.pc, [i.addr for i in b.ins].index(at) + 1)], set()
+            while ways:
+                pc, k = ways.pop()
+                b = h.blocks[pc]
+                stop = False
+                for i in b.ins[k:]:
+                    if i.flow == CALL:
+                        if is_bios(i):
+                            u, d = bios_effect(i.target)
+                            if reg in u:
+                                out.append((h, i.addr))
+                            if reg in d:
+                                stop = True
+                                break
                             continue
-                        now = set()
-                        kill = set()
-                        for df, u, pure in f.fx[i.addr]:
-                            if not pure or df & s:
-                                now |= u
-                            kill |= df
-                        s = (s - kill) | now
-                    s = F(s)
-                    if s != live[pc]:
-                        live[pc] = s
-                        again = True
-            f.live = live
-            n = live[f.pc] & ALL
-            if n != f.uses:
-                f.uses = n
-                changed = True
-        for g, w in want.items():
-            if not F(w) <= g.out:
-                g.out = g.out | F(w)
-                changed = True
+                        ts = h.calls.get(i.addr, ())
+                        u, may, must, known = group_effect(ts)
+                        todo += [(t, None) for t in ts if reg in t.uses]
+                        if reg in must or known.get(reg, ("in", reg)) != ("in", reg):
+                            stop = True
+                            break
+                        continue
+                    if any(reg in u and (df or not pure) for df, u, pure in h.fx[i.addr]):
+                        out.append((h, i.addr))
+                    if any(reg in df for df, u, pure in h.fx[i.addr]):
+                        stop = True
+                        break
+                if stop:
+                    continue
+                if b.term == "dispatch":
+                    todo += [(t, None) for t in h.targets.get(b.ins[-1].addr, ()) if reg in t.uses]
+                for k, t in enumerate(b.succ):
+                    if k in b.tail:
+                        if t < 0xE000:
+                            todo += [(g, None) for g in tail_targets(h, b, k) if reg in g.uses]
+                    elif t not in done:
+                        done.add(t)
+                        ways.append((t, 0))
+        return out
+
+    granted = Counter()
+    while True:
+        changed = True
+        while changed:
+            changed = False
+            want = defaultdict(set)
+            for f in order:
+                f.refused = {}
+            for f in order:
+                live = {pc: (F(), F()) for pc in f.blocks}
+                again = True
+                while again:
+                    again = False
+                    for pc in sorted(f.blocks, reverse=True):
+                        b = f.blocks[pc]
+                        s, w = set(), set()
+                        own = {(r, r) for r in f.out}
+
+                        def leave(ts, card=None):
+                            if card:
+                                u, dd = bios_effect(card)
+                                return set(u), {q for q in own if q[0] not in dd}
+                            return through(f, b.ins[-1].addr, ts, set(), own, want)
+                        for k, t in enumerate(b.succ):
+                            s1, w1 = live[t] if k not in b.tail else leave(None, t) if t >= 0xE000 else leave(tail_targets(f, b, k))
+                            s |= s1
+                            w |= w1
+                        if b.term == "ret":
+                            w |= own
+                        elif b.term == "dispatch":
+                            s, w = leave(f.targets.get(b.ins[-1].addr, ()))
+                        for i in reversed(b.ins):
+                            if i.flow == CALL:
+                                if is_bios(i):
+                                    u, dd = bios_effect(i.target)
+                                    s, w = (s - dd) | u, {q for q in w if q[0] not in dd}
+                                else:
+                                    s, w = through(f, i.addr, f.calls.get(i.addr, ()), s, w, want)
+                                continue
+                            now, noww, kill = set(), set(), set()
+                            move = i.mnemonic in SAVES or i.mnemonic in PULLS or i.mnemonic in ("PHP", "PLP", "TAX", "TAY", "TXA", "TYA", "SAX", "SAY", "SXY")
+                            for df, u, pure in f.fx[i.addr]:
+                                weak = [(r, o) for r, o in w if r in df]
+                                if not pure or df & s:
+                                    now |= u
+                                elif weak and move and not any(r in "zn" for r, o in weak):
+                                    noww |= {(q, o) for q in u for r, o in weak}
+                                elif weak:
+                                    now |= u
+                                kill |= df
+                            s = (s - kill) | now
+                            w = {q for q in w if q[0] not in kill} | noww
+                        s, w = F(s), F(q for q in w if q[0] not in s)
+                        if (s, w) != live[pc]:
+                            live[pc] = (s, w)
+                            again = True
+                s, w = live[f.pc]
+                f.live = live
+                n = (s | {r for r, o in w if o not in (r, "*") or o == "*" and f.seen and r in f.seen[0]}) & ALL
+                f.hands = F(r for r, o in w if r == o and r not in n)
+                if n != f.uses:
+                    f.uses = n
+                    changed = True
+            for g, w in want.items():
+                if not F(w) <= g.out:
+                    g.out = g.out | F(w)
+                    changed = True
+        # refused, but read by something that never ran: give it after all
+        more = set()
+        for g in funcs:
+            for r, sites in g.refused.items():
+                for f, site in sites:
+                    if site not in f.ran_ins or any(at not in h.ran_ins for h, at in readers(f, site, r)):
+                        more.add((g, r))
+        if not more or not grant:
+            break
+        for g, r in more:
+            g.seen = (g.seen[0], g.seen[1] | {r}, *g.seen[2:])
+            granted[r] += 1
+    for g in funcs:
+        for r, sites in g.refused.items():
+            for f, site in sites:
+                f.lost.add((site, r))
+    print("given although not seen:", dict(granted), file=sys.stderr)
     return funcs
 
 
@@ -852,7 +948,6 @@ def main():
     t = time.time()
     fs = program()
     print(f"{len(fs)} functions, {sum(len(f.places) for f in fs)} places, {sum(f.size for f in fs)} bytes, {time.time() - t:.1f} s")
-    from collections import Counter
     show = lambda s: "".join(r for r in REGS if r in s) or "-"
     print("takes", Counter(show(f.uses) for f in fs).most_common(24))
     print("gives", Counter(show(f.out) for f in fs).most_common(30))
@@ -863,6 +958,7 @@ def main():
     print(len(ran), "functions seen running; takes more than was seen", Counter(show(f.uses - f.seen[0]) for f in ran).most_common(8),
           "less", Counter(show(f.seen[0] - f.uses) for f in ran).most_common(8))
     print("gives less than was seen", Counter(show(f.seen[1] - f.out) for f in ran).most_common(8))
+    print("hands on", Counter(show(f.hands) for f in fs).most_common(9), "lost", Counter(r for f in fs for s, r in f.lost))
     print("kept, by what was seen", Counter(show(f.kept) for f in ran).most_common(5), "refused", sum(len(v) for f in fs for v in f.refused.values()),
           Counter(r for f in fs for r in f.refused))
     print("odd stacks", sum(bool(f.odd) for f in fs), Counter(o[0] for f in fs for o in f.odd))
@@ -870,4 +966,5 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    import program as itself              # so that what it saves is known to the others by its own name
+    itself.main()

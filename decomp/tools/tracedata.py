@@ -48,18 +48,19 @@ class Part:
 
 def flow():
     """(bank, address, first instruction's bytes) -> [takes, gives, changed (masks of program.py's REGS), times called],
-    for every routine entered in any part"""
-    out = {}
+    for every routine entered in any part; and all instructions that ran, as (bank, address, bytes)"""
+    out, ran = {}, set()
     for d in parts():
         raw = (d / "insns.bin").read_bytes()
         for pc, bank, ln, b, _, _, called, takes, gives, entered, changed in FLOW.iter_unpack(raw):
+            ran.add((bank, pc, b[:ln]))
             if entered:
                 e = out.setdefault((bank, pc, b[:ln]), [0, 0, 0, 0])
                 e[0] |= takes
                 e[1] |= gives
                 e[2] |= changed
                 e[3] += called
-    return out
+    return out, ran
 
 
 class States:
