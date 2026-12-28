@@ -372,6 +372,13 @@ void vdc_set_side_vram(const uint16_t *vram, int side, const int16_t *dx, const 
     side_vram_dy = dy;
 }
 
+static struct More { int16_t y, x; uint16_t pattern, attr; } more_built[VDC_MORE_SPRITES], more_shown[VDC_MORE_SPRITES];
+static int n_more_built, n_more_shown;
+void vdc_more_sprite(int y, int x, uint16_t pattern, uint16_t attr)
+{
+    if (n_more_built < VDC_MORE_SPRITES) more_built[n_more_built++] = (struct More){(int16_t)y, (int16_t)x, pattern, attr};
+}
+
 /* ---- timing ---------------------------------------------------------------- */
 
 void vdc_line_start(Vdc *d, int line)
@@ -411,6 +418,9 @@ void vdc_vblank(Vdc *d)
     if (d->satb_pending || (dcr & 0x10)) {
         uint16_t src = d->reg[R_DVSSR];
         for (int i = 0; i < 256; i++) d->satb[i] = d->vram[(src + i) & 0x7FFF];
+        memcpy(more_shown, more_built, (size_t)n_more_built * sizeof *more_built);
+        n_more_shown = n_more_built;
+        n_more_built = 0;
         memcpy(tags_sent, tags_build, sizeof tags_sent);   /* (the host's tags go with it) */
         d->satb_pending = false;
         raise(d, VDC_ST_DS, (dcr & 0x01) != 0);
@@ -583,9 +593,8 @@ static void render_sprites(Vdc *d, int y, int x0, int w, uint16_t *out)
         }
         int sw = (attr & 0x0100) ? 32 : 16;
         int sx = (s[1] & 0x3FF) - 32;
-        /* 10-bit X: in widescreen, values past the right of any real display are
-         * sprites to the left of the picture */
-        if (x0 && sx >= 1024 - 32 + x0 - 32) sx -= 1024;
+        /* 10-bit X: in widescreen, the place it can stand for nearest the picture */
+        if (x0) sx = x0 - 64 + ((sx - (x0 - 64)) & 1023);
         int fade = 16;   /* (vdc_set_sprite_fades: by the sprite's middle) */
         for (int k = 0; k < n_sprite_fade; k++) {
             const VdcFade *f = &sprite_fade[k];
@@ -633,6 +642,31 @@ static void render_sprites(Vdc *d, int y, int x0, int w, uint16_t *out)
             }
         }
     }
+    if (x0)
+        for (int i = 0; i < n_more_shown; i++) {
+            const struct More *s = &more_shown[i];
+            int cgy = (s->attr >> 12) & 3, h = cgy == 0 ? 16 : cgy == 1 ? 32 : 64, r = y - (s->y - 64);
+            if (r < 0 || r >= h) continue;
+            int sw = (s->attr & 0x0100) ? 32 : 16, pattern = (s->pattern >> 1) & 0x3FF;
+            if (sw == 32) pattern &= ~1;
+            if (h == 32) pattern &= ~2;
+            if (h == 64) pattern &= ~6;
+            if (s->attr & 0x8000) r = h - 1 - r;
+            bool xflip = (s->attr & 0x0800) != 0;
+            uint16_t look = (uint16_t)(0x100 | (s->attr & 0xF) << 4 | ((s->attr & 0x80) ? 0x8000 : 0));
+            for (int c = 0; c < sw; c++) {
+                int x = s->x - 32 - x0 + c;
+                if (x < 0 || x >= w || out[x]) continue;
+                int cc = xflip ? sw - 1 - c : c, cell = pattern + (r >> 4) * 2 + (cc >> 4), bit = 15 - (cc & 15);
+                if (cell >= 0x200) continue;
+                const uint16_t *v = &d->vram[cell * 64 + (r & 15)];
+                int col = ((v[0] >> bit) & 1) | ((v[16] >> bit) & 1) << 1 | ((v[32] >> bit) & 1) << 2 | ((v[48] >> bit) & 1) << 3;
+                if (col) {
+                    out[x] = (uint16_t)(look | col);
+                    line_entry[x] = VDC_ENTRY_EXTRA;
+                }
+            }
+        }
     /* the host's extra sprites (vdc_set_extra_sprites): behind the game's own, outside its
      * sprite count and collisions */
     for (int i = 0; i < n_extra; i++) {

@@ -85,6 +85,11 @@ typedef struct VdcSideLine {
 typedef bool (*VdcSideSource)(const Vdc *d, int line, int bxr, int map_y, VdcSideLine *out);
 void vdc_set_side_source(VdcSideSource source);
 
+/* Host-side: sprites past the table's 64, for a widened picture: added while the game builds its table,
+ * shown with it, behind its sprites. y, x, pattern, attr: as the table has them, x past its 10 bits. */
+enum { VDC_MORE_SPRITES = 256 };
+void vdc_more_sprite(int y, int x, uint16_t pattern, uint16_t attr);
+
 void vdc_reset(Vdc *d);
 void vdc_write(Vdc *d, uint16_t off, uint8_t val);
 uint8_t vdc_read(Vdc *d, uint16_t off);

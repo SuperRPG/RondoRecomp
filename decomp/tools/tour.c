@@ -2,7 +2,8 @@
  *
  *   tour <game.cue> <key_NN.bin> <input> <pixels a side> <frames> <a picture every> <folder/name>
  *
- * Prints how many of the pictures' lines came from each scroll layer, and from the map in VRAM. */
+ * Prints how many of the pictures' lines came from each scroll layer, and from the map in VRAM. With LISTS set
+ * in the environment, also every room's list of what appears in it. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -32,6 +33,29 @@ static void on_step(Pce *p, void *ctx)
     } else if (pc == 0x4279 && open_frame) {
         open_frame = false;
         logic++;
+    }
+}
+
+/* the list the room's objects and events are made from: ten bytes each, FFFF at both ends */
+static void print_list(Pce *p)
+{
+    static int last = -1;
+    const uint8_t *w = p->wram;
+    int room = w[0xA2] << 8 | w[0x83], at = w[0x06D0] | w[0x06D1] << 8, bank = w[0xDB] + 8, n = 0;
+    /* (its bank: 6B:8A36 or a copy of it reads that from a table) */
+    const uint8_t *code = p->page[0x6B];
+    int k = 0xA36;
+    while (code && k < 0xA50 && code[k] != 0xAD) k++;
+    if (!code || k == 0xA50 || (code[k + 2] >> 5) != 5) return;
+    bank = w[0xDB] + p->page[bank][(code[k + 1] | code[k + 2] << 8) & 0x1FFF];
+    if (room == last || at < 0xA000 || at >= 0xE000) return;
+    last = room;
+#define AT(k) (p->page[bank + ((k) >= 0xC000)][(k) & 0x1FFF])
+    while (at > 0xA000 + 10 && !(AT(at - 9) & 0x80) && n++ < 200) at -= 10;
+    for (n = 0; n < 200 && !(AT(at + 1) & 0x80); n++, at += 10) {
+        printf("LIST\t%02X_%02X\t%d\t%d", room >> 8, room & 255, w[0x06D2], AT(at) | AT(at + 1) << 8);
+        for (int k = 2; k < 10; k++) printf("\t%02X", AT(at + k));
+        printf("\n");
     }
 }
 
@@ -78,6 +102,7 @@ int main(int argc, char **argv)
         pce_run_frame(&m);
         pce_audio_render(&m, out, 737);
         bool playing = m.wram[0x30] == 5 && m.wram[0x31] == 1;
+        if (playing && getenv("LISTS")) print_list(&m);
         if (!playing || !m.vdc.fb_wide) continue;
         for (int y = 0; y < m.vdc.fb_h; y++) lines[level_line_layers()[y] + 1]++;
         if (every && i % every == 0) {
