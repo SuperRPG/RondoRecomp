@@ -9,6 +9,7 @@
 #                            the list's .cpp sources with zig c++ and links with it
 #   sdk/src/runtime/...      runtime sources and headers
 #   sdk/src/frontend/...     windowed frontend
+#   sdk/src/decomp/...       the decompiled game (decomp/src, include, port)
 #   sdk/include/SDL3/        SDL3 headers
 #   sdk/lib/libSDL3.dll.a    SDL3 import library (Windows)
 #   sdk/lib/libSDL3.so.0     SDL3 itself (Linux): linked against and copied next to rondo
@@ -42,6 +43,9 @@ set(FRONTEND_SOURCES
   tools/frontend/torchglow.c
   tools/frontend/prompt.c
   tools/frontend/wide.c
+  tools/frontend/widescreen.c
+  tools/frontend/level.c
+  tools/frontend/changes.c
   tools/frontend/titleart.c
   tools/frontend/subpix.c
   tools/frontend/subtitles.c
@@ -62,6 +66,10 @@ set(FRONTEND_SOURCES
   tools/frontend/music.c
   tools/frontend/music_codecs.c
   tools/frontend/savesync.cpp)
+# the decompiled game: its source, and which functions of the disc's it stands for (decomp/port)
+if(NOT DECOMP_PORT)
+  set(DECOMP_PORT "${SRC}/decomp/port")
+endif()
 # save sync's engine (C++17), the same files in every port that has it
 set(SYNC_SOURCES
   recomp_saves_client.cpp
@@ -75,6 +83,10 @@ foreach(dir cpu pce recomp)
 endforeach()
 file(COPY "${SRC}/tools/frontend/" DESTINATION "${OUT}/src/frontend"
      FILES_MATCHING PATTERN "*.c" PATTERN "*.cpp" PATTERN "*.h")
+file(COPY "${SRC}/decomp/src" "${SRC}/decomp/include" DESTINATION "${OUT}/src/decomp"
+     FILES_MATCHING PATTERN "*.c" PATTERN "*.h")
+file(COPY "${DECOMP_PORT}/" DESTINATION "${OUT}/src/decomp/port"
+     FILES_MATCHING PATTERN "*.c" PATTERN "*.h")
 file(COPY "${SRC}/third_party/recomp_saves/" DESTINATION "${OUT}/src/recomp_saves"
      FILES_MATCHING PATTERN "*.cpp" PATTERN "*.h")
 file(COPY "${SRC}/third_party/rcheevos/include" "${SRC}/third_party/rcheevos/src" "${SRC}/third_party/rcheevos/LICENSE"
@@ -105,6 +117,9 @@ string(APPEND list "-Isrc/rcheevos/include\n")
 string(APPEND list "-Isrc/lzma\n")
 string(APPEND list "-Isrc/audio\n")
 string(APPEND list "-Isrc/recomp_saves\n")
+string(APPEND list "-Isrc/decomp/include\n")
+string(APPEND list "-Isrc/decomp/port\n")
+string(APPEND list "-DRONDO_DECOMP=1\n")
 string(APPEND list "src/lzma/LzmaDec.c\n")
 foreach(d ${RCHEEVOS_DEFINES})
   string(APPEND list "-D${d}\n")
@@ -115,6 +130,10 @@ endforeach()
 foreach(s ${FRONTEND_SOURCES})
   string(REPLACE "tools/frontend/" "frontend/" s "${s}")
   string(APPEND list "src/${s}\n")
+endforeach()
+file(GLOB_RECURSE decomp_sources RELATIVE "${OUT}" "${OUT}/src/decomp/*.c")
+foreach(s ${decomp_sources})
+  string(APPEND list "${s}\n")
 endforeach()
 foreach(s ${RCHEEVOS_SOURCES})
   string(APPEND list "src/rcheevos/${s}\n")
