@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "../../decomp/include/view.h"
+#include "changes.h"
 #include "level.h"
 #include "port.h"
 
@@ -166,6 +167,7 @@ static void camera_moved(bool room_starts)
         return;
     }
     Room *room = ROOM_NOW;
+    if (room_starts) changes_room_starts();
     int camera = camera_at(r);
     int lo = r[LEFTMOST_PAGE] << 8, hi = (r[RIGHTMOST_PAGE] << 8 | r[RIGHTMOST_LOW]) + 256;
     if (hi < lo + 256) hi = lo + 256;
@@ -277,6 +279,7 @@ static void camera_moved(bool room_starts)
 /* the picture that is made is the next one shown, from the vertical blank that hands it on */
 static void at_blank(Pce *p)
 {
+    if (!p->wram[BUSY] && playing()) changes_at_blank(view.left, view.right);
     level_at_blank(p);
     if (p->wram[BUSY] || !playing()) return;
     shown = next;
@@ -316,6 +319,7 @@ void view_frame(Pce *p, const ViewOptions *o)
     pce_set_blank_hook(on ? at_blank : NULL);
     pce_set_top_hook(on ? level_at_top : NULL);
     level_sides(p, on);
+    changes_keep(p, on);
     view_camera_moved = on ? camera_moved : NULL;
     view_cell = on ? cell_at : NULL;
     vdc_set_walls_hide(on);

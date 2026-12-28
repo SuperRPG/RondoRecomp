@@ -20,6 +20,10 @@ void pce_state_capture(const Pce *p, uint8_t *out);
 /* Restore a captured state into p, keeping p's host-side fields. */
 void pce_state_restore(Pce *p, const uint8_t *in);
 
+/* Memory of the host's that goes with the machine's states (NULL: none), in files as a part of their own, which older
+ * versions pass over; all zero after a state without it. At most 100 KB. */
+void pce_set_state_extra(void *bytes, size_t size);
+
 /* Save-state files: header (format, state size, disc id) + delta-coded snapshot. */
 bool pce_state_save(const Pce *p, const char *path, uint64_t disc_id, char *err, int err_len);
 bool pce_state_load(Pce *p, const char *path, uint64_t disc_id, char *err, int err_len);

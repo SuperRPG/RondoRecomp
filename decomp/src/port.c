@@ -92,7 +92,7 @@ static bool in_play(void) { return ram[0x30] == 5 || (ram[0x30] == 7 && ram[0x31
  * to how it was before that object's work and does it itself; then the C goes on with the next object. */
 enum { LOOP = 0xA000, WORK = 0xA313, BACK = 0xA115, NONE = 0xFF };       /* the original's: the loop, one's work, after it */
 static jmp_buf waited;
-static u8 at_work, left_to_machine;
+static u8 left_to_machine;
 
 /* the machine before the work of an object that may wait, without the picture (the biggest part, and not the code's) */
 enum { PICTURE = offsetof(Pce, vdc.fb), PAST_PICTURE = offsetof(Pce, vdc.fb_w), DISC = offsetof(Pce, disc), PAST_DISC = offsetof(Pce, page) };
@@ -134,7 +134,6 @@ static bool works_in_c(u8 x, Regs *r)
 {
     static const u8 START[] = {0xBD, 0x50, 0x27}, TABLE[] = {0x0A, 0xA8, 0xB9};          /* its kind; the table by it */
     const u8 *code = G->cpu.page_ptr[G->cpu.mpr[WORK >> 13]] + (WORK & 0x1FFF), *table = NULL;
-    at_work = x;
     if (x == left_to_machine || memcmp(code, START, sizeof START)) return false;
     for (int i = 3; i < 10 && !table; i++)
         if (!memcmp(code + i, TABLE, sizeof TABLE)) table = code + i + 3;
@@ -157,6 +156,16 @@ static bool works_in_c(u8 x, Regs *r)
     return true;
 }
 
+/* (port.h) what an object draws on the map */
+bool (*decomp_object_draws)(int slot, int mx, int my, int wide, int high, uint16_t entry);
+
+static bool draws(int cell, uint16_t entry)
+{
+    static const int WIDE[4] = {32, 64, 128, 128};
+    int wide = WIDE[G->vdc.reg[9] >> 4 & 3], high = G->vdc.reg[9] & 0x40 ? 64 : 32;
+    return cell < wide * high && decomp_object_draws(object_at_work, cell % wide, cell / wide, wide, high, entry);
+}
+
 /* The loop from slot x on, after the one whose work the machine has done; or from the first, as it is called. */
 static int run_objects(Pce *p, u8 x, bool called)
 {
@@ -170,15 +179,17 @@ static int run_objects(Pce *p, u8 x, bool called)
     card_cycles = accesses = transfer_cycles = objects_took = 0;
     object_works = works_in_c;
     would_wait = give_up;
+    if (decomp_object_draws) vdc_set_map_hook(draws);
     if (setjmp(waited)) {
         put_back();
         from = before.slot;
         moved = true;
-        left_to_machine = at_work;
+        left_to_machine = object_at_work;
     }
     x = objects_from(from, moved, &y);
     object_works = NULL;
     would_wait = NULL;
+    vdc_set_map_hook(NULL);
     c->y = y;
     if (called) push(c->x);
     if (x == OBJECTS_END) {

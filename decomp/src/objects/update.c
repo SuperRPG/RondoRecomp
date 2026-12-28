@@ -5,6 +5,7 @@
 
 bool (*object_works)(u8 x, Regs *r);
 long objects_took;
+u8 object_at_work;
 
 enum {
     FIRST = OBJECTS_START, SLOTS = OBJECTS_END,
@@ -72,6 +73,7 @@ u8 objects_from(u8 x, bool moved, u8 *r_y)
     for (; x < SLOTS; x++, moved = false) {
         objects_took += SLOT_TAKES;
         if (A_2750[x] == 0) continue;
+        object_at_work = x;
         bool free_of_time = beyond_the_game(x);
         long spent = accesses, took = objects_took;
         if (!moved && A_27A8[x] != 0) {

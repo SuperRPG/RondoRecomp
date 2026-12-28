@@ -10,6 +10,8 @@
 /* The background map's entry for the 8-pixel cell at column cx, row cy of the level (each 0-511: 4096
  * pixels, 16 screens a side), or VDC_SIDE_NONE: no screen there, or no level in memory. */
 uint16_t level_cell(const Pce *p, int cx, int cy);
+/* and without what objects have changed there (changes.h) */
+uint16_t level_plain_cell(const Pce *p, int cx, int cy);
 
 /* From now on (off: no longer) the lines of a widened picture take their sides from the level, each from
  * the scroll layer the game shows on it. */

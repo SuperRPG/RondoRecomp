@@ -1,5 +1,6 @@
 /* See level.h. */
 #include "level.h"
+#include "changes.h"
 
 #include <string.h>
 
@@ -63,7 +64,8 @@ static uint16_t cell_in(const Pce *p, const uint8_t *grid, int cx, int cy)
     return (uint16_t)(t[0] | t[1] << 8);
 }
 
-uint16_t level_cell(const Pce *p, int cx, int cy) { return cell_in(p, p->wram + GRID, cx, cy); }
+uint16_t level_plain_cell(const Pce *p, int cx, int cy) { return cell_in(p, p->wram + GRID, cx, cy); }
+uint16_t level_cell(const Pce *p, int cx, int cy) { return changes_cell(cx, cy, level_plain_cell(p, cx, cy)); }
 
 /* ---- the sides of a widened picture --------------------------------------------------------- */
 
@@ -82,6 +84,7 @@ void level_at_blank(Pce *p)
     const uint8_t *r = p->wram;
     if (r[BUSY]) return;
     memcpy(grid, r + GRID, sizeof grid);
+    changes_show();
     for (int k = 0; k < LAYERS; k++) {
         shown[k].x = (r[X_PAGE + k] & 15) << 8 | r[X_LOW + k];
         shown[k].y = (r[Y_PAGE + k] & 15) << 8 | r[Y_LOW + k];
@@ -233,7 +236,7 @@ static const Repeat *repeat_of(int layer, int x, int cy, const Screens *k)
 static uint16_t cell_of(int layer, int x, int cx, int cy)
 {
     uint16_t c = drawn_cell(cx, cy);
-    if (!layer) return c;
+    if (!layer) return changes_shown(cx, cy, c);
     int page = cy >> 5, s = cx >> 5;
     const Screens *k = screens_of(layer, page, layer_rows[layer] | 1ull << (cy & 63));
     bool filled = s >= 0 && s < 16 && k->filled[s];

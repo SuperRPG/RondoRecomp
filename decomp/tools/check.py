@@ -38,7 +38,7 @@ def build(why=False, tool="check"):
     newest = lambda *fs: max(Path(f).stat().st_mtime for f in fs)
     game = newest(*(ROOT / "decomp/include").glob("*.h"), *(ROOT / "tools/frontend").glob("[lw]*.h"), *(ROOT / "runtime").rglob("*.h"))
     todo, objs = [], []
-    for f in [ROOT / r for r in RUNTIME + [f"decomp/tools/{tool}.c"] + (["tools/frontend/level.c", "tools/frontend/widescreen.c"] if wide else [])] + sorted(LIFTED.glob("*.c")) + [p for p in sorted((ROOT / "decomp/src").rglob("*.c")) if p.name != "runtime.c"]:
+    for f in [ROOT / r for r in RUNTIME + [f"decomp/tools/{tool}.c"] + (["tools/frontend/changes.c", "tools/frontend/level.c", "tools/frontend/widescreen.c"] if wide else [])] + sorted(LIFTED.glob("*.c")) + [p for p in sorted((ROOT / "decomp/src").rglob("*.c")) if p.name != "runtime.c"]:
         o = obj / (f.stem + ".o")
         objs.append(o)
         need = max(game, newest(f), newest(LIFTED / "lifted.h") if f.parent == LIFTED or "decomp" in f.parts else 0)

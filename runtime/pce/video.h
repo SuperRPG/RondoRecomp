@@ -214,6 +214,9 @@ void vdc_set_side_flip(int sides);
  * even where it writes what was there). */
 #define VDC_BAT_WATCH 0x1000
 const uint8_t *vdc_bat_written(void);
+/* While set, asked at each word the CPU writes to the first 4096 (the map) of video RAM; true: it isn't written.
+ * NULL: none. */
+void vdc_set_map_hook(bool (*hook)(int cell, uint16_t entry));
 void vdc_bat_written_clear(void);
 /* Side VRAM (host-side, like the above): beyond the original 256 pixels on one side (-1 left,
  * 1 right), the background drawn from this copy of VRAM (map and tiles) instead, its map read

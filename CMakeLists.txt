@@ -83,7 +83,7 @@ set(RONDO_DECOMP_DIR "" CACHE PATH "directory with the decompiled functions not 
 if(RONDO_DECOMP_DIR AND EXISTS "${RONDO_DECOMP_DIR}/glue.c")
   file(GLOB RONDO_LIFTED CONFIGURE_DEPENDS "${RONDO_DECOMP_DIR}/*.c")
   file(GLOB_RECURSE RONDO_DECOMP_SOURCES CONFIGURE_DEPENDS decomp/src/*.c)
-  add_library(decomp STATIC ${RONDO_LIFTED} ${RONDO_DECOMP_SOURCES} tools/frontend/level.c tools/frontend/widescreen.c)
+  add_library(decomp STATIC ${RONDO_LIFTED} ${RONDO_DECOMP_SOURCES} tools/frontend/changes.c tools/frontend/level.c tools/frontend/widescreen.c)
   target_include_directories(decomp PUBLIC runtime decomp/include "${RONDO_DECOMP_DIR}")
   target_compile_definitions(decomp INTERFACE RONDO_DECOMP=1)
   target_compile_options(decomp PRIVATE -O1 -w)

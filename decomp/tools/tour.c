@@ -8,11 +8,12 @@
  * with WARP=part:room,entrance,l or r the area's room of that number (hex) in place of the recorded part;
  * with KEYS, writes a key_NN.bin at the start of each room and every 1,500 frames into that folder, and a
  * door_NN.bin when it is left; with ALL, pictures of what isn't play too; with POKE=frame:address=value (hex),
- * that written to work RAM then; with OPEN, open arenas. */
+ * that written to work RAM then; with OPEN, open arenas; with CHANGED, the map's cells that aren't the level's. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "changes.h"
 #include "level.h"
 #include "pce/state.h"
 #include "port.h"
@@ -145,6 +146,11 @@ static uint32_t rd32(FILE *f)
 {
     uint8_t b[4] = {0};
     return fread(b, 1, 4, f) == 4 ? (uint32_t)(b[0] | b[1] << 8 | b[2] << 16) | (uint32_t)b[3] << 24 : 0;
+}
+
+static void tell_change(int cx, int cy, uint16_t entry, int slot, int kind)
+{
+    printf(" %X,%X:%04X (%02X,%02X)%s", cx, cy, entry, slot, kind, entry == level_plain_cell(&m, cx, cy) ? "=" : "");
 }
 
 int main(int argc, char **argv)
@@ -393,6 +399,20 @@ int main(int argc, char **argv)
                     printf("  lines %d-%d layer %d scroll %03X map y %03X\n", y, z - 1, level_line_layers()[y], vdc_row_scroll()[y], vdc_row_map_y()[y]);
                     if (level_line_layers()[y] == LEVEL_MAP) find_row(vdc_row_scroll()[(y + z) / 2], vdc_row_map_y()[(y + z) / 2]);
                 }
+            }
+            if (getenv("CHANGED")) {        /* what objects have drawn, and the map's cells that are neither that nor the level's (layer 0) */
+                const uint8_t *w = m.wram;
+                static const int width[4] = {32, 64, 128, 128};
+                int wide = width[m.vdc.reg[9] >> 4 & 3], high = m.vdc.reg[9] & 0x40 ? 64 : 32;
+                int x = (w[0x1E96] & 15) << 8 | w[0x1E08], y = (w[0x1E8E] & 15) << 8 | w[0x1E20];
+                printf("%u: drawn by objects, camera %03X %03X, map %dx%d:", logic, x, y, wide, high);
+                changes_list(tell_change);
+                printf("\n%u: other cells:", logic);
+                for (int cy = y >> 3; cy < (y >> 3) + 28; cy++) for (int cx = (x >> 3) - 8; cx < (x >> 3) + 40; cx++) {
+                    uint16_t is = m.vdc.vram[(cy & (high - 1)) * wide + (cx & (wide - 1))], was = level_cell(&m, cx, cy);
+                    if (is != was) printf(" %X,%X:%04X>%04X", cx, cy, was, is);
+                }
+                printf("\n");
             }
             int n = 0;
             for (int y = 0; y < m.vdc.fb_h; y++) n += level_line_layers()[y] == LEVEL_MAP;

@@ -9,6 +9,7 @@ enum { OBJECTS_START = 0x10, OBJECTS_END = 0x58 };
  * object_works, where it is set, has turned down. */
 u8 objects_from(u8 x, bool moved, u8 *r_y);
 extern bool (*object_works)(u8 x, Regs *r);
-extern long objects_took;            /* cycles, in the original: the loop's own, and what object_works adds */
+extern long objects_took;
+extern u8 object_at_work;          /* the slot whose turn it is, or was last */            /* cycles, in the original: the loop's own, and what object_works adds */
 
 void f_70_A000_d30f(u8 *r_y);
