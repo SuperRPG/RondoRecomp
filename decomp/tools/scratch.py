@@ -13,7 +13,8 @@ CELLS = [*range(0x2000, 0x2018), *range(0x26FF, 0x2705)]
 BIT = {a: 1 << k for k, a in enumerate(CELLS)}
 EVERY = (1 << len(CELLS)) - 1
 UNKNOWN = 0b1111        # six calls into code that was never seen, the file menu's: they hand over a pointer or two
-ELSEWHERE = "6B_800C_b82c"      # at the same address as the level's own probe, but only there in scenes
+ELSEWHERE = "6B_800C_b82c"      # the file menu: at the same address as the level's own probe, and nobody wants what it
+FILE_MENU = "69_51DD_6a3a"      # leaves to this one, its only caller
 STORES = {"STA", "STX", "STY", "STZ"}
 CHANGES = MODIFY | {"TSB", "TRB"} | {f"RMB{k}" for k in range(8)} | {f"SMB{k}" for k in range(8)}
 MOVES = {"TII", "TDD", "TIN", "TIA", "TAI"}
@@ -163,7 +164,7 @@ def solve(fs):
         for f in fs:
             s = surely(f)
             t = backward(f, 0)
-            c = 0
+            c = next((g.clobbers for g in fs if g.id == ELSEWHERE), 0) if f.id == FILE_MENU else 0
             for b in f.blocks.values():
                 for i, _, w, _ in f.steps[b]:
                     c |= w

@@ -16,7 +16,9 @@ enum { KNOB, LINK, STEP, BALL };                             /* arm_part */
 enum { CURLS = 3, GOES_CLOCKWISE = 5 };                      /* states */
 /* angles: 0 is right, 40 down */
 enum { NEARLY_RIGHT = 0x0E, NEARLY_LEFT = 0x72, STARTS_UP = 0xE0 };
-enum { ARM_SLOTS_END = 0x2C, CURL_KEEPS_SPIKES = 0x23, CURL_OUTER = 0x24 };            /* slots: the knob has slot 20 */
+/* slots, their low four bits: the knob is in the first of sixteen, $20 (in a wide picture perhaps $10: objects/parts.c) */
+enum { ARM_SLOTS_END = 0x0C, CURL_KEEPS_SPIKES = 3, CURL_OUTER = 4 };
+#define arm_slot(x) ((x) & 0x0F)
 enum { LONGEST = 15 };
 
 #define arm_part obj.timer
@@ -33,8 +35,13 @@ enum { LONGEST = 15 };
 void swinging_arm_works(u8 x)
 {
     /* 0 swinging_arm_set_up, 1 platform_arm_goes_right, 2 platform_arm_goes_left, 3 curling_arm_goes_on,
-       4 curling_arm_goes_back, 5 whirling_arm_goes_clockwise, 6 whirling_arm_goes_counterclockwise */
+       4 curling_arm_goes_back, 5 whirling_arm_goes_clockwise, 6 whirling_arm_goes_counterclockwise,
+       7 swinging_arm_stands_still (none ever gets there) */
     run_nth(0xBD54, obj.state[x], x);
+}
+
+void swinging_arm_stands_still(void)
+{
 }
 
 void swinging_arm_bare_link(u8 x)
@@ -66,7 +73,7 @@ static void make_arms(u8 x)
     u8 first = slot;
     slot = make_arm(x, slot, obj.param[x] & WHIRLS ? 7 : 6, obj.param[x] == TWO_ARMS ? NEARLY_LEFT : STARTS_UP, BALL);
     arm_hangs_on[first] = x;
-    while (slot != ARM_SLOTS_END) object_clear(slot++);      /* (made in a later slot it would never end) */
+    while (arm_slot(slot) != ARM_SLOTS_END) object_clear(slot++);
 }
 
 void swinging_arm_set_up(u8 x)
@@ -100,7 +107,7 @@ void swinging_arm_set_up(u8 x)
         if (arm_part[x] != BALL) swinging_arm_bare_link(x);
         return;
     }
-    if (arm_part[x] != BALL && x != CURL_KEEPS_SPIKES) swinging_arm_bare_link(x);
+    if (arm_part[x] != BALL && arm_slot(x) != CURL_KEEPS_SPIKES) swinging_arm_bare_link(x);
     obj.state[x] = CURLS;
 }
 
@@ -138,14 +145,14 @@ void whirling_arm_is_struck(u8 x)
 
 void curling_arm_goes_back(u8 x)
 {
-    arm_angle[x] -= x >= CURL_OUTER ? 2 : 1;
+    arm_angle[x] -= arm_slot(x) >= CURL_OUTER ? 2 : 1;
     if (arm_angle[x] == 0) obj.state[x]--;
     swinging_arm_follows(x);
 }
 
 void curling_arm_goes_on(u8 x)
 {
-    if (x >= CURL_OUTER) arm_angle[x] += 2;
+    if (arm_slot(x) >= CURL_OUTER) arm_angle[x] += 2;
     else if (++arm_angle[x] == 0) obj.state[x]++;
     swinging_arm_follows(x);
 }

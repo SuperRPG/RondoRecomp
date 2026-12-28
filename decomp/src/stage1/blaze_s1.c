@@ -13,7 +13,7 @@ void blaze_works(u8 x)
     obj.timer[x]++;
     blaze_dies_when_beaten(x);
     /* 0 blaze_set_up, 2 blaze_walks, 3 blaze_slashes, 4 blaze_breaks_in, 5 blaze_stands_guard, 6 blaze_jumps,
-       7 it hops, 8 blaze_slides, 9 blaze_dashes, 10 it turns, 11 blaze_falls_apart */
+       7 blaze_is_in_hop, 8 blaze_slides, 9 blaze_dashes, 10 blaze_turns, 11 blaze_falls_apart */
     run_nth(0xBDB6, obj.state[x], x);
 }
 

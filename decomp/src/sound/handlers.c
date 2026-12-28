@@ -18,8 +18,7 @@
  *     $FA, $FB       envelope, dying away
  *     $FD, $FE, $FF  goes on elsewhere; plays a part from elsewhere; back from there, or the end
  *
- * $EB, $ED, $F0, $F9 and $FD never came up in the game as it was recorded, and aren't here yet: they run as they are on
- * the disc. Only $EB is in any sound's data, in $47. $F4, $F5 and $FC do nothing. */
+ * $ED, $F0, $F9 and $FD are in no sound's data, and $EB only in $47's. $F4, $F5 and $FC do nothing. */
 #include "sound.h"
 
 /* Pairs: frames for a step, and how much is off at first. Frames for a step. How many bytes each command from $E0 on
@@ -141,6 +140,12 @@ void command_ending(u8 x)
     }
 }
 
+void command_jump(void)
+{
+    driver.next[0] = driver.args[0];
+    driver.next[1] = driver.args[1];
+}
+
 void command_call(u8 x)
 {
     channel.back_low[x] = driver.next[0];
@@ -181,6 +186,14 @@ void command_instrument(u8 x)
 void command_tempo(u8 x)
 {
     channel.tempo[x] = driver.args[0];
+}
+
+/* args[1]: what it slides to */
+void command_tempo_slide(u8 x)
+{
+    channel.tempo_speed[x] = driver.args[0];
+    channel.tempo_part[x] = 0;
+    channel.tempo_target[x] = driver.args[1];
 }
 
 void command_transpose(u8 x)
@@ -242,12 +255,34 @@ void command_vibrato(u8 x)
     channel.vibrato_part[x] = 0;
 }
 
+/* 16ths a tick. */
+void command_vibrato_swell(u8 x)
+{
+    channel.vibrato_swell[x] = driver.args[0] >> 4;
+    channel.vibrato_swell_part[x] = driver.args[0] << 4;
+}
+
+void command_tremolo(u8 x)
+{
+    channel.tremolo_wait[x] = driver.args[0];
+    channel.tremolo_speed[x] = driver.args[1];
+    channel.tremolo_depth[x] = driver.args[2];
+}
+
 void command_jitter(u8 x)
 {
     channel.jitter_speed[x] = driver.args[0];
     channel.jitter_mask[x] = driver.args[1];
     channel.jitter_mask_part[x] = driver.args[2];
     SET_BOTH(jitter_at, x, 0);
+}
+
+/* From the last note. */
+void command_bend_in_from_last(u8 x)
+{
+    channel.bend_in_from_last[x] = 1;
+    channel.bend_in_wait[x] = 0;
+    channel.bend_in[x] = driver.args[0];
 }
 
 /* From below: so many semitones. */

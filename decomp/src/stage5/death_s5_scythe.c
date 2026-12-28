@@ -23,10 +23,23 @@ enum { STANDING = 0x94, SLASHES_FROM = 0xA6, SLASHES_DOWN = 0xA7 };             
 void death_s5_second_form(u8 x)
 {
     death_s5_box_by_picture(x);
-    /* 0 death_s5_lands, 1 death_s5_glides, 2 (he is hit; not in C yet), 3 death_s5_leaps_back, 4 death_s5_jumps_up,
+    /* 0 death_s5_lands, 1 death_s5_glides, 2 death_s5_is_hit, 3 death_s5_leaps_back, 4 death_s5_jumps_up,
        5 death_s5_is_up, 6 death_s5_dives, 7 death_s5_conjures_stars, 8 death_s5_lifts_scythe,
        9 death_s5_swings_scythe */
     run_nth(0xB922, obj.step[x], x);
+}
+
+/* He leaps back, and slashes sooner. */
+void death_s5_is_hit(u8 x)
+{
+    enum { LEAPS_BACK = 0xBB87 };                            /* speeds, for left and right */
+
+    next_slash[x] >>= 1;
+    obj.anim_at[x] = 0;
+    obj.anim_wait[x] = 0;
+    set_speed_x(x, nth(LEAPS_BACK, obj.left[x]));
+    set_speed_y(x, -0x01C0);
+    obj.step[x]++;
 }
 
 static void box_from(u8 x, u16 box)

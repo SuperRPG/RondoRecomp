@@ -9,12 +9,13 @@ enum { WEAPONS = 0x10 };                                     /* slots 1 to 15 ar
 /* ---- each object's work ---- */
 
 /* Kinds 1 to 1F are the same everywhere: candles, items, breakable walls, flames. config/objects.tsv says what each
- * kind is in each stage. (One enemy of stage 3 wants the carry the kind leaves: its high bit.) */
-static void works_by_kind(u8 x, u16 table)
+ * kind is in each stage. (One enemy of stage 3 wants the carry the kind leaves: its high bit.) Gives the slot the loop
+ * goes on from, which is nearly always the object's. */
+static u8 works_by_kind(u8 x, u16 table)
 {
     u8 n = obj.kind[x] - 1;
-    if (obj.kind[x] == 0) return;
-    call_regs(go(nth(table, n)), (Regs){.x = x, .c = n >> 7});
+    if (obj.kind[x] == 0) return x;
+    return call_regs(go(nth(table, n)), (Regs){.x = x, .c = n >> 7}).x;
 }
 
 /* also stage 1, and the other ways through stages 2 and 3 */
@@ -22,9 +23,10 @@ void object_works_stage0(u8 x)
 {
     works_by_kind(x, 0xAB3A);
 }
-void object_works_stage2(u8 x)
+/* The only one in which that slot can be another: drawbridge.c. */
+u8 object_works_stage2(u8 x)
 {
-    works_by_kind(x, 0xAA72);
+    return works_by_kind(x, 0xAA72);
 }
 /* also the ends of stage 3 and of the other way through stage 4 */
 void object_works_stage2_end(u8 x)

@@ -33,6 +33,13 @@ extern void (*sprites_come)(int slot);
 enum { VIEW_RAM_SIZE = 0x80 };
 #define LAYERS_AHEAD ((int *)&VIEW_RAM[0x50])          /* the eight layers' (level/layers.c), in 256ths of a pixel */
 
+/* The slots an object needs beside its own, and where it can go when that is taken (objects/parts.c). BY_SIXTEENS: to one
+ * with the same low four bits. */
+enum Goes { ANYWHERE, NOWHERE, BY_SIXTEENS, WITH_ITS_PARTNER };
+typedef struct { u8 before, after, goes; } Parts;
+Parts parts_of(u8 kind, u8 param);
+bool slot_is_kept(u8 slot);
+
 /* What the game moves round from one side of its screen to the other, every so many pixels (objects/scenery.c): the
  * next ones round are shown too, up to a place in the level. */
 typedef struct { u8 kind; int every, end; } Round;

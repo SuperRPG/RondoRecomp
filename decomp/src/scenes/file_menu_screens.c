@@ -81,7 +81,7 @@ void save_trouble_set_up(void)
 void save_trouble_appears(void)
 {
     colors_animate_0(0x0F);
-    save_trouble_tells(0);
+    save_trouble_tells();
     menu_next_substep();
 }
 
@@ -96,21 +96,16 @@ void save_trouble_waits(void)
 }
 
 /* gives tmp[2], tmp[3], arg[2], arg[3], arg[4] */
-void save_trouble_tells(u8 x)
+void save_trouble_tells(void)
 {
-    save_trouble_puts_line(x, game.choice << 1, false, NULL);
-    save_trouble_puts_line(x, 2 << 1, false, NULL);
-    save_trouble_puts_line(x, 3 << 1, false, NULL);
+    save_trouble_puts_line(game.choice << 1);
+    save_trouble_puts_line(2 << 1);
+    save_trouble_puts_line(3 << 1);
 }
 
-/* y: twice the line's number.
- * gives tmp[2], tmp[3], arg[2], arg[3], arg[4] */
-bool save_trouble_puts_line(u8 x, u8 y, bool c, u8 *r_x)
+void save_trouble_puts_line(u8 twice_its_number)
 {
-    SET16(tmp[0], rd16(TROUBLE_TEXTS + y));
-    call_at_axyc(0x84AC, tmp[1], x, y, c);
-    if (r_x) *r_x = LEFTOVER(x);
-    return LEFTOVER(c);
+    text_put(rd16(TROUBLE_TEXTS + twice_its_number));
 }
 
 /* ---- a game starts: music and picture fade ---- */

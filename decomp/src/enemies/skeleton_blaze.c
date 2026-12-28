@@ -21,7 +21,7 @@ enum { WALK = 0, WALK_BACK, LEAP = 2, HOP = 4, SLIDE = 6, DASH = 8, TURN = 11 };
 /* where the animations are in the table of them */
 enum {
     ANIM_CLOSER = 0, ANIM_BACK = 2, ANIM_PAST = 4, ANIM_SLASH = 6, ANIM_SLIDE = 8, ANIM_LEAP = 10,
-    ANIM_JUMPS_IN = 12, ANIM_LANDS = 14, ANIM_DASH = 18
+    ANIM_JUMPS_IN = 12, ANIM_LANDS = 14, ANIM_HOP = 16, ANIM_DASH = 18, ANIM_TURN = 20
 };
 
 /* what is different in the two stages */
@@ -341,21 +341,49 @@ void blaze_slashes(u8 x)
     attack_ends(x, ANIM_SLASH, &STAGE1);
 }
 
-void blaze_slides(u8 x)
+void blaze_s5_slashes(u8 x)
+{
+    attack_ends(x, ANIM_SLASH, &STAGE5);
+}
+
+static void slides(u8 x, const Stage *stage)
 {
     fall_to_floor(4, x, NULL);
-    blaze_slows_down(x, STAGE1.brakes);
-    attack_ends(x, ANIM_SLIDE, &STAGE1);
+    blaze_slows_down(x, stage->brakes);
+    attack_ends(x, ANIM_SLIDE, stage);
+}
+void blaze_slides(u8 x)
+{
+    slides(x, &STAGE1);
+}
+void blaze_s5_slides(u8 x)
+{
+    slides(x, &STAGE5);
+}
+
+/* The strike at a hero who jumps over it. */
+static void turns(u8 x, const Stage *stage)
+{
+    blaze_slows_down(x, stage->brakes);
+    if (!attack_ends(x, ANIM_TURN, stage)) fall_to_floor(4, x, NULL);
+}
+void blaze_turns(u8 x)
+{
+    turns(x, &STAGE1);
+}
+void blaze_s5_turns(u8 x)
+{
+    turns(x, &STAGE5);
 }
 
 /* A leap or a hop. */
-static void jumps(u8 x, const Stage *stage)
+static void jumps(u8 x, u8 which, const Stage *stage)
 {
     if (obj.step[x] != 0) {
         attack_ends(x, ANIM_LANDS, stage);
         return;
     }
-    animates(x, ANIM_LEAP, stage, NULL);
+    animates(x, which, stage, NULL);
     if (!fall_and_probe(4, x, NULL)) return;
     obj.step[x]++;
     obj.anim_at[x] = 0;
@@ -364,11 +392,19 @@ static void jumps(u8 x, const Stage *stage)
 
 void blaze_jumps(u8 x)
 {
-    jumps(x, &STAGE1);
+    jumps(x, ANIM_LEAP, &STAGE1);
 }
 void blaze_s5_jumps(u8 x)
 {
-    jumps(x, &STAGE5);
+    jumps(x, ANIM_LEAP, &STAGE5);
+}
+void blaze_is_in_hop(u8 x)
+{
+    jumps(x, ANIM_HOP, &STAGE1);
+}
+void blaze_s5_is_in_hop(u8 x)
+{
+    jumps(x, ANIM_HOP, &STAGE5);
 }
 
 /* (the carry they are given is one that blaze_faces_hero has no use for) */
@@ -446,25 +482,25 @@ void blaze_stays_on_floor(u8 x)
 
 /* ---- on guard ---- */
 
-void blaze_stands_guard(u8 x)
+static void stands_guard(u8 x, const Stage *stage)
 {
     bool nearer;
     u8 distance = distance_x(x, NULL);
 
     if (distance < 0x40) {
-        leaps_over(x, &STAGE1);
+        leaps_over(x, stage);
         return;
     }
     if (obj.kind[WHIP_TIP] != 0 && distance < 0x58) {
         if (pads_held[0] & DOWN) {
-            hops(x, &STAGE1);
+            hops(x, stage);
         } else {
-            sets_off(x, SLIDE, SLIDES, &STAGE1);
+            sets_off(x, SLIDE, SLIDES, stage);
         }
         return;
     }
     if (obj.step[x] != 0) {                                  /* the hero has stopped: it waits, and then walks on */
-        if (--blaze_guards_for[x] == 0) blaze_walks_on(x, STAGE1.speeds);
+        if (--blaze_guards_for[x] == 0) blaze_walks_on(x, stage->speeds);
         return;
     }
     if (!blaze_hero_comes_nearer(x, &nearer) || !nearer) {
@@ -472,7 +508,15 @@ void blaze_stands_guard(u8 x)
         obj.step[x]++;
         return;
     }
-    if (--blaze_guards_for[x] == 0) leaps_over(x, &STAGE1);
+    if (--blaze_guards_for[x] == 0) leaps_over(x, stage);
+}
+void blaze_stands_guard(u8 x)
+{
+    stands_guard(x, &STAGE1);
+}
+void blaze_s5_stands_guard(u8 x)
+{
+    stands_guard(x, &STAGE5);
 }
 
 /* ---- it dies ---- */

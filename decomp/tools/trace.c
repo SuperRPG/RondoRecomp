@@ -10,7 +10,8 @@
  *          "input"), the pads fed by logic frame, and saves the machine every EVERY of them
  *          (key_NN.bin): no tracing.
  * --part   traces the run from key N to the next. The parts don't depend on each other.
- * --auto   plays one stage step by itself from a saved machine in play: random buttons, no damage.
+ * --auto   plays one stage step by itself from a saved machine in play: random buttons, no damage (HURT=1: with damage, but
+ *          the health is always full).
  * --groups every overlay group loaded, for code nothing else reached (images only).
  *
  * Everything written is derived from the player's disc: it stays in a git-ignored folder.
@@ -282,7 +283,7 @@ static void feed(uint16_t pc)
             if (!automatic) p.pad = (uint8_t)(logic < n_pads ? pads[logic] : 0);
         }
     } else if (pc == 0x41A1) {
-        if (open_frame && (automatic || (logic < n_pads && (pads[logic] & 0x8000)))) w[0x13B0] = 0;
+        if (open_frame && (automatic && !getenv("HURT") || (logic < n_pads && (pads[logic] & 0x8000)))) w[0x13B0] = 0;
     } else if (pc == 0x4279 && open_frame) {
         open_frame = false;
         logic++;

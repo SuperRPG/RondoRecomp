@@ -147,7 +147,7 @@ void room_layers_draw_s5_end(void)
 
 enum { OBJECTS = 8 };                                        /* a bank: the objects' work */
 
-static void bank_in_objects(void)
+static void bank_in_object_tables(void)
 {
     set_window(5, OBJECTS);
     set_window(6, OBJECTS + 1);
@@ -156,7 +156,7 @@ static void bank_in_objects(void)
 /* `bank_of_lists`: where among the objects' tables it says in which bank the stage's lists are */
 static void bank_in_lists(u16 bank_of_lists)
 {
-    bank_in_objects();
+    bank_in_object_tables();
     u8 bank = rd(bank_of_lists);
     set_window(5, bank);
     set_window(6, bank + 1);
@@ -174,7 +174,7 @@ void room_list_works(u16 bank_of_lists)
 void room_objects_work(void)
 {
     call_at(ROOM_LIST_WORKS);
-    bank_in_objects();
+    bank_in_object_tables();
     objects_all_work();
 }
 

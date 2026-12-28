@@ -162,9 +162,17 @@ void swordsman_s5x_lands_from_jump(u8 x)
 
 void swordsman_s5x_attacks(u8 x)
 {
-    /* 0 swordsman_chooses_attack, 1 swordsman_s5x_slashes, 2 swordsman_leaps, 3 the one at C13E (it raises its sword;
-     * not lifted yet), 4 swordsman_s5x_strikes_from_air, 5 swordsman_backs_off */
+    /* 0 swordsman_chooses_attack, 1 swordsman_s5x_slashes, 2 swordsman_leaps, 3 swordsman_s5x_raises_sword,
+     * 4 swordsman_s5x_strikes_from_air, 5 swordsman_backs_off */
     run_nth(0xC064, obj.step[x], x);
+}
+
+void swordsman_s5x_raises_sword(u8 x)
+{
+    if (!animation_ended(x, 0xC155)) return;
+    obj.anim_at[x] = 0;
+    obj.anim_wait[x] = 0;
+    obj.step[x]++;
 }
 
 /* A step with each picture; from the stroke itself on it leaves shadows behind. */

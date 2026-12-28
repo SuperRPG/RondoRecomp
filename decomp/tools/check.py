@@ -6,7 +6,7 @@
 
 --drafts: with the drafts (draft.py) of what isn't in decomp/src yet, in place of lift.py's plain C.
 --mine: only what these files of decomp/src define, with the drafts (draft.py) for all else: in the recorded states, and in ones that
-are made up. What fails there in the draft too isn't told: states can be made up that the game never has.
+are made up. What fails there in the draft too isn't told: states can be made up that the game never has. (draft.py --all comes first.)
 --quick N: only N states of a function in each part. --times: time.tsv gets how long the original's functions took. --learn: registers.tsv gets what was found out about registers (program.py's
 registers()); program.py and lift.py --write come next, and then another check. JOBS at a time (10). Results: work/decomp/check/<part>.txt, all together in work/decomp/check.tsv."""
 import os
@@ -136,7 +136,7 @@ def build_mine(mine):
             print("doesn't link:\n", r.stderr[:3000])
             sys.exit(1)
     plain = WORK / "bin" / "draft.exe"
-    if todo or not plain.exists():
+    if todo or not plain.exists() or in_src & set().union(*has.values()):
         new = plain.with_name(f"draft_{os.getpid()}.exe")
         link(new, [], set())
         try:
@@ -157,10 +157,14 @@ def build_mine(mine):
 
 def check_mine(cue, files, show):
     exe, plain, own, names = build_mine([Path(f).resolve() for f in files])
-    only = ",".join(own)
+    only, some = ",".join(own), [",".join(own[k:k + 400]) for k in range(0, len(own), 400)]        # (check.c makes up states for 512)
+    if len(own) > 200:                    # too long for a command
+        for k, text in enumerate([only, *some]):
+            put(WORK / f"obj_mine/only{k}.txt", text)
+        only, *some = [f"@{WORK / f'obj_mine/only{k}.txt'}" for k in range(len(some) + 1)]
     want = sorted(parts(), key=lambda p: -(p / "states.idx").stat().st_size)
     tried, failed, note, made, was = Counter(), Counter(), {}, Counter(), set()
-    jobs = [(cue, p, only, 12, exe, None) for p in want] + [(cue, p, only, 0, e, "8") for p in want for e in (exe, plain)]
+    jobs = [(cue, p, only, 12, exe, None) for p in want] + [(cue, p, q, 0, e, "8") for p in want for q in some for e in (exe, plain)]
     with ThreadPoolExecutor(JOBS) as pool:
         got = list(pool.map(run_part, jobs))
     bad = {}
@@ -186,7 +190,7 @@ def check_mine(cue, files, show):
         print(f"  {names.shown(n)}: {'made up, ' if up else ''}{part}: {what}")
     none = [names.shown(n) for n in own if n not in wrong and not tried[n] and not made[n]]
     if none:
-        print("  not tested:", ", ".join(none[:30]))
+        print("  not tested:", ", ".join(none))
 
 
 def run_part(q):

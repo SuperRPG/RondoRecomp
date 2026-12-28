@@ -20,6 +20,7 @@ void docks_send_enemies(u8 x)
         object_set_up_from(x, 0xAD37);
         if (sends[x] != MERMEN_AND_FISH) return;
         for (int n = 0; n < 2; n++) docks_send_swimmer(x);
+        return;
     }
     if (obj.picture[STAGE_NAME] == NAME_PICTURE) return;     /* not while the stage's name is there */
     if (next_in_high[x] != 0 || next_in[x] != 0) {

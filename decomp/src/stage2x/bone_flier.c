@@ -3,6 +3,24 @@
  * in waves, or lower and dropping skulls on the hero. When it has lost another part of its life, it falls to pieces. */
 #include "bone_boss.h"
 
+/* ---- it comes ---- */
+
+/* From above, and then it gets its tail. */
+void bone_flier_comes_down(u8 x)
+{
+    animate(x, 0xB101);
+    gravity(x);
+    object_moves_y(x);
+    if (obj.y_page[x] != 0 || obj.y[x] < 0x40) return;
+    play_sound(0xA1);
+    colors_flash(0, 3);
+    for (int link = TAIL_SLOT; link < TAIL_SLOT_END; link++) object_make(TAIL, x, link);
+    set_speed_x(x, 0x0140);
+    obj.anim_at[x] = 0;
+    obj.anim_wait[x] = 0;
+    obj.state[x]++;
+}
+
 /* ---- it flies ---- */
 
 /* It always looks where it flies. */

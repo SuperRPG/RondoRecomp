@@ -11,6 +11,11 @@ A function is known by its address and its bytes: the same routine in several ba
 stages is one function; different code at one address (overlays) is several.
 
 Writes work/decomp/map.pickle (for the other tools; derived from the disc, never committed).
+
+  map.py                  all of it, from the recordings
+  map.py --add [PART...]  adds to the map, and leaves what it has as it is: the routines of
+                          config/more_code.tsv, and whatever ran in the recordings named and is not
+                          in the map. (All of it again would cut routines anew that are in C by now.)
 """
 import hashlib
 import os
@@ -25,12 +30,13 @@ from pathlib import Path
 sys.path[:0] = [str(Path(__file__).parent), str(Path(__file__).resolve().parents[2] / "tools")]
 from pce.huc6280 import BRANCH, CALL, HALT, INDIRECT, JUMP, MODE_LEN, OPCODES, RET, decode  # noqa: E402
 from program import takes_table  # noqa: E402
-from tracedata import WORK, Part, States, offsets, parts  # noqa: E402
+from tracedata import ROOT, TRACE, WORK, Part, States, offsets, parts  # noqa: E402
 
 OFF = offsets()
 PREFIX = 24
 JOBS = int(os.environ.get("JOBS", "12"))
 CTX = WORK / "ctx"
+CONFIG = ROOT / "decomp" / "config"
 
 
 ENDS = [mn in ("RTS", "RTI", "BRK", "JMP", "JSR", "BSR", "BRA", "TII", "TDD", "TIN", "TIA", "TAI", "CLI", "SEI", "PLP", "CSL", "CSH", "TAM", "SET")
@@ -85,8 +91,9 @@ class Walk:
     did so under the mappings that were recorded, wherever the walk comes from; elsewhere they are followed
     through TAM, and a call is taken to leave them alone."""
 
-    def __init__(self, ctx, part, starts, reject=frozenset(), extra=()):
+    def __init__(self, ctx, part, starts, reject=frozenset(), extra=(), known={}):
         self.ctx = ctx
+        self.is_code = known              # (bank, pc) of routines, whatever they look like: the mappings they run under
         self.reject = reject
         self.ins = {}
         self.recorded = defaultdict(set)  # (bank, pc) -> the mappings it really ran under
@@ -126,6 +133,9 @@ class Walk:
                 continue
             for m in mprs:
                 self.entry(pc, part.mprs[m], "ran")
+        for (b, pc), ms in known.items():
+            for m in ms:
+                self.entry(pc, m, "table")
         for b, pc in extra:
             m = list(ctx.mpr)
             m[2], m[3], m[7] = 0x69, 0x6A, 0
@@ -167,6 +177,8 @@ class Walk:
         win = pc & 0xE000
         after = mpr[(pc >> 13) + 1 & 7] if mpr else None     # code may run on into the next window
         k = (b, pc, after)
+        if (b, pc) in self.is_code:
+            return True
         if k in self.tried:
             return self.tried[k]
         im, im2 = self.ctx.bank[b], self.ctx.bank.get(after)
@@ -566,7 +578,136 @@ def merge(into, funcs):
                 g["targets"][n] = t
 
 
+def add_part(args):
+    """The routines one recording adds: those listed for it, [(bank, pc, mappings, state)], or whatever ran
+    there. have: pc -> the routines the map has there, (key, instructions). Also where those are that the new
+    ones go to: key -> contexts."""
+    d, listed, have = args
+    part = Part(d)
+    st = States(d, OFF["size"][0])
+    starts = [(pc, b, by, im, m) for pc, b, by, im, called, n, m in part.insns if called and 0x68 <= b <= 0x87]
+    ran_at = {(b, pc) for pc, b, by, im, called, n, m in part.insns}
+    old = {(pc, raw) for fs in have.values() for _, ins in fs for pc, raw in ins}
+    fresh = {(b, pc, by) for pc, b, by, im, called, n, m in part.insns if (pc, by) not in old and 0x68 <= b <= 0x87}
+    if listed:
+        picked = sorted({k for _, _, _, k in listed})
+    else:
+        at = {}
+        for k in range(st.count):
+            at.setdefault(st.insn(k), k)
+        picked = pick_states(d, st) + [at[i] for i, x in enumerate(part.insns) if x[4] and i in at and (x[1], x[0], x[2]) in fresh]
+    funcs, refused, done, used = {}, set(), set(), defaultdict(set)
+    for k in dict.fromkeys(picked):
+        c = Context(part, st, k)
+        now = {(b, pc): ms for b, pc, ms, kk in listed if kk == k}
+        if not listed and not {(b, pc) for b, pc, by in fresh - done if c.bank[b][pc & 0x1FFF:(pc & 0x1FFF) + len(by)] == by}:
+            continue
+        w = Walk(c, part, starts, extra=FIXED, known=now) if listed else clean_walk(c, part, starts, ran_at, refused)[0]
+        is_old = lambda n: [key for key, ins in have.get(n[1], ()) if all((n[0], pc) in w.ins and w.ins[n[0], pc][0].raw == raw
+                                                                          for pc, raw in ins if pc >> 13 == n[1] >> 13)]
+        heads = set(now) if listed else {e for e in w.entries if e in w.ins and not is_old(e) and
+                                    (e in ran_at and (e[0], e[1], w.ins[e][0].raw) in fresh or c.area[0] in (9, 10) and e[0] == 0x6B)}
+        inside = {(n[0], pc) for n in w.ins for key, ins in have.get(n[1], ()) if key in is_old(n) for pc, raw in ins}
+        while True:                       # an end two of them share is a routine of its own, unless it is in an old one
+            bodies, owner, fresh_heads = {}, {}, set()
+            for e in sorted(heads):
+                todo, body = [e], bodies.setdefault(e, set())
+                while todo:
+                    n = todo.pop()
+                    if n in body or n not in w.ins or n != e and (n in heads or is_old(n)):
+                        continue
+                    if owner.setdefault(n, e) != e and n not in inside:
+                        fresh_heads.add(n)
+                        continue
+                    body.add(n)
+                    i, m = w.ins[n]
+                    nb = lambda t: next(iter(m))[t >> 13]
+                    if i.flow in (0, "seq", CALL, BRANCH):
+                        todo.append((nb(i.next_addr), i.next_addr))
+                    if i.flow in (BRANCH, JUMP) and i.target is not None:
+                        todo.append((nb(i.target), i.target))
+            if not fresh_heads:
+                break
+            heads |= fresh_heads
+        for e, body in bodies.items():
+            if not body:
+                continue
+            for n in body:
+                i, m = w.ins[n]
+                nb = next(iter(m))
+                for t in {*w.calls.get(n, ()), (nb[i.next_addr >> 13], i.next_addr), *([(nb[i.target >> 13], i.target)] if i.target else [])}:
+                    for g in is_old(t) if t not in body else ():
+                        used[g].add((d.name, k, c.area))
+            done |= {(n[0], n[1], w.ins[n][0].raw) for n in body}
+            ns = sorted(body, key=lambda n: n[1])
+            ins = [(n[1], w.ins[n][0].raw) for n in ns]
+            key = (e[1], hashlib.sha1(b"".join(pc.to_bytes(2, "little") + raw for pc, raw in ins)).hexdigest()[:8])
+            f = {"pc": e[1], "banks": {e[0]}, "ins": ins, "calls": {}, "targets": {}, "contexts": [(d.name, k, c.area)], "mprs": set(w.ins[e][1]),
+                 "kinds": {w.entries.get(e, "table" if e in now else "tail")}, "ran": (e[0], e[1], w.ins[e][0].raw) in {(b, pc, by) for pc, b, by, *_ in part.insns},
+                 "again": sum(x in old for x in ins)}
+            for n in ns:
+                if n in w.calls:
+                    f["calls"][n[1]] = set(w.calls[n])
+                if n in w.targets:
+                    f["targets"][n[1]] = w.targets[n]
+            merge(funcs, {key: f})
+    return d.name, funcs, len(fresh), len(fresh - done), used
+
+
+def add(names):
+    """what is said at --add"""
+    funcs = pickle.loads((WORK / "map.pickle").read_bytes())
+    have = defaultdict(list)
+    for k, f in funcs.items():
+        have[f["pc"]].append((k, f["ins"]))
+    listed = defaultdict(list)
+    ids = {f"{b:02X}_{k[0]:04X}_{k[1][:4]}": f for k, f in funcs.items() for b in f["banks"]}
+    who = {}
+    for line in (CONFIG / "more_code.tsv").read_text(encoding="utf-8").split("\n"):
+        if not line or line[0] == "#":
+            continue
+        place, h, owner = line.split("\t")[:3]
+        b, pc = (int(x, 16) for x in place.split(":"))
+        who[pc, h] = owner
+        for part, k, area in {c[0]: c for c in reversed(ids[owner]["contexts"])}.values():
+            listed[part].append((b, pc, h, k, [m for m in ids[owner]["mprs"] if m[pc >> 13] == b]))
+    jobs = []
+    for part, xs in listed.items():
+        pt, st = Part(TRACE / part), States(TRACE / part, OFF["size"][0])
+        there = [(b, pc, ms, k) for b, pc, h, k, ms in xs if ms and block_hash(Context(pt, st, k).bank[b], pc & 0x1FFF) == int(h, 16)]
+        if there:
+            jobs.append((TRACE / part, there, dict(have)))
+    jobs += [(TRACE / n, [], dict(have)) for n in names]
+    new, used = {}, defaultdict(set)
+    with Pool(JOBS) as pool:
+        for name, fs, fresh, left, us in pool.imap_unordered(add_part, jobs):
+            merge(new, fs)
+            for k, cs in us.items():
+                used[k] |= cs
+            if name in names:
+                print(f"{name}: {fresh} instructions that ran are not in the map; {left} of them in no routine found now")
+    new = {k: f for k, f in new.items() if k not in funcs}
+    for k, f in sorted(new.items()):
+        again = f.pop("again")
+        print(f"  {min(f['banks']):02X}_{k[0]:04X}_{k[1][:4]}  {len(f['ins'])} instructions" + (f", {again} of them other routines' too" if again else ""))
+    merge(funcs, new)
+    for k, cs in used.items():
+        funcs[k]["contexts"] += sorted(cs - set(funcs[k]["contexts"]))
+    for (pc, h), owner in who.items():               # its caller knows it
+        f = ids[owner]
+        if f["targets"] and not any(t["to"] for t in f["targets"].values()):
+            continue                             # nothing is known of its table: it stays one with its copies elsewhere
+        for b, p in {(b, k[0]) for k, g in new.items() if k[0] == pc for b in g["banks"]}:
+            for at in f["targets"] or [q for q, raw in f["ins"] if raw[0] in (0x20, 0x4C) and raw[1] | raw[2] << 8 == pc]:
+                f["calls"].setdefault(at, set()).add((b, p))
+    with open(WORK / "map.pickle", "wb") as f:
+        pickle.dump(funcs, f, protocol=5)
+    print(f"{len(new)} routines added: {len(funcs)}")
+
+
 def main():
+    if sys.argv[1:2] == ["--add"]:
+        return add(sys.argv[2:])
     CTX.mkdir(exist_ok=True)
     t0 = time.time()
     ds = parts()

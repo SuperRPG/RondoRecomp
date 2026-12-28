@@ -297,17 +297,23 @@ void golem_fire_goes_out(u8 x)
 
 /* ---- the bats of the street ---- */
 
+/* (in slot $10, but in a wide picture there can be two) */
+static bool golem_is_there(void)
+{
+    for (int x = OBJECTS_START; x < SLOTS; x++) if (obj.kind[x] == GOLEM) return true;
+    return false;
+}
+
 /* One every 192 frames, but none while a golem is there. */
 void town_bats_come(u8 x)
 {
-    enum { GOLEMS_SLOT = 0x10 };
     u8 bat;
 
     if (obj.state[x] == 0) {
         object_set_up(x, NULL);
         return;
     }
-    if (obj.kind[GOLEMS_SLOT] == GOLEM) return;
+    if (golem_is_there()) return;
     if ((obj.timer[x] | obj.v1[x]) != 0) {
         add_pair(&obj.timer[x], &obj.v1[x], -1);
         return;

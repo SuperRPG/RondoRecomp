@@ -61,5 +61,5 @@ static inline void cell_put(u8 sign, u8 palette)
 static inline void text_put(u16 text)
 {
     SET16(tmp[0], text);
-    call_at(0x84AC);
+    text_writes_line();
 }

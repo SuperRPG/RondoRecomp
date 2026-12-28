@@ -1340,7 +1340,7 @@ def number(n):
     return str(n) if n < 10 else f"0x{n:02X}"
 
 
-DEFINED = re.compile(r"^(?:static )?[a-zA-Z]\w*(?: \*?|\* )(\w+)\([^;{}]*\)\n\{", re.M)
+DEFINED = re.compile(r"^(?:static )?[a-zA-Z]\w*(?: \*?|\* )(\w+)\([^;{}]*\)\s*\{", re.M)
 
 
 class Names:
@@ -1359,6 +1359,7 @@ class Names:
         text = "".join(p.read_text(encoding="utf-8") for p in sorted((cfg.parent / "src").rglob("*.c")))
         self.by_hand = {self.symbol(n) for n in DEFINED.findall(text)}
         self.by_hand_used = {(k, int(a, 16)) for k, a in re.findall(r"\b([AB])_([0-9A-F]{4})\b", text)}
+        self.by_hand_forms = set(re.findall(r"\bcall_at_(\w+)\(", text))
 
     def symbol(self, name):
         """a name in the source -> the symbol it is"""
@@ -1661,6 +1662,11 @@ WIDE_PLACES = [r.split("\t") for r in (Path(__file__).resolve().parents[1] / "co
 TIMES = Path(__file__).resolve().parents[1] / "config/time.tsv"      # by check.py --times
 USUAL_TIME = "12, 70"
 
+
+def call_form(q):
+    """the helper that calls the routine at an address with values in the registers `q`"""
+    return f"#define call_at_{q}(at, {', '.join('v' + r for r in q)}) ((void)call_regs(at, (Regs){{{', '.join(f'.{r} = v{r}' for r in q)}}}))"
+
 
 def write(fs, names, out, files=16, port=False):
     """All functions as C files in `out`, with game.h's tables of which is where. For one that isn't lifted,
@@ -1691,7 +1697,7 @@ def write(fs, names, out, files=16, port=False):
         return s
 
     used |= names.by_hand_used
-    text, glue, forms, found = [], [], set(), set()
+    text, glue, forms, found = [], [], set(names.by_hand_forms), set()
     for n, c, why in got:
         f = fs[n]
         if names.function(f) in names.by_hand:
@@ -1710,8 +1716,7 @@ def write(fs, names, out, files=16, port=False):
     heads = [f"/* {'All functions, by address. Written by tools/lift.py --port' if port else 'written by lift.py --write'} */", '#pragma once', '#include "game.h"', ""]
     heads += [f"#define {k}_{a:04X} {f'(*at_ram(0x{a & 0x1FFF:04X}))' if k == 'B' else f'at_ram(0x{a & 0x1FFF:04X})'}" for k, a in sorted(used)]
     heads.append("#define call_at(at) ((void)call_regs(at, (Regs){0}))")
-    for q in sorted(forms):
-        heads.append(f"#define call_at_{q}(at, {', '.join('v' + r for r in q)}) ((void)call_regs(at, (Regs){{{', '.join(f'.{r} = v{r}' for r in q)}}}))")
+    heads += [call_form(q) for q in sorted(forms)]
     for n, (u, d) in BIOS.items():
         ret, ptrs, args = signature(u, d)
         a = ", ".join([f"{typ(r)} {r}" for r in args] + [f"{typ(r)} *r_{r}" for r in ptrs]) or "void"

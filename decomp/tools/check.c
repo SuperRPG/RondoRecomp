@@ -1,7 +1,7 @@
 /* Runs each function both ways, the original code on the interpreter and its C, from the same machine
  * states, and compares all they leave behind.
  *
- *   check <game.cue> <trace part>  [first state] [only this function, or ""] [enough states a function] [functions to leave out]
+ *   check <game.cue> <trace part>  [first state] [only these functions, a file with them after @, or ""] [enough states a function] [functions to leave out]
  *
  * The states are those trace.c kept at functions' entries. Registers a function doesn't take are given
  * random numbers in the original, and LEFTOVER is another one, so a function that does depend on them
@@ -119,7 +119,7 @@ static bool same(const Function *f, u8 s)
         }
 #define SAME(what, name) if (memcmp(A.what, B.what, sizeof A.what)) { \
         int i = 0; while (((u8 *)A.what)[i] == ((u8 *)B.what)[i]) i++; \
-        snprintf(why, sizeof why, name " differs at %X", i); return false; }
+        snprintf(why, sizeof why, name " differs at %X: %02X, not %02X", i, ((u8 *)B.what)[i], ((u8 *)A.what)[i]); return false; }
     /* 6B:9DF4 keeps the address of the table after its call in its own code */
     static const u8 table_jump[] = {0x0A, 0x1A, 0xAA, 0x68, 0x8D, 0x00, 0x9E, 0x68, 0x8D, 0x01, 0x9E, 0x7C};
     enum { AT = (0x6B - 0x68) * 0x2000 + 0x1DF4 };
@@ -212,7 +212,8 @@ static void report(void)
 }
 
 #ifdef WHY
-/* check.py --why: every function entered, with the work RAM then, by the original and by the C */
+/* check.py --why: every function entered, with the work RAM then, by the original and by the C (WATCH=3550: who
+ * changes that byte) */
 typedef struct { int fn; Regs r; u8 mpr[8], ram[0x2000]; } Step;
 enum { STEPS = 6000 };
 static Step *steps[2];
@@ -250,8 +251,19 @@ void __attribute__((no_instrument_function)) __cyg_profile_func_exit(void *fn, v
 static void compare_steps(void)
 {
     side = -1;
-    int i = 0, j = 0, shown = 0;
+    int i = 0, j = 0, shown = 0, watch = getenv("WATCH") ? strtol(getenv("WATCH"), NULL, 16) - 0x2000 : -1;
     printf("original %d entries, C %d\n", n_steps[0], n_steps[1]);
+    for (int k = 0; k < 2 && watch >= 0; k++) {
+        printf("%s:", k ? "\nthe C" : "the original");
+        for (int n = 0; n < n_steps[k]; n++)
+            if (!n || steps[k][n].ram[watch] != steps[k][n - 1].ram[watch])
+                printf(" %02X (%d, before %s, in %s, x %02X)", steps[k][n].ram[watch], n, functions[steps[k][n].fn].name, n ? functions[steps[k][n - 1].fn].name : "", steps[k][n].r.x);
+    }
+    for (int k = 0; k < 2 && watch >= 0; k++) {
+        printf("\n%s ends with:", k ? "the C" : "the original");
+        for (int n = n_steps[k] > 24 ? n_steps[k] - 24 : 0; n < n_steps[k]; n++) printf(" %s", functions[steps[k][n].fn].name);
+    }
+    if (watch >= 0) return;
     for (; j < n_steps[1]; j++, i++) {
         int was = i;
         while (i < n_steps[0] && steps[0][i].fn != steps[1][j].fn) i++;
@@ -411,6 +423,14 @@ int main(int argc, char **argv)
     size_t size = pce_state_size(), chunks = (size + CHUNK - 1) / CHUNK, rec = chunks + 1;
     unsigned count = (unsigned)(n_idx / 4 / rec), first = argc > 3 ? (unsigned)atoi(argv[3]) : 0;
     const char *only = argc > 4 && *argv[4] ? argv[4] : NULL;
+    static char list[1 << 18];
+    if (only && *only == '@') {                       /* a file with them */
+        FILE *f = fopen(only + 1, "rb");
+        if (!f) { fprintf(stderr, "no %s\n", only + 1); return 2; }
+        list[fread(list, 1, sizeof list - 1, f)] = 0;
+        fclose(f);
+        only = list;
+    }
     unsigned quick = argc > 5 ? (unsigned)atoi(argv[5]) : 0;
     u8 *st = calloc(chunks, CHUNK);
     tally = calloc((size_t)n_functions, sizeof *tally);

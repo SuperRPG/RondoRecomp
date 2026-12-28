@@ -207,6 +207,7 @@ void second_raft_bobs_or_hops(u8 x)
 
 enum { WAITS = 1, JUMPS_BACK, GOES_FORWARD, STRIKES, FALLS_APART = 6 };                 /* its states */
 enum { DEAD = 0x80 };                                        /* obj.traits */
+enum { JUMP = 2 };                                           /* game.pressed */
 enum { FEET = 0x12 };                                        /* above the raft's place */
 enum { LEFT_END = 0xEE, RIGHT_END = 0x18 };                  /* of the raft: -18 and 24 pixels from its middle */
 
@@ -232,8 +233,8 @@ void raft_skeleton_works(u8 x)
         return;
     }
     raft_skeleton_dies(x);
-    /* 0 raft_skeleton_set_up, 1 raft_skeleton_waits, 2 raft_skeleton_jumps_back, 3 (BF87) it goes forward on the raft
-     * (no source yet), 4 raft_skeleton_strikes, 5 does_nothing, 6 raft_skeleton_falls_apart */
+    /* 0 raft_skeleton_set_up, 1 raft_skeleton_waits, 2 raft_skeleton_jumps_back,
+     * 3 raft_skeleton_comes_forward, 4 raft_skeleton_strikes, 5 does_nothing, 6 raft_skeleton_falls_apart */
     run_nth(0xBE41, obj.state[x], x);
 }
 
@@ -307,12 +308,43 @@ void raft_skeleton_waits(u8 x)
     if (--waits_for[x] == 0) raft_skeleton_goes_forward(x);
 }
 
+static void raft_skeleton_starts_back(u8 x)
+{
+    obj.state[x] = JUMPS_BACK;
+    set_speed_y(x, -0x0480);
+    set_speed_x(x, -0x0080);
+}
+
 void raft_skeleton_goes_forward(u8 x)
 {
     obj.state[x] = GOES_FORWARD;
     set_speed_x(x, 0x0080);
     obj.anim_at[x] = 0;
     obj.anim_wait[x] = 0;
+}
+
+/* It strikes when it has come to the raft's front end, or already a bit before the middle, by chance. When the hero
+ * jumps it jumps back. */
+void raft_skeleton_comes_forward(u8 x)
+{
+    enum { BEFORE_MIDDLE = 0xFE };
+
+    if (game.pressed & JUMP) {
+        raft_skeleton_starts_back(x);
+        return;
+    }
+    if (own_x[x] != RIGHT_END) {
+        random_next(NULL);
+        if ((game.random & 1) || own_x[x] != BEFORE_MIDDLE) {
+            raft_skeleton_moves_across(x);
+            raft_skeleton_is_placed(x, raft_skeleton_finds_raft(x));
+            animate(x, 0xC16A);
+            return;
+        }
+    }
+    obj.anim_at[x] = 0;
+    obj.anim_wait[x] = 0;
+    obj.state[x] = STRIKES;
 }
 
 /* Then it jumps back, or if it still was in the raft's left half, goes on forward. */
@@ -324,9 +356,7 @@ void raft_skeleton_strikes(u8 x)
         raft_skeleton_goes_forward(x);
         return;
     }
-    obj.state[x] = JUMPS_BACK;
-    set_speed_y(x, -0x0480);
-    set_speed_x(x, -0x0080);
+    raft_skeleton_starts_back(x);
 }
 
 void raft_skeleton_jumps_back(u8 x)

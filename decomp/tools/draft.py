@@ -1,6 +1,7 @@
 """Writes the functions not in decomp/src yet as drafts to work on, one file for each kind of object or stretch of a bank.
 
     python decomp/tools/draft.py            all of them into work/decomp/draft (never in the repo)
+    python decomp/tools/draft.py --all      of what is in decomp/src too, which check.py --mine compares it with
     python decomp/tools/draft.py --ram      only include/ram.h, from config/ram.tsv
 
 A draft is what lift.py makes of the code, with the RAM's names, words written as words, the routines of each table named
@@ -11,7 +12,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 sys.path[:0] = [str(Path(__file__).parent)]
-from lift import Names, everything, for_wide  # noqa: E402
+from lift import Names, call_form, everything, for_wide  # noqa: E402
 import scratch  # noqa: E402
 from plainer import layout, local_cells, plainer  # noqa: E402
 from program import program  # noqa: E402
@@ -540,7 +541,7 @@ def main():
     lines_was = lines_now = 0
     for n, c, why in everything(fs):
         f = fs[n]
-        if names.function(f) in names.by_hand or c is None:
+        if names.function(f) in names.by_hand and "--all" not in sys.argv or c is None:
             continue
         c = for_wide(f, c, found)
         lines_was += c.count("\n") + 1
@@ -565,7 +566,9 @@ def main():
                 for t, areas, k in roots[r]:
                     kinds[f"{t} (areas {areas})"].append(k)
                 head.insert(0, f"/* f_{r.id}: " + "; ".join(f"{t} kind {', '.join(k)}" for t, k in kinds.items()) + " */")
-            (DRAFT / f"{name}.c").write_text("\n".join(head) + "\n" + "\n\n".join(q[2] for q in part) + "\n", newline="\n")
+            body = "\n\n".join(q[2] for q in part) + "\n"
+            head[-1:] = [f"#ifndef call_at_{q}\n{call_form(q)}\n#endif" for q in sorted(set(re.findall(r"\bcall_at_(\w+)\(", body)))] + [""]
+            (DRAFT / f"{name}.c").write_text("\n".join(head) + "\n" + body, newline="\n")
     (DRAFT / "finished.txt").write_text("\n".join(str(p.relative_to(ROOT)).replace("\\", "/") for p in sorted((ROOT / "decomp/src").rglob("*.c"))), newline="\n")
     names.write_header(LIFTED / "names.h")
     print(sum(map(len, text.values())), "functions in", len(list(DRAFT.glob("*.c"))), "drafts;", lines_was, "lines are", lines_now)

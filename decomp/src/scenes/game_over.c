@@ -32,12 +32,6 @@ void game_over_works(u8 y)
     call_at_y(nth(game.character == 0 ? RICHTER_PHASES : MARIA_PHASES, game.phase), y);
 }
 
-/* (never called: bytes of RICHTER_PHASES that could be code) */
-void f_75_800C_e43b(void)
-{
-    game_over_next_phase();
-}
-
 /* Leaves the last letter's slot in arg[0]. */
 void game_over_begins(void)
 {

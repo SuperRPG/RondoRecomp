@@ -151,11 +151,8 @@ void flea_rider_works(u8 x)
 {
     rider_frames[x]++;
     flea_rider_dies_when_beaten(x);
-    /* 0 flea_rider_set_up, 1 flea_rider_chases_hero, 2 flea_rider_falls. What is passed on beside x is for
-     * flea_rider_misread. */
-    u8 state = obj.state[x];
-    u16 routine = go(nth(0xCE89, state));
-    call_at_axyc(routine, routine >> 8, x, state << 1, state >> 7);
+    /* 0 flea_rider_set_up, 1 flea_rider_chases_hero, 2 flea_rider_falls */
+    run_nth(0xCE89, obj.state[x], x);
 }
 
 void flea_rider_dies_when_beaten(u8 x)
@@ -214,20 +211,9 @@ void flea_rider_falls(u8 x)
     if ((rider_frames[x] & 7) == 0 && free_slot_from_30(&flame, NULL)) object_make(SMALL_FLAME, x, flame);
 }
 
-/* ---- what the riders' table would lead to ----
- *
- * Not a routine of the game: bytes in the middle of one, where a state past the end of the riders' table would go, with
- * the place in the table in Y. No rider gets into such a state. */
-void flea_rider_misread(u8 x, u8 y, bool c)
-{
-    if (!c) {
-        call_at_axyc(0xB004, LEFTOVER(a), x, y, c);
-        return;
-    }
-    call_at_x(go(rd16(0xAF96 + y)), x);
-}
+/* ---- a secret nobody finds ---- */
 
-/* These three belong to it, and nothing in stage 5 uses them: what the hero has to do at a secret place, and for how
+/* Nothing in stage 5 uses these three (level/secret.c has the others): what the hero has to do at a secret place, and for how
  * long, until something comes up there. They crouch, or hold UP (Richter raises his fist), or just stand. */
 #define hero_does_it_for obj.v3
 

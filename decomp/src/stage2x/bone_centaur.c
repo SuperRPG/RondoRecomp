@@ -183,8 +183,7 @@ void bone_boss_acts(u8 x)
 {
     /* 0 bone_centaur_set_up, 1 bone_centaur_advances, 2 bone_centaur_backs_off, 3 bone_centaur_breathes_fire,
        4 bone_centaur_strikes, 5 bone_centaur_flinches, 6 bone_centaur_falls_apart, 7 bone_centaur_is_gone,
-       8 at B0B7, which isn't in C yet: the next form comes down from above,
-       9 bone_flier_flies, 10 bone_flier_falls_apart, 11 skull_heap_starts, 12 skull_heap_rises, 13 skull_heap_slides,
+       8 bone_flier_comes_down, 9 bone_flier_flies, 10 bone_flier_falls_apart, 11 skull_heap_starts, 12 skull_heap_rises, 13 skull_heap_slides,
        14 skull_heap_flinches, 15 skull_heap_dies */
     run_nth(0xAE42, obj.state[x], x);
 }

@@ -48,7 +48,7 @@ void stage_select_leaves(void)
 }
 
 /* There is no button for the character, but the prologue (line 0) would not have started for Maria. */
-void stage_select_chooses(u8 y)
+void stage_select_chooses(void)
 {
     u8 pressed = pads_pressed[0];
     if (pressed & (RUN | I) && !(select_character == 1 && select_line == 0)) {
@@ -67,7 +67,7 @@ void stage_select_chooses(u8 y)
         if ((s8)select_line < 0) select_line = STAGES_TO_SELECT - 1;
     }
     SET16(tmp[0], nth(STAGE_NAMES, select_line));
-    call_at_axyc(0x84AC, tmp[1], select_line << 1, y, 0);    /* writes the name */
+    text_writes_line();
 }
 
 /* ---- the names ---- */
@@ -102,6 +102,23 @@ static void read_code(void)
     text_next_byte();
     bios.al = rd(text);
     text_next_byte();
+}
+
+/* Where it goes comes before the letters: in the map (tmp[8]), and its picture in video RAM (arg[0]). */
+void text_writes_line(void)
+{
+    tmp[8] = rd(text);
+    text_next_byte();
+    tmp[9] = rd(text);
+    text_next_byte();
+    arg[0] = rd(text);
+    text_next_byte();
+    arg[1] = rd(text);
+    text_next_byte();
+    while (rd(text) != 0) {
+        text_draws_two();
+        text_puts_two_on_map();
+    }
 }
 
 /* The font lacks some rarer characters in the names; the game has these itself. As the first of the two it can only be

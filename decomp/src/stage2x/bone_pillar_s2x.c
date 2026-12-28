@@ -189,9 +189,27 @@ void bone_pillar_s2x_flames_work(u8 x)
 
 void bone_pillar_s2x_flames_act(u8 x)
 {
-    /* 0 their set-up at 0xBCFD, which hasn't been decompiled; 1 bone_pillar_flame_waits,
-       2 bone_pillar_s2x_flames_burn */
+    /* 0 bone_pillar_s2x_flames_set_up, 1 bone_pillar_flame_waits, 2 bone_pillar_s2x_flames_burn */
     run_nth(0xBCF7, obj.state[x], x);
+}
+
+/* In front of the mouth, which glows for one frame only here. */
+void bone_pillar_s2x_flames_set_up(u8 x)
+{
+    enum { AHEAD = 0xBD32 };                                 /* by how much, for left and right */
+    u8 glow;
+
+    object_set_up(x, NULL);
+    flames_burn_for[x] = 0x40;
+    if (obj.left[x] != 0) turn_speed_x(x);
+    object_moves_x(x);
+    if (free_slot_from_50(&glow)) {
+        object_make(GLOW, x, glow);
+        obj.timer[glow] = 1;
+        shot_pillar[glow] = shot_pillar[x];
+    }
+    obj.speed_x[x] = rd(AHEAD + obj.left[x]);
+    object_moves_x(x);
 }
 
 void bone_pillar_s2x_flames_burn(u8 x)

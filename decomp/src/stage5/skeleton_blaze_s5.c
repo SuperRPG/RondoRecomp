@@ -10,8 +10,9 @@ void blaze_s5_works(u8 x)
 {
     obj.timer[x]++;
     blaze_s5_dies_when_beaten(x);
-    /* 0 blaze_s5_set_up, 1 none, 2 blaze_s5_walks, 3 slashes, 4 blaze_s5_breaks_in, 5 on guard, 6 and 7 blaze_s5_jumps,
-     * 8 slides, 9 blaze_s5_dashes, 10 turns, 11 blaze_s5_falls_apart */
+    /* 0 blaze_s5_set_up, 1 none, 2 blaze_s5_walks, 3 blaze_s5_slashes, 4 blaze_s5_breaks_in, 5 blaze_s5_stands_guard,
+     * 6 blaze_s5_jumps, 7 blaze_s5_is_in_hop, 8 blaze_s5_slides, 9 blaze_s5_dashes, 10 blaze_s5_turns,
+     * 11 blaze_s5_falls_apart */
     run_nth(0xB454, obj.state[x], x);
 }
 

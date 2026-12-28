@@ -276,12 +276,33 @@ void ghost_behemoth_set_up(u8 x)
     obj.timer[x] = 0x40;
 }
 
-/* For a second drops fly up from the floor there. (Only x means anything.) */
-void ghost_behemoth_rumbles(u8 a, u8 x, u8 y, bool c)
+/* One in every fourth frame, with a sound (meant for fewer of them, perhaps: it asks for every sixteenth frame, too
+ * late to matter). */
+void ghost_behemoth_drop_flies_up(u8 x)
 {
-    enum { DROPS_FLY_UP = 0xB82E };                          /* one, with a sound, in every fourth frame of obj.timer */
+    enum { DROP = 0x9A };                                    /* a kind */
+    u8 drop;
+    bool found;
 
-    call_at_axyc(DROPS_FLY_UP, a, x, y, c);
+    if (obj.timer[x] & 3) return;
+    play_sound(0x19);
+    free_slot_from_30(&drop, &found);
+    if (!found) return;
+    object_make(DROP, x, drop);
+    obj.y[drop] = 0xC2;
+    obj.timer[drop] = 1;
+    random_next(NULL);
+    obj.v1[drop] = game.random & 7;
+    random_next(NULL);
+    obj.speed_x[drop] = (game.random & 0x1F) - 8;            /* so far to the side it begins */
+    object_moves_x(drop);
+    obj.speed_x[drop] = 0;
+}
+
+/* For a second drops fly up from the floor there. */
+void ghost_behemoth_rumbles(u8 x)
+{
+    ghost_behemoth_drop_flies_up(x);
     if (--obj.timer[x] != 0) return;
     set_speed_x(x, 0x0200);
     set_speed_y(x, -0x0240);

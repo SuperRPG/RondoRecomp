@@ -70,11 +70,15 @@ void file_list_shows(void)
         file_percent_put(FIRST_PAGE + file);
         menu_item_lit(file, has_game);
     }
-    if (games == 3) item_can_be_chosen(NEW_GAME, false);
-    else file_list_new_game_on();
     item_can_be_chosen(CHANGE_NAME, games != 0);
     item_can_be_chosen(DELETE_FILE, games != 0);
-    item_can_be_chosen(COPY_FILE, games != 0 && games != 3);
+    if (games == 0 || games == 3) {
+        item_can_be_chosen(NEW_GAME, games == 0);
+        item_can_be_chosen(COPY_FILE, false);
+    } else {
+        item_can_be_chosen(COPY_FILE, true);
+        file_list_new_game_on();
+    }
 }
 
 void file_list_new_game_on(void)

@@ -70,7 +70,7 @@ void laura_works(u8 x)
 void laura_does_state(u8 x)
 {
     /* 0 laura_set_up, 1 laura_sits, 2 laura_gets_up, 3 laura_walks, 4 laura_runs_to_hero, 5 laura_turns_round,
-       6 laura_drains_hearts, 7 (she staggers back; not in C yet), 8 laura_embraces_hero, 9 laura_leaps_back,
+       6 laura_drains_hearts, 7 laura_is_pushed_away, 8 laura_embraces_hero, 9 laura_leaps_back,
        10 laura_hops, 11 laura_somersaults, 12 laura_kicks, 13 laura_is_hurt, 14 laura_dies */
     run_nth(0xBBD2, obj.state[x], x);
 }
@@ -342,6 +342,23 @@ bool laura_throws_off_dress(u8 x)
 }
 
 /* As she lands her fight begins, with what Carmilla has left her. */
+/* Shaken off: she slides back, slower and slower, and turns round. */
+void laura_is_pushed_away(u8 x)
+{
+    enum { SLOWING = 0xBE61 };
+
+    object_moves_x(x);
+    if (!act_ends(x) && !laura_at_wall(x)) {
+        u8 before = obj.speed_x[x];
+        add_speed_x(x, nth(SLOWING, obj.left[x]));
+        if (!((obj.speed_x[x] ^ before) & 0x80)) return;
+    }
+    set_speed_x(x, 0);
+    obj.side[x] = 2;
+    act_starts(x, ACT_TURNS);
+    obj.state[x] = TURNING;
+}
+
 void laura_leaps_back(u8 x)
 {
     if (!leap_ends(x)) return;

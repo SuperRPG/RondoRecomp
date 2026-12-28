@@ -89,8 +89,10 @@
 6B_800B_172f	changes	x
 6B_800B_1ae1	changes	x
 6B_800B_24be	changes	x
+6B_800B_6281	changes	x
 6B_800B_64cb	changes	x
 6B_800B_8652	changes	x
+6B_800B_e3c8	changes	x
 6B_800C_b82c	ignores	y
 6B_8014_7181	changes	x
 6B_8168_1a0e	changes	x
@@ -153,6 +155,7 @@
 6D_AB0F_d158	changes	y
 6D_ABA4_c79e	changes	a
 6D_ABE2_a0ba	changes	y
+6D_B2DB_88a6	changes	y
 6D_BA7A_9970	changes	x
 6E_C01B_2586	changes	x
 6E_C090_2099	changes	x
@@ -164,7 +167,6 @@
 6E_C6EF_d41e	keeps	x
 6E_C731_6fed	changes	x
 6E_CC31_aee9	wants	z
-6E_CC51_7a41	wants	z
 6E_D06D_a380	changes	a
 6E_D309_4b63	changes	y
 6E_D982_cff3	changes	a
@@ -205,7 +207,6 @@
 70_AF03_e039	ignores	y
 70_AF23_3f3f	keeps	x
 70_AFF4_92d9	keeps	x
-70_B002_6756	ignores	a
 70_B010_244e	keeps	x
 70_B040_7ece	keeps	x
 70_B044_d328	changes	y
@@ -216,6 +217,7 @@
 70_B151_d229	changes	a
 70_B153_1c0a	ignores	y
 70_B183_96ee	ignores	y
+70_B196_0817	changes	y
 70_B199_72a5	changes	y
 70_B1F1_310f	changes	y
 70_B26F_6afd	changes	y

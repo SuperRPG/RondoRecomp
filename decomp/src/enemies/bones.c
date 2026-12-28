@@ -127,20 +127,3 @@ void bone_dragon_fire_set_up(u8 x)
     fire_waits[x] = 8;
     fire_bone[x] = 9;
 }
-
-/* Not a routine of the game: bytes in the middle of the stage 4 dragon's fire, which something else would run as code
- * if its state went past the end of its table. It never does. */
-void bone_dragon_fire_misread(u8 a, u8 x)
-{
-    u8 v = a & zp[(u8)(0xDE + x)];
-    if ((s8)v < 0) return;
-    u8 angle = angle_to_hero(x);
-    if (angle < 0x40 || angle >= 0xC0) {
-        object_clear(x);
-        return;
-    }
-    SET16(tmp[0], 0x03C0);
-    set_speed_by_angle(angle, x);
-    obj.side[x] = 2;
-    obj.state[x]++;
-}

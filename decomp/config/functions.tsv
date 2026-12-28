@@ -319,10 +319,13 @@
 6B_8009_57e5	ending_does_phase
 6B_8009_6fe1	picture_loses_dots_4
 6B_8009_777e	opening_objects_work
+6B_8009_ca47	tera_scene_entry
 6B_800B_11ce	prologue_starts
 6B_800B_172f	captive_scene_starts
 6B_800B_1ae1	maria_scene_starts
+6B_800B_6281	iris_scene_starts
 6B_800B_64cb	annette_scene_starts
+6B_800B_e3c8	tera_scene_starts
 6B_800C_51fc	annette_scene_starts_askew
 6B_800C_b82c	file_menu_works
 6B_800C_bb7b	captive_scene_starts_askew
@@ -488,25 +491,33 @@
 6B_8226_692f	richter_rises_to_maria
 6B_8228_d369	text_next_byte
 6B_822F_b676	stage_select_starts
+6B_8232_8bef	iris_comes_nearer
+6B_8234_e7d0	richter_raises_fingers
 6B_8236_2add	dracula_looms_behind	annette_page_slides
 6B_8239_36d6	cross_light_bursts	cross_light_grows
 6B_823D_3d01	play_leaves_room
 6B_823E_a959	richter_catches_maria
 6B_8240_af28	stage_select_chooses
+6B_8249_ae67	captive_picture_drifts
 6B_8250_2181	ending_objects_work
+6B_825F_925f	annette_meets_maria
 6B_825F_b318	ending_object_works
 6B_8260_353c	play_leaves_part
 6B_8265_04a9	stage_select_leaves
 6B_8274_cef5	maria_floats
+6B_8277_0135	annette_and_maria_wait
+6B_827C_3f90	object_next_state
+6B_8280_a64e	annette_and_maria_run
+6B_828F_d2e1	iris_scene_object_animates
 6B_8290_8db0	maria_light_is_shut
 6B_8293_b4f1	scene_object_animates
-6B_8295_e229	object_next_state
 6B_8298_fcae	grave_cross_rises	grave_cross_falls
 6B_8299_e0b8	maria_light_opens
 6B_82A2_4d65	play_hero_has_died
 6B_82A5_1f04	maria_comes_down
 6B_82A9_6719	scene_object_moves
 6B_82AD_9e6c	play_hero_has_fallen
+6B_82AE_e9b4	maria_raises_thumb
 6B_82B5_ea55	maria_bobs
 6B_82BA_6ba8	annette_meets_richter
 6B_82BA_f18f	play_stage_is_clear
@@ -517,13 +528,17 @@
 6B_82E2_2a77	view_one_screen_down
 6B_82E5_d486	room_change_works
 6B_82E8_8d74	skull_bursts
-6B_82ED_c797	animate_nth
+6B_82E9_4b45	animate_nth
 6B_830E_ddc6	room_change_by_entrance
+6B_8312_32a1	annette_and_maria_window_opens
 6B_831D_0fac	next_room_at_once
+6B_835E_bd70	tera_picture_slides
 6B_8361_5608	next_room_on_right
 6B_836A_d038	skull_piece_flies
 6B_8373_baf4	walk_through_starts
+6B_8376_12c9	tera_picture_half_out
 6B_837E_1fc4	annette_window_opens	couple_window_opens
+6B_837F_7070	tera_picture_comes_in
 6B_8389_bc25	the_end_letters_load
 6B_8399_8d94	walk_step_ends
 6B_83B0_0f96	next_room_on_left
@@ -542,6 +557,7 @@
 6B_8484_fe13	window_of_richter
 6B_848D_7b9c	way_camera_to_door
 6B_84A1_6c90	window_of_boot
+6B_84AC_eab6	text_writes_line	stage_select_writes_name
 6B_84BE_6c06	panel_face_looks_up
 6B_84C7_39f7	way_until_door_opens
 6B_84D1_2e11	way_hero_through_door
@@ -2094,7 +2110,6 @@
 70_AFFE_cdb7	spark_s4x_flies
 70_B001_2591	ferryman_words_empty	words_wipe_letters
 70_B002_2d19	orb_s6_falls
-70_B002_6756	flea_rider_misread
 70_B006_67cf	swing_link_swings
 70_B00F_9c90	orb_s3x_lies
 70_B010_1b6f	eye_basket_works
@@ -2144,6 +2159,7 @@
 70_B0AC_1edc	werewolf_throw_lets_go
 70_B0AE_6025	bone_centaur_is_gone
 70_B0B2_4e98	orb_s5_dissolves
+70_B0B7_e30d	bone_flier_comes_down
 70_B0BC_89c3	mace_skeleton_waits
 70_B0BF_c680	far_pillar_works
 70_B0C2_0557	spark_s1_flies
@@ -2567,6 +2583,7 @@
 70_B4E9_0be8	dullahan_leaps
 70_B4ED_11db	bone_dragon_s4_takes_place
 70_B4ED_3cf0	death_s0_wind_blows
+70_B4F0_eb24	blaze_s5_turns
 70_B4F1_0095	count_rises
 70_B4F4_27dd	wyvern_s1_rears
 70_B4F6_db68	werewolf_crash_aims
@@ -2618,6 +2635,7 @@
 70_B560_82c6	buried_item_s3_works
 70_B568_673f	raven_s2_starts_dive
 70_B56A_3c72	second_raft_goes_alone
+70_B56D_2d9c	blaze_s5_slides
 70_B56F_132c	shaft_ghost_waits_for_beast
 70_B56F_779d	death_s0_far_away
 70_B570_875c	giant_skull_waits
@@ -2643,6 +2661,7 @@
 70_B59A_e12e	wyvern_s1_slows_down
 70_B59C_a715	death_s0_storm_goes_on
 70_B59E_9d7c	carmilla_starts_waves
+70_B59F_6b71	blaze_s5_is_in_hop
 70_B5A0_f64c	shaft_chooses_way_out
 70_B5A0_fd36	giant_eye_drifts_again	goth_eye_flies_again
 70_B5A7_4798	water_skulls_come
@@ -2678,6 +2697,7 @@
 70_B5DC_bf69	skeleton_s1_waits_to_throw
 70_B5DD_1730	bone_swarm_gathers
 70_B5DD_5d9a	dullahan_awaits_head
+70_B5E7_368b	blaze_s5_stands_guard
 70_B5E8_a7b4	dullahan_puts_head_on
 70_B5E9_07e6	death_s0_flies_past
 70_B5EB_e277	buried_item_comes_out
@@ -2732,6 +2752,7 @@
 70_B651_e1d9	shaft_has_landed
 70_B652_1b84	death_s0_swoops_in
 70_B654_be52	bone_swarm_circles_in
+70_B657_1bc7	blaze_s5_slashes
 70_B65E_690f	death_s5_at_the_mast
 70_B661_acc5	dullahan_makes_rocks
 70_B662_55f9	skeleton_s1_walks_on
@@ -2940,6 +2961,7 @@
 70_B824_233a	raft_sender_works
 70_B824_920b	tear_flame_works
 70_B82D_6aa6	death_s5_takes_scythe
+70_B82E_8b04	ghost_behemoth_drop_flies_up
 70_B82E_dace	great_bat_becomes_small_ones
 70_B82F_a06a	bone_pillar_s2x_works
 70_B831_a09e	bone_dragon_body_flies_off
@@ -3038,7 +3060,6 @@
 70_B923_3e93	skeleton_s2_jumps_off
 70_B925_c8dd	bone_flier_tail_falls
 70_B926_51db	death_s0_up_a_little
-70_B927_714d	bone_dragon_fire_misread
 70_B928_aa73	dullahan_head_set_up
 70_B92A_9aeb	shaft_ledge_works
 70_B92B_d3a0	graveyard_bat_works
@@ -3246,6 +3267,7 @@
 70_BB58_dfd6	mudman_walks
 70_BB5C_a972	eye_flies
 70_BB5C_b68b	medusa_meets_her_end
+70_BB5F_30c0	death_s5_is_hit
 70_BB62_5846	wyvern_claw_s1_at_edge
 70_BB62_f8e2	axe_armor_s2_set_up
 70_BB6D_c3fe	bone_wyvern_fire_works	wyvern_fire_works
@@ -3413,6 +3435,7 @@
 70_BCFA_86c7	laura_runs_to_hero
 70_BCFA_d551	last_head_bursts
 70_BCFC_f885	minotaur_drops_axe
+70_BCFD_6d75	bone_pillar_s2x_flames_set_up
 70_BCFD_cec3	death_s5_is_beaten
 70_BCFD_e34e	scythe_s0_blows_away
 70_BD04_06e5	axe_armor_s2_lets_go
@@ -3515,6 +3538,7 @@
 70_BE19_9b3e	skeleton_s3x_lands
 70_BE1F_f6ef	raft_skeleton_works
 70_BE20_e5f6	archer_guards_lock_room
+70_BE22_5139	laura_is_pushed_away
 70_BE27_2032	minotaur_burns_and_falls
 70_BE2D_b90f	orb_s2x_drops
 70_BE2F_de0f	medusa_gets_ready_to_jump
@@ -3530,6 +3554,7 @@
 70_BE4B_847f	light_pillar_works
 70_BE4F_cad2	raft_skeleton_set_up
 70_BE53_42ce	swordsman_s5x_works
+70_BE58_d9ee	blaze_turns
 70_BE5D_2df3	raven_s2x_loses_feathers
 70_BE5E_dd83	axe_armor_s2_axe_works
 70_BE5F_385d	medusa_strikes_in_jump
@@ -3593,6 +3618,7 @@
 70_BF02_ad76	archer_guard_joins_in
 70_BF03_5cc8	first_rune_circles
 70_BF05_e760	swordsman_s5x_waits_for_hero
+70_BF07_461a	blaze_is_in_hop
 70_BF0C_3ba9	minotaur_breath_works
 70_BF10_39e9	lightning_bolt_works
 70_BF13_cd88	blaze_jumps
@@ -3623,6 +3649,7 @@
 70_BF7B_d532	laura_hop_starts
 70_BF7D_2a8a	harpy_works
 70_BF80_26af	axe_armor_s2_axe_comes_back
+70_BF87_1830	raft_skeleton_comes_forward
 70_BF8C_1059	crusher_s4_works
 70_BF8E_3d46	axe_armor_shield_works
 70_BF90_8d05	flying_weapons_take_turns
@@ -3770,6 +3797,7 @@
 71_C12C_0644	behemoth_part_bursts
 71_C133_276f	spear_guard_meets_hero
 71_C134_44a0	throne_hall_works
+71_C13E_9b91	swordsman_s5x_raises_sword
 71_C13F_3985	minotaur_remains_vanish
 71_C144_480b	shaft_orb_2_set_up
 71_C145_7c4d	wall_arrow_starts_next
@@ -4012,6 +4040,7 @@
 71_C5A4_1194	sword_armor_works
 71_C5AA_cddd	bone_dragon_s3x_acts
 71_C5AA_e404	medusa_heads_s3_come
+71_C5BB_c2d4	river_eagle_set_up
 71_C5C2_20b9	mummy_opens_floor
 71_C5C6_7f6b	bone_dragon_s3x_set_up
 71_C5C6_c088	axe_armor_s5x_draws_back
@@ -4021,6 +4050,7 @@
 71_C5D3_3f3f	broken_wall_opens_room
 71_C5D4_af3a	swordsman_s2x_is_knocked
 71_C5E3_51b8	axe_armor_s5x_attacks
+71_C5E9_8b6d	river_eagle_comes
 71_C5EB_db5c	bat_s2_works
 71_C5ED_4e08	axe_armor_s4_throws_high
 71_C5EF_7df2	medusa_heads_s3_in_reach
@@ -4029,6 +4059,7 @@
 71_C600_55d4	broken_wall_changes_exit
 71_C604_0bdb	bat_s2_flaps
 71_C60A_488d	sword_armor_dies_when_beaten
+71_C619_8a73	river_eagle_stays
 71_C619_fab8	swordsman_s2x_falls_apart
 71_C61C_2178	axe_armor_s4_lets_go
 71_C61C_40e5	mummy_sends_bandages
@@ -4036,6 +4067,7 @@
 71_C62E_8a2d	medusa_head_s3_works
 71_C630_aca7	sword_armor_set_up
 71_C633_e0bf	bat_s2_set_up
+71_C635_dc25	river_eagle_flies
 71_C640_c101	axe_armor_s4_throws_low
 71_C644_5f18	sword_armor_waits_for_hero
 71_C647_772b	painting_tears_hero_up
@@ -4484,6 +4516,7 @@
 71_D21A_e8f5	raven_s4x_swoops
 71_D21B_bf52	miniboss_s2x_steps_back	miniboss_s2x_rests
 71_D21E_b94c	rolling_wheel_works
+71_D220_1334	swinging_arm_stands_still
 71_D223_29ae	thief_works
 71_D23E_2d57	eye_s5x_pupil_works
 71_D24C_0af7	miniboss_s2x_stabs	miniboss_s2x_swings_up
@@ -4839,15 +4872,19 @@
 75_8B10_f26a	pan_put
 75_8B1A_caad	command_pan_slide
 75_8B3B_fe14	command_vibrato
+75_8B54_c1e1	command_vibrato_swell
 75_8B6E_a785	command_jitter
 75_8B87_84db	command_loop_starts
 75_8B9E_6161	command_loop_ends
 75_8BF1_4775	command_loop2_starts
 75_8C08_cca7	command_loop2_ends
 75_8C5B_ade3	command_tempo
+75_8C62_c03f	command_tempo_slide
 75_8C72_c207	command_transpose
+75_8C79_3867	command_tremolo
 75_8C8C_4735	command_volume
 75_8C99_3ed7	command_volume_slide
+75_8CBD_e020	command_bend_in_from_last
 75_8CCC_e7be	command_bend_in
 75_8CE5_cd7a	command_detune
 75_8CEC_edcd	command_repeat_starts
@@ -4880,6 +4917,7 @@
 76_B6C6_1eb8	command_peek
 76_B6F1_7d7e	command_length
 76_B721_b6c4	waveform_find
+76_B745_2c82	command_jump
 76_B750_c7bb	command_call
 76_B765_ab4e	command_return
 81_C284_e183	buried_item_s4_works

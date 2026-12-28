@@ -302,9 +302,69 @@ void river_eagle_works(u8 x)
 {
     eagle_frames[x]++;
     eagle_dies_when_beaten(x);
-    /* 0 to 3 have no source yet: 0 (C5BB) it is set up, with its load, 1 (C5E9) flies in, 2 (C619) stays over the hero,
-     * 3 (C635) flies off; 4 falls_in_flames */
+    /* 0 river_eagle_set_up, 1 river_eagle_comes, 2 river_eagle_stays, 3 river_eagle_flies, 4 falls_in_flames */
     run_nth(0xC5B1, obj.state[x], x);
+}
+
+#define river_angle obj.v10                                  /* where it flies to: it turns slowly */
+#define river_angle_part obj.hit
+#define stays_for obj.timer
+#define with_signpost obj.param
+
+/* Above the right end of the picture; what it carries goes in the slot after its own. */
+void river_eagle_set_up(u8 x)
+{
+    enum { LOAD = 0xB0 };                                    /* a kind */
+
+    object_set_up(x, NULL);
+    set_x(x, 0x0118);
+    set_y(x, -0x0018);
+    river_angle[x] = 0x50;
+    u8 load = x + 1;
+    object_clear(load);
+    obj.kind[load] = LOAD;
+    obj.param[load] = with_signpost[x];
+}
+
+/* Until it is near the hero; the one with the signpost to a place in the picture. */
+void river_eagle_comes(u8 x)
+{
+    river_eagle_flies(x);
+    if (!with_signpost[x]) {
+        if (distance_x(x, NULL) >= 0x30) return;
+        obj.state[x]++;
+        stays_for[x] = 0xE0;
+        return;
+    }
+    if (obj.x_page[x] != 0 || obj.x[x] >= 0xC8) return;
+    obj.state[x]++;
+    stays_for[x] = 0x80;
+}
+
+/* In one place. Then the signpost falls. */
+void river_eagle_stays(u8 x)
+{
+    animate(x, 0xC56E);
+    if (--stays_for[x] != 0) return;
+    obj.state[x]++;
+    if (with_signpost[x]) obj.state[x + 1]++;
+}
+
+/* Down to the left at first, and then up in a wide curve, until it is gone. */
+void river_eagle_flies(u8 x)
+{
+    enum { IS_GONE = 0xF0 };                                 /* an angle */
+
+    animate(x, 0xC52D);
+    SET16(tmp[0], 0x0180);
+    set_speed_by_angle(river_angle[x], x);
+    add_pair(&river_angle[x], &river_angle_part[x], 0x0060);
+    if (river_angle[x] >= IS_GONE) {
+        object_clear(x);
+        return;
+    }
+    object_moves_x(x);
+    object_moves_y(x);
 }
 
 /* In the slot after the eagle's. */
