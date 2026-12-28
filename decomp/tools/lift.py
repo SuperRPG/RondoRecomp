@@ -1640,7 +1640,7 @@ def write(fs, names, out, files=16):
                     sp[-1][1] += len(b)
                 else:
                     sp.append([pc - p[0], len(b)])
-            lost = [f" r->{r} = LEFTOVER({r});" for r in REGS if r in f.maydef and r not in f.out and f.known.get(r, ("lost",))[0] == "lost"]
+            lost = [f" LOST({r});" for r in REGS if r in f.maydef and r not in f.out and f.known.get(r, ("lost",))[0] == "lost"]
             a = [f"r->{r}" for r in args] + [f"0x{v[j]:04X}" for v in f.params] + [f"&r->{r}" for r in ptrs]
             # what C callers know without being given it, the original's want in its register
             told = {r: v for r, v in f.known.items() if r in f.maydef and r not in f.out and v[0] in "kmin"}
@@ -1652,7 +1652,7 @@ def write(fs, names, out, files=16):
     places.sort()
     twice = Counter((p[0], p[4]) for p in places)
     twice = [k for k, v in twice.items() if v > 1]
-    save("glue.c", "\n".join(['#include "lifted.h"', "", *glue, "", "const Span spans[] = {", *(f"    {{0x{o & 0xFFFF:04X}, {l}}}," for o, l in spans), "};", "",
+    save("glue.c", "\n".join(['#include "lifted.h"', "", "#ifdef CHECK", "#define LOST(q) r->q = LEFTOVER(q)", "#else", "#define LOST(q) (void)0      /* nobody is known to want it: as it was */", "#endif", "", *glue, "", "const Span spans[] = {", *(f"    {{0x{o & 0xFFFF:04X}, {l}}}," for o, l in spans), "};", "",
                               "const Place places[] = {", *(f"    {{0x{pc:04X}, {s}, {m}, {n}, 0x{h:016X}ull, {g}}}," for pc, s, m, n, h, g in places), "};",
                               f"const int n_places = {len(places)}, n_functions = {len(fs)};", "const Function functions[] = {", *rows, "};", ""]))
     print(len(lifted), "of", len(fs), "functions written to", out, "; same code in two functions:", len(twice), [hex(k[0]) for k in twice[:8]])

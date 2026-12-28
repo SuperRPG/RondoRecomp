@@ -208,7 +208,16 @@ int main(int argc, char **argv)
             if (r % 900 == 0) auto_pad = PAD_SELECT;
         }
         frame(0);
-        if (getenv("TRACE_C") && i < 2) tracing = true;
+        if (getenv("SAVE") && logic[0] >= strtoul(getenv("SAVE"), NULL, 10)) {      /* SAVE=logic frame:file: the original there, as a key */
+            f = fopen(strchr(getenv("SAVE"), ':') + 1, "wb");
+            pce_state_capture(&m[0], state);
+            fwrite((uint32_t[2]){logic[0], open_frame[0]}, 4, 2, f);
+            fwrite(state, 1, sz, f);
+            fclose(f);
+            printf("saved at logic %u\n", logic[0]);
+            return 0;
+        }
+        if (getenv("TRACE_C") && i == (uint32_t)atoi(getenv("TRACE_C"))) tracing = true;
         frame(1);
         tracing = false;
         uint32_t both = logic[0] < logic[1] ? logic[0] : logic[1];

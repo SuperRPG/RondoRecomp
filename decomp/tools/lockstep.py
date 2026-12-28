@@ -1,6 +1,6 @@
 """Builds lockstep.c with the C that lift.py wrote and plays every recorded part in it, original and C side by side.
 
-    python decomp/tools/lockstep.py <game.cue> [--auto] [--only NAME] [--frames N]
+    python decomp/tools/lockstep.py <game.cue> [--auto] [--only NAME] [--key FILE] [--frames N]
 
 By default the parts of the recorded run (key to key); --auto: every stage step by itself. JOBS at a time (10)."""
 import os
@@ -32,6 +32,8 @@ def main():
         for k, key in enumerate(keys):
             n = opt("--frames") or (str(int((starts[k + 1] - starts[k]) * 1.4)) if k + 1 < len(keys) else None)
             jobs.append((key.stem, [exe, cue, str(key), "--input", str(INPUT)] + ([n] if n else [])))
+    if opt("--key"):
+        jobs = [("key", [exe, cue, opt("--key"), "--input", str(INPUT)] + ([opt("--frames")] if opt("--frames") else []))]
     jobs = [j for j in jobs if opt("--only") in (None, j[0])]
     (WORK / "lockstep").mkdir(exist_ok=True)
 

@@ -710,7 +710,9 @@ def solve_known(funcs):
                 if card:
                     st = {r: None if r in bios_effect(card)[1] else x for r, x in st.items()}
                 elif b.term == "dispatch" and b.ins[-1].mode == "ind":
-                    st = dict.fromkeys(st)         # a pointer in RAM: not all it can reach is known
+                    # a pointer in RAM: not all it can reach is known; only what every known one leaves alone holds
+                    new = after_call(st, ts, None)
+                    st = {r: x if new.get(r) == x else None for r, x in st.items()}
                 elif ts is not None:
                     st = after_call(st, ts, None)
                 for r in REGS:
