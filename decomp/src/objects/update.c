@@ -8,7 +8,7 @@ long objects_took;
 u8 object_at_work;
 
 enum {
-    FIRST = OBJECTS_START, SLOTS = OBJECTS_END,
+    FIRST = OBJECTS_START,
     FIXED = 1, STAYS = 2, SLEEPS_OUTSIDE = 4,        /* A_30F0: doesn't scroll; never removed; works only near the screen */
     WORKS_WHILE_WAITING = 4,                         /* A_3148 */
     REMOVED_AT = 0x80, ASLEEP_AT = 0x40,             /* how far past the screen */

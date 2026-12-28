@@ -8,6 +8,9 @@
  * shows. Compared: work RAM (not the dead stack), all other RAM, banks, video, palette, sound, disc and
  * timers, the registers the function gives, and those it is said to keep.
  *
+ * With MADE_UP=n in the environment, instead: the functions named (with commas between) from n states each that are made up,
+ * a part's own with the objects, the hero's place and the like changed at random, wherever the function's code is in memory.
+ *
  * Prints a line a function: name, states tried, failed, not finished (it waits for an interrupt), and
  * the first difference. A hang or a crash in the C ends the program with 3 after "HANG function state". */
 #include <setjmp.h>
@@ -262,6 +265,82 @@ static const void *load(const char *dir, const char *name, size_t *size)
     return m ? MapViewOfFile(m, FILE_MAP_READ, 0, 0, 0) : NULL;
 }
 
+/* ---- made-up states ---- */
+
+static int made_up, chosen[512], n_chosen, made[512];
+static const Place *there[512];
+
+static void choose(const char *names, int argc, char **argv)
+{
+    char *q = strdup(names);
+    for (char *t = strtok(q, ","); t && n_chosen < 512; t = strtok(NULL, ","))
+        for (int i = 0; i < n_functions; i++)
+            if (!strcmp(functions[i].name, t) && functions[i].flags & FN_IN_C) {
+                bool hung = false;
+                for (int j = 6; j < argc; j++) hung |= !strcmp(argv[j], t);
+                if (!hung) chosen[n_chosen++] = i;
+                break;
+            }
+}
+
+static u8 some(void)                     /* bytes that code asks for */
+{
+    uint32_t r = rand32();
+    switch (r & 7) {
+    case 0: return 0;
+    case 1: return 1;
+    case 2: case 3: return r >> 8 & 7;
+    case 4: return 0xFF - (r >> 8 & 3);
+    default: return (u8)(r >> 8);
+    }
+}
+
+/* A made-up state can send the original where there is no code: a jump to what is no routine. Such a run says nothing. */
+static bool strayed;
+extern void (*original_step)(void);
+static void watch_step(void)
+{
+    static u8 last;
+    static u16 last_pc;
+    u16 pc = G->cpu.pc;
+    if (original_steps > 1 && pc != last_pc && (last == 0x20 || last == 0x6C || last == 0x7C) && pc < 0xE000 && !place_at(pc)) strayed = true;
+    last_pc = pc;
+    last = hu_rd(&G->cpu, pc);
+    if (last == 0 || pc < 0x2000 || pc >= 0xE000) strayed = true;                /* BRK; hardware; System Card */
+    if (strayed) original_stuck();
+}
+
+/* changes the machine as it is; the registers that come out go with it */
+static Regs make_up(uint32_t seed)
+{
+    static const uint16_t own[] = {0x07A8, 0x0800, 0x0AC0, 0x0D80, 0x0DD8, 0x0E30, 0x0E88, 0x0EE0, 0x0F90, 0x1040, 0x11A0, 0x13B0, 0x1408, 0x1460, 0x14B8,
+                                   0x1510, 0x1568, 0x15C0, 0x1618, 0x1670, 0x16C8, 0x1720, 0x1778, 0x17D0, 0x1828, 0x1880, 0x18D8, 0x1A90, 0x12A8, 0x1300, 0x1358};
+    rnd = seed * 2654435761u + 0x9E3779B9;
+    if (!rnd) rnd = 1;
+    for (int i = 0; i < 4; i++) rand32();
+    u8 *w = G->wram;
+    u8 x = 0x10 + rand32() % 0x44, close_by = rand32() & 1;
+    for (int i = 0; i < 40; i++) {       /* an object that is there, mostly */
+        u8 at = 0x10 + rand32() % 0x44;
+        if (w[0x0750 + at]) { x = at; break; }
+    }
+    if (!w[0x0750 + x]) w[0x0750 + x] = 1 + rand32() % 0x50;
+    for (int i = 0; i < 31; i++) if (rand32() % 3) w[own[i] + x] = i == 0 ? rand32() % 10 : i == 1 ? rand32() % 6 : some();
+    if (rand32() & 1) {
+        int at = close_by ? w[0x0BC8] + (int)(rand32() % 97) - 48 : (int)(rand32() % 512) - 128;
+        w[0x0BC8 + x] = (u8)at, w[0x0B70 + x] = (u8)(at >> 8);
+        at = close_by ? w[0x0CD0] + (int)(rand32() % 65) - 32 : (int)(rand32() % 288) - 24;
+        w[0x0CD0 + x] = (u8)at, w[0x0C78 + x] = (u8)(at >> 8);
+    }
+    if (rand32() & 1) w[0x0BC8] = (u8)rand32(), w[0x0CD0] = (u8)(rand32() % 224);
+    for (int i = 0x20; i < 0x24; i++) w[i] = (u8)rand32();
+    if (rand32() & 1) w[0x8B] = (u8)rand32();
+    if (rand32() % 4 == 0) w[0x8F] = some();
+    if (rand32() % 4 == 0) w[0x9F] = rand32() & 1;
+    uint32_t r = rand32();
+    return (Regs){.a = some(), .x = x, .y = r & 1 ? (u8)(0x10 + (r >> 1) % 0x44) : some(), .c = r >> 8 & 1, .z = r >> 9 & 1, .n = r >> 10 & 1, .v = r >> 11 & 1};
+}
+
 int main(int argc, char **argv)
 {
     if (argc < 3) { fprintf(stderr, "check <game.cue> <trace part> [first state] [function]\n"); return 2; }
@@ -294,26 +373,73 @@ int main(int argc, char **argv)
     static Regs in, mine;
     static u8 s;
     static bool kept;
-    for (k = first; k < count; k++) {
-        const uint32_t *q = idx + (size_t)k * rec;
-        uint16_t pc = ins[q[0]].pc;
-        for (size_t i = 0; i < chunks; i++) memcpy(st + i * CHUNK, dat + (size_t)q[1 + i] * CHUNK, CHUNK);
-        pce_state_restore(G, st);
-        places_changed();
-        at = place_at(pc);
-        if (!at) { unknown++; continue; }
+    static int turn, step;                    /* (made up) which of the chosen functions; and every so many states */
+    static u8 *base;
+    if (getenv("MADE_UP") && only) {
+        made_up = atoi(getenv("MADE_UP"));
+        choose(only, argc, argv);
+        base = calloc(chunks, CHUNK);
+        step = (int)(count / 500) + 1;
+        turn = -1;
+        k = first - 1;
+    } else k = first - 1;
+    for (;;) {
+        uint16_t pc;
+        static Regs regs;
+        if (made_up) {
+            static int rounds;
+            bool new_state = turn < 0 || ++turn >= n_chosen;
+            if (new_state) {
+                turn = 0;
+                k = k + 1 == first ? first : k + (unsigned)step;
+                if (k >= count) {                  /* again, with other changes, as long as some want more */
+                    bool enough = ++rounds >= 12;
+                    for (int i = 0, any = 0; !enough && i < n_chosen; i++) { any |= made[i] && made[i] < made_up; if (i + 1 == n_chosen && !any) enough = true; }
+                    if (enough) break;
+                    k = (unsigned)(rounds % step);
+                    if (k >= count) break;
+                }
+                const uint32_t *q = idx + (size_t)k * rec;
+                for (size_t i = 0; i < chunks; i++) memcpy(base + i * CHUNK, dat + (size_t)q[1 + i] * CHUNK, CHUNK);
+                pce_state_restore(G, base);
+                places_changed();
+                for (int j = 0; j < n_chosen; j++) {       /* where they are in it, before anything runs */
+                    there[j] = NULL;
+                    for (int i = 0; i < n_places && !there[j] && made[j] < made_up; i++)
+                        if (places[i].function == chosen[j] && place_at(places[i].pc) == &places[i]) there[j] = &places[i];
+                }
+            }
+            at = there[turn];
+            if (!at || made[turn] >= made_up) continue;
+            made[turn]++;
+            pce_state_restore(G, base);
+            regs = make_up(k * 131 + (unsigned)chosen[turn] * 7919 + (unsigned)rounds);
+            pce_state_capture(G, st);
+            pce_state_restore(G, st);
+            places_changed();
+            pc = at->pc;
+        } else {
+            if (++k >= count) break;
+            const uint32_t *q = idx + (size_t)k * rec;
+            pc = ins[q[0]].pc;
+            for (size_t i = 0; i < chunks; i++) memcpy(st + i * CHUNK, dat + (size_t)q[1 + i] * CHUNK, CHUNK);
+            pce_state_restore(G, st);
+            places_changed();
+            at = place_at(pc);
+            if (!at) { unknown++; continue; }
+        }
         f = &functions[at->function];
-        if (only && strcmp(only, f->name)) continue;
+        if (only && !made_up && !strstr(only, f->name)) continue;
         bool hung = false;
         for (int i = 6; i < argc; i++) hung |= !strcmp(argv[i], f->name);
         if (hung) continue;
         if (!(f->flags & FN_IN_C)) continue;
         t = tally[at->function];
-        if (t[2] >= 2) continue;                 /* it only ever waits */
-        if (quick && t[0] - t[1] >= quick) continue;
+        if (t[2] >= 2 && !made_up) continue;     /* it only ever waits */
+        if (!made_up && quick && t[0] - t[1] >= quick) continue;
         const HuC6280 *c = &G->cpu;
         uint32_t w = rand32();
-        in = (Regs){c->a, c->x, c->y, c->p & HU_FLAG_C, c->p & HU_FLAG_Z, c->p & HU_FLAG_N, c->p & HU_FLAG_V};
+        in = made_up ? regs : (Regs){c->a, c->x, c->y, c->p & HU_FLAG_C, c->p & HU_FLAG_Z, c->p & HU_FLAG_N, c->p & HU_FLAG_V};
         if (!(f->takes & 1)) in.a = (u8)w;
         if (!(f->takes & 2)) in.x = (u8)(w >> 8);
         if (!(f->takes & 4)) in.y = (u8)(w >> 16);
@@ -331,12 +457,16 @@ int main(int argc, char **argv)
         InterlockedIncrement(&tick);
         now_state = k;
         now_name = "";
-        original_limit = 1000000;
+        original_limit = made_up ? 60000 : 1000000;
         static bool paused;                       /* it goes on forever: looked at after a few waits */
         static Regs r;
         paused = false;
         idles = idles_enough = 0;
+        strayed = false;
         if (setjmp(stuck)) {
+            original_step = NULL;
+            if (strayed) { t[2]++; continue; }
+            if (made_up) { t[2]++; continue; }        /* (it waits, or goes on too long) */
             if (!paused && idles > 1) {
                 paused = true;
                 idles_enough = idles > 4 ? 4 : idles - 1;
@@ -358,7 +488,9 @@ int main(int argc, char **argv)
         original_steps = 0;
         static uint64_t took;                     /* for TIMES: by the original */
         took = G->cpu.cycles;
+        if (made_up) original_step = watch_step;
         r = f->below ? run_the_rest(pc, in, f->below, f->flags & 1) : f->flags & 1 ? run_interrupt(pc, in) : run_original(pc, in);
+        if (made_up) original_step = NULL;
         original_steps = 0;
         took = G->cpu.cycles - took;
     look:

@@ -1314,42 +1314,48 @@ def number(n):
     return str(n) if n < 10 else f"0x{n:02X}"
 
 
+DEFINED = re.compile(r"^(?:static )?[a-zA-Z]\w*(?: \*?|\* )(\w+)\([^;{}]*\)\n\{", re.M)
+
+
 class Names:
-    """names from decomp/config: functions.tsv (id, name), ram.tsv (address, elements, name)"""
+    """the functions' names, from decomp/config/functions.tsv (id, name, file). While they are being given, the code's symbols
+    stay f_<id> and names.h turns each name into that; with REAL_NAMES set, they are the names."""
 
     def __init__(self):
         cfg = Path(__file__).resolve().parents[1] / "config"
         rows = lambda n: [r.split("\t") for r in (cfg / n).read_text().split("\n") if r and r[0] != "#"] if (cfg / n).exists() else []
         self.fn = {r[0]: r[1] for r in rows("functions.tsv")}
-        self.ram, self.array = {}, {}
-        for r in rows("ram.tsv"):
-            a, n = int(r[0], 16), int(r[1])
-            if n == 1:
-                self.ram[a] = r[2]
-            else:
-                self.array[a] = (r[2], n)
-                for k in range(n):
-                    self.ram.setdefault(a + k, f"{r[2]}[{k}]")
+        self.id = {n: i for i, n in self.fn.items()}
+        self.real = bool(os.environ.get("REAL_NAMES"))
         self.used = set()
         # functions written by hand in decomp/src take the place of lifted ones; and what they use of the RAM
-        text = "".join(p.read_text() for p in sorted((cfg.parent / "src").rglob("*.c")))
-        self.by_hand = set(re.findall(r"^[a-z]\w*(?: \*?|\* )(\w+)\([^;{}]*\)\n\{", text, re.M))
+        text = "".join(p.read_text(encoding="utf-8") for p in sorted((cfg.parent / "src").rglob("*.c")))
+        self.by_hand = {self.symbol(n) for n in DEFINED.findall(text)}
         self.by_hand_used = {(k, int(a, 16)) for k, a in re.findall(r"\b([AB])_([0-9A-F]{4})\b", text)}
 
+    def symbol(self, name):
+        """a name in the source -> the symbol it is"""
+        return name if self.real or name not in self.id else "f_" + self.id[name]
+
     def function(self, f):
-        return self.fn.get(f.id, "f_" + f.id)
+        return self.fn.get(f.id, "f_" + f.id) if self.real else "f_" + f.id
+
+    def shown(self, symbol):
+        return self.fn.get(symbol[2:], symbol)
 
     def byte(self, a):
-        if a in self.ram:
-            return self.ram[a]
         self.used.add(("B", a))
         return f"B_{a:04X}"
 
     def arr(self, a):
-        if a in self.array:
-            return self.array[a][0]
         self.used.add(("A", a))
         return f"A_{a:04X}"
+
+    def write_header(self, path):
+        text = "/* The functions' names while they are being given (functions.tsv). Written by the tools. */\n#pragma once\n"
+        text += "".join(f"#define {n} f_{i}\n" for i, n in sorted(self.fn.items())) if not self.real else ""
+        if not path.exists() or path.read_text() != text:
+            path.write_text(text, newline="\n")
 
 
 def signature(uses, out, hands=(), twice=False):
@@ -1664,6 +1670,7 @@ def write(fs, names, out, files=16):
         forms |= set(re.findall(r"\bcall_at_(\w+)\(", c))
         text.append(c)
     by_hand = {n[2:9] for n in names.by_hand}
+    names.write_header(out / "names.h")
     if lost := [r for r in WIDE_PLACES if tuple(r) not in found and r[0] not in by_hand]:
         raise SystemExit(f"wide.tsv: not in the code: {lost}")
     heads = ['/* written by lift.py --write */', '#pragma once', '#include "game.h"', ""]

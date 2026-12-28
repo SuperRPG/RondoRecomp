@@ -2,7 +2,11 @@
 
     python decomp/tools/check.py <game.cue> [--only FUNCTION] [--part NAME] [--show N] [--quick N] [--build] [--learn]
     python decomp/tools/check.py <game.cue> --why FUNCTION...
+    python decomp/tools/check.py <game.cue> --mine FILE.c... [--show N]
 
+--drafts: with the drafts (draft.py) of what isn't in decomp/src yet, in place of lift.py's plain C.
+--mine: only what these files of decomp/src define, with the drafts (draft.py) for all else: in the recorded states, and in ones that
+are made up. What fails there in the draft too isn't told: states can be made up that the game never has.
 --quick N: only N states of a function in each part. --times: time.tsv gets how long the original's functions took. --learn: registers.tsv gets what was found out about registers (program.py's
 registers()); program.py and lift.py --write come next, and then another check. JOBS at a time (10). Results: work/decomp/check/<part>.txt, all together in work/decomp/check.tsv."""
 import os
@@ -62,12 +66,126 @@ def build(why=False, tool="check"):
     return len(todo)
 
 
+COMMON = ["-O1", "-w", "-DCHECK", "-DPCE_FB_MAX_W=512", "-Iruntime", "-Ithird_party/lzma", "-Idecomp/include", f"-I{LIFTED}", "-I" + str(WORK / "gen")]
+
+
+def compile_all(todo, flags=()):
+    """[(source, object)]; what doesn't compile is told"""
+    def one(q):
+        q[1].parent.mkdir(parents=True, exist_ok=True)
+        tmp = q[1].with_suffix(f".{os.getpid()}.tmp")
+        r = subprocess.run([CC, *COMMON, *flags, "-c", str(q[0]), "-o", str(tmp)], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        if r.returncode == 0:
+            os.replace(tmp, q[1])
+        return q[0], r.returncode, r.stderr
+    with ThreadPoolExecutor(JOBS) as pool:
+        bad = [r for r in pool.map(one, todo) if r[1]]
+    for f, _, err in bad[:6]:
+        lines = err.split("\n")
+        print(f, "doesn't compile:")
+        for k, e in enumerate(lines):
+            if "error" in e:
+                print("\n".join(lines[k:k + 3])[:600])
+    if bad:
+        sys.exit(1)
+
+
+def defined(path, names):
+    from lift import DEFINED
+    return {names.symbol(n) for n in DEFINED.findall(Path(path).read_text(encoding="utf-8"))}
+
+
+def build_mine(mine):
+    """(checker with these files, checker with the drafts alone, the functions of these files)"""
+    from lift import Names
+    names = Names()
+    names.write_header(LIFTED / "names.h")
+    old = lambda f, o: not o.exists() or o.stat().st_mtime < f.stat().st_mtime
+    finished = [ROOT / p for p in subprocess.run(["git", "ls-files", "decomp/src"], cwd=ROOT, capture_output=True, text=True).stdout.split() if p.endswith(".c")]
+    finished = [p for p in finished if p.exists() and p.name != "runtime.c" and p not in mine]
+    base = [(ROOT / r, WORK / "obj_draft/base" / (Path(r).stem + ".o")) for r in RUNTIME + ["decomp/tools/check.c"]]
+    base += [(LIFTED / "glue.c", WORK / "obj_draft/base/glue.o")]
+    done = [(p, WORK / "obj_draft/src" / ("_".join(p.relative_to(ROOT / "decomp/src").parts)[:-2] + ".o")) for p in finished]
+    drafts = [(p, WORK / "obj_draft" / (p.stem + ".o")) for p in sorted((WORK / "draft").glob("*.c"))]
+    header = max((ROOT / "decomp/include" / h).stat().st_mtime for h in ("game.h", "view.h", "port.h"))
+    todo = [(f, o) for f, o in base + done + drafts if old(f, o) or (f.name == "check.c" and o.stat().st_mtime < header)]
+    compile_all(todo)
+    has = {}
+    for f, o in drafts:
+        has[o] = defined(f, names)
+    in_src = set().union(*(defined(p, names) for p in finished)) if finished else set()
+    def link(exe, extra, own):
+        there = in_src | own
+        keep = [o for _, o in base + done] + extra
+        for o, fs in has.items():
+            if not fs & there:
+                keep.append(o)
+            elif fs - there:
+                print("functions of", o.stem, "that are missing:", ", ".join(names.shown(n) for n in sorted(fs - there)[:20]))
+                sys.exit(1)
+        rsp = exe.with_suffix(".rsp")
+        rsp.write_text("\n".join(str(o).replace("\\", "/") for o in keep))
+        r = subprocess.run([CC, "@" + str(rsp), "-o", str(exe)], cwd=ROOT, capture_output=True, text=True)
+        if r.returncode:
+            print("doesn't link:\n", r.stderr[:3000])
+            sys.exit(1)
+    plain = WORK / "bin" / "draft.exe"
+    if todo or not plain.exists():
+        link(plain, [], set())
+    if not mine:
+        return plain
+    tag = "_".join(mine[0].relative_to(ROOT / "decomp/src").parts)[:-2]
+    objs = [WORK / "obj_mine" / ("_".join(p.relative_to(ROOT / "decomp/src").parts)[:-2] + ".o") for p in mine]
+    compile_all(list(zip(mine, objs)))
+    own = set().union(*(defined(p, names) for p in mine))
+    ids = {q[:-1] if q.endswith(",") else q for q in own if q.startswith("f_")}
+    exe = WORK / "bin" / f"mine_{tag}.exe"
+    link(exe, objs, own)
+    return exe, plain, sorted(ids), names
+
+
+def check_mine(cue, files, show):
+    exe, plain, own, names = build_mine([Path(f).resolve() for f in files])
+    only = ",".join(own)
+    want = sorted(parts(), key=lambda p: -(p / "states.idx").stat().st_size)
+    tried, failed, note, made, was = Counter(), Counter(), {}, Counter(), set()
+    jobs = [(cue, p, only, 12, exe, None) for p in want] + [(cue, p, only, 0, e, "8") for p in want for e in (exe, plain)]
+    with ThreadPoolExecutor(JOBS) as pool:
+        got = list(pool.map(run_part, jobs))
+    bad = {}
+    for (_, p, _, _, e, up), (part, text) in zip(jobs, got):
+        for line in text.split("\n"):
+            q = line.split("\t")
+            if q[0] == "HANG" or len(q) == 5:
+                name = q[1] if q[0] == "HANG" else q[0]
+                wrong = q[0] == "HANG" or int(q[2])
+                if e == plain:
+                    was |= {(name, p.name)} if wrong else set()
+                    continue
+                if q[0] != "HANG":
+                    (made if up else tried)[name] += int(q[1]) - int(q[3])
+                if wrong:
+                    bad.setdefault(name, []).append((bool(up), p.name, "hangs or crashes" if q[0] == "HANG" else q[4]))
+    wrong = {n: [r for r in rs if not (r[0] and (n, r[1]) in was)] for n, rs in bad.items()}
+    wrong = {n: rs for n, rs in wrong.items() if rs}
+    print(f"{len(own)} functions: {len(wrong)} wrong, {sum(1 for n in own if n not in wrong and tried[n])} right in recorded states, "
+          f"{sum(1 for n in own if n not in wrong and not tried[n] and made[n])} only in made-up ones, {sum(1 for n in own if n not in wrong and not tried[n] and not made[n])} not tested")
+    for n, rs in list(wrong.items())[:show]:
+        up, part, what = rs[0]
+        print(f"  {names.shown(n)}: {'made up, ' if up else ''}{part}: {what}")
+    none = [names.shown(n) for n in own if n not in wrong and not tried[n] and not made[n]]
+    if none:
+        print("  not tested:", ", ".join(none[:30]))
+
+
 def run_part(q):
-    cue, part, only, quick = q
+    cue, part, only, quick = q[:4]
+    exe, up = q[4:] if len(q) > 4 else (EXE, None)
+    env = {**os.environ, "MADE_UP": up} if up else None
     out, first, hung = "", 0, []
     while True:
-        r = subprocess.run([str(EXE), cue, str(part), str(first), only or "", str(quick), *hung], stdout=subprocess.PIPE,
-                           stderr=subprocess.DEVNULL, text=True, errors="replace")
+        r = subprocess.run([str(exe), cue, str(part), str(first), only or "", str(quick), *hung], stdout=subprocess.PIPE,
+                           stderr=subprocess.DEVNULL, text=True, errors="replace", env=env)
         out += r.stdout
         if r.returncode == 3 and "HANG" in r.stdout:
             last = r.stdout.strip().split("\n")[-1].split("\t")
@@ -77,7 +195,8 @@ def run_part(q):
         if r.returncode:
             out += f"ENDED\t{part.name}\t{r.returncode & 0xFFFFFFFF:08X}\n"
         break
-    (WORK / "check" / f"{part.name}.txt").write_text(out)
+    if exe == EXE:
+        (WORK / "check" / f"{part.name}.txt").write_text(out)
     return part.name, out
 
 
@@ -132,6 +251,9 @@ def times(rows):
 def main():
     args = sys.argv[1:]
     opt = lambda n: args[args.index(n) + 1] if n in args else None
+    if "--mine" in args:
+        files = [a for a in args[args.index("--mine") + 1:] if a.endswith(".c")]
+        return check_mine(args[0], files, int(opt("--show") or 25))
     if "--why" in args:                   # where the two ways part, for each of these functions
         build(True)
         rows = {r.split("\t")[0]: r.split("\t") for r in (WORK / "check.tsv").read_text().split("\n") if r}
@@ -149,7 +271,12 @@ def main():
         return
     if "--times" in args:
         os.environ["TIMES"] = "1"
-    n = build()
+    if "--drafts" in args:                # all of them with the drafts in place of what isn't written yet
+        global EXE
+        build_mine([])
+        EXE, n = WORK / "bin" / "draft.exe", 0
+    else:
+        n = build()
     if "--build" in args:
         print(n, "files compiled")
         return

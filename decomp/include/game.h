@@ -31,14 +31,22 @@ u8 left(const char *function, const char *r);
 #define LEFTOVER(r) 0
 #endif
 
-/* the pointer kept in two bytes of work RAM, the first of them given */
+/* a word kept in two bytes of work RAM, the first of them given: a pointer mostly */
 #define PTR(lo) ((u16)((&(lo))[0] | (&(lo))[1] << 8))
+#define SET16(lo, value) set16(&(lo), value)
+static inline void set16(u8 *at, u16 value)
+{
+    at[0] = value;
+    at[1] = value >> 8;
+}
 
 /* The time the original's code took is reckoned from how often the C goes to memory (port.c, config/time.tsv). */
 extern long accesses, transfer_cycles;
 static inline u8 *at_ram(int at) { accesses++; return ram + at; }      /* what B_2750 and A_2750 are */
 static inline u8 rd(u16 a) { accesses++; return hu_rd(&G->cpu, a); }
 static inline void wr(u16 a, u8 v) { accesses++; hu_wr(&G->cpu, a, v); }
+static inline u16 rd16(u16 a) { return rd(a) | rd(a + 1) << 8; }
+static inline u16 rd16_high_first(u16 a) { return rd(a) << 8 | rd(a + 1); }
 static inline u8 io_rd(u16 a) { accesses++; return hu_rd(&G->cpu, a); }
 static inline void io_wr(u16 a, u8 v) { accesses++; hu_wr(&G->cpu, a, v); }
 static inline void io_read(u16 a) { accesses++; (void)hu_rd(&G->cpu, a); }      /* read for its effect */
@@ -74,6 +82,13 @@ extern int idles, idles_enough;
 Regs call_regs(u16 at, Regs r);
 /* the original code there, on the interpreter */
 Regs run_original(u16 at, Regs r);
+/* a table of routines or other addresses: the n-th; and one to go to, which the original does through $2000 */
+static inline u16 nth(u16 table, u8 n) { return rd16(table + (u8)(n << 1)); }
+static inline u16 go(u16 at)
+{
+    set16(at_ram(0), at);
+    return at;
+}
 /* a System Card call */
 Regs card(int n, Regs r);
 extern long card_cycles;             /* the time those took, added up */

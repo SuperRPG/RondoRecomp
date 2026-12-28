@@ -1,0 +1,155 @@
+# The game's work RAM: address, how many, name, what it is. lift.py makes include/ram.h from it: a name with a dot is a
+# member of that structure (obj, game, layer, ...), others stand alone. Objects are 88 slots: 0 the hero, 1-15 the hero's
+# weapons, $10-$53 all else, $54-$57 the status bar.
+2000	10	tmp	the original's scratch bytes; some hand values over
+2010	8	arg	the same, mostly for what is handed to a routine
+2020	3	game.seed
+2023	1	game.random	a new one at each call of random_next
+2024	3	game.score	decimal, the lowest digits first
+2027	1	game.file	the save file in use: where it is in the backup RAM's table; bit 7: none
+2030	1	game.mode	2 opening, 3 demo, 4 file menu, 5 play, 6 on to another area, 7 game over, 9 and 10 scenes
+2031	1	game.phase	of the mode
+2032	1	game.ticks	screens, counted by the interrupt
+2033	1	game.busy	the frame's work isn't done yet
+2034	1	game.sound_busy
+2037	1	game.step	of the phase
+2038	1	game.leaving	how the play ends: what comes next
+203A	1	game.interrupts	the video chip's, as they came
+2045	1	game.raster	which routine splits the screen; 0: none
+2046	1	game.raster_line	where it starts
+204A	1	game.vdc_control	register 5 of the video chip
+204F	1	game.vdc_register	the one selected
+2050	10	driver.b	the sound driver's
+207E	2	script	a pointer to what an object reads
+2081	1	game.stage	two for each stage, the other route's with bit 0; $10 the last. bit 7: under way
+2082	1	game.part	of the stage
+2083	1	game.room
+2087	1	game.entrance
+208B	1	game.frame	counts the frames of play
+208D	1	game.lives	decimal
+208E	1	game.flags
+208F	1	game.switches	bits that objects set for each other
+2093	1	game.subweapon
+2094	1	game.hearts	decimal
+2098	1	game.health
+209A	1	game.continued
+209E	1	game.sprite_order	which slots' sprites come first
+209F	1	game.character	0 Richter, 1 Maria
+20A2	1	game.area	whose data is loaded
+20C0	1	game.pad	what the hero's pad holds: up $10, right $20, down $40, left $80, I 1, II 2, SELECT 4, RUN 8
+20C1	1	game.pressed	what it has pressed anew
+20C2	1	game.pad_before
+20C9	1	game.hero_flags
+20CC	1	game.carried_x_part	what the hero stands on takes them along
+20CD	1	game.carried_x
+20CE	1	game.carried_y_part
+20CF	1	game.carried_y
+20D9	1	game.self	the slot at work, kept
+20DA	1	game.other	another slot or value, kept
+20DB	1	game.first_bank	of the area's data
+20F8	1	bios.al	what a System Card call is given
+20F9	1	bios.ah
+20FA	1	bios.bl
+20FB	1	bios.bh
+20FC	1	bios.cl
+20FD	1	bios.ch
+20FE	1	bios.dl
+20FF	1	bios.dh
+26D0	2	room_list.at	the room's list of what appears (objects/spawn.c)
+26D2	1	room_list.way	0 across, 1 down
+26D3	20	room_room_list.gone	a bit for each that isn't to be made again
+26F3	4	probes.kind	what the level has at the places asked for
+26F7	4	probes.x
+26FB	4	probes.y
+2710	10	weapons.x	the middles of the hero's and the weapons' boxes (objects/hits.c)
+2720	10	weapons.y
+2730	10	weapons.outside
+2750	58	obj.kind	0: a free slot. The area's table has the routine (bit 7 doesn't count)
+27A8	58	obj.state	0: not set up yet
+2800	58	obj.step	of the state
+2A10	58	obj.sheet	which set of pictures
+2A68	58	obj.picture	0: not drawn
+2AC0	58	obj.left	it faces left: drawn mirrored
+2B18	58	obj.palette	$80: this one (low 4 bits) for all of it; $40: added; $10: every other screen only
+2B70	58	obj.x_page	place on the screen: whole screens, pixels, 256ths
+2BC8	58	obj.x
+2C20	58	obj.x_part
+2C78	58	obj.y_page
+2CD0	58	obj.y
+2D28	58	obj.y_part
+2D80	58	obj.speed_x	pixels a frame, and 256ths
+2DD8	58	obj.speed_x_part
+2E30	58	obj.speed_y
+2E88	58	obj.speed_y_part
+2EE0	58	obj.act	the hero's: what they do
+2F38	58	obj.layer	the scroll layer it goes with; bit 7: made only once
+2F90	58	obj.wait	frames until it goes on
+2FE8	58	obj.behind	$80: behind the background
+3040	58	obj.param	from the room's list
+3098	58	obj.number	its bit in room_list.gone
+30F0	58	obj.flags	1 doesn't scroll, 2 isn't removed far outside, 4 sleeps outside the screen
+3148	58	obj.class	which weapons it stops; in which frames the slowed game lets it work
+31A0	58	obj.traits
+31F8	58	obj.traits2
+3250	58	obj.side	0 hits nothing; the hero's weapons 1-$7F, what they hit $80
+32A8	58	obj.life
+3300	58	obj.score	or what it does to the hero, by where it is used
+3358	58	obj.harm
+33B0	58	obj.hit_by	the kind of what has hit it; 0: nothing
+3408	58	obj.anim_at	place in the animation
+3460	58	obj.anim_wait	frames until its next picture
+34B8	58	obj.timer
+3510	58	obj.v1	what each kind of object has for itself
+3568	58	obj.v2
+35C0	58	obj.v3
+3618	58	obj.v4
+3670	58	obj.v5
+36C8	58	obj.v6
+3720	58	obj.v7
+3778	58	obj.v8
+37D0	58	obj.v9
+3828	58	obj.weapon	what kind of weapon it is; for others their own
+3880	58	obj.hit	the slot it has hit; for others their own
+38D8	58	obj.v10
+3930	58	obj.box_x	its box: the middle, from its place
+3988	58	obj.box_w	half its width; 0: none
+39E0	58	obj.box_y
+3A38	58	obj.box_h
+3A90	58	obj.v11
+3AE8	58	obj.palette_kept
+3C00	C	sounds.command	what the sound driver is asked for, by channel
+3C0C	C	sounds.number
+3C18	C	sounds.b18
+3C24	C	sounds.b24
+3C30	C	sounds.b30
+3C3C	C	sounds.b3c
+3C48	C	sounds.b48
+3C54	C	sounds.b54
+3C80	8	sounds.fade	what is asked of a channel's volume
+3C88	8	sounds.fade_by
+3C90	8	sounds.b90
+3C98	8	sounds.b98
+3D00	100	level_grid	the area's screens, 16 by 16: which picture of 256x256 each is
+3E00	8	layers.x_part	the eight scroll layers: places in the level (x_page), as the video chip gets them (x_high)
+3E08	8	layers.x
+3E10	8	layers.x_high
+3E18	8	layers.y_part
+3E20	8	layers.y
+3E28	8	layers.y_high
+3E39	9	layers.shown_x	as this frame's picture has them
+3E42	9	layers.shown_x_high
+3E54	9	layers.shown_y
+3E5D	9	layers.shown_y_high
+3E6E	8	layers.speed_y_part
+3E76	8	layers.speed_y
+3E7E	8	layers.speed_x_part
+3E86	8	layers.speed_x
+3E8E	8	layers.y_page
+3E96	8	layers.x_page
+3E9E	8	layers.moved_x	pixels in this frame
+3EA6	8	layers.moved_y
+3EBE	8	layers.first_page	how far the room goes
+3EC6	1	layers.last_page
+3EC7	1	layers.last_x
+3F33	1	game.split	which part of the screen the raster routine is at
+3F40	17	progress	what the save file remembers

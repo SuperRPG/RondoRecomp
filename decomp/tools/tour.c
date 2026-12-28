@@ -9,6 +9,8 @@
  * with KEYS, writes a key_NN.bin at the start of each room and every 1,500 frames into that folder, and a
  * door_NN.bin when it is left; with ALL, pictures of what isn't play too; with POKE=frame:address=value (hex),
  * that written to work RAM then; with OPEN, open arenas; with CHANGED, the map's cells that aren't the level's;
+ * with ROUTINES, which routine each kind of object has there;
+ * with CROPS=folder, a picture of each kind of object there, by the area and the address of its routine;
  * with REDO=from:frames, that many played, then again from a save state of the first, and what isn't the same told. */
 #include <stdio.h>
 #include <stdlib.h>
@@ -200,6 +202,49 @@ static void tell_change(int cx, int cy, uint16_t entry, int slot, int kind)
     printf(" %X,%X:%04X (%02X,%02X)%s", cx, cy, entry, slot, kind, entry == level_plain_cell(&m, cx, cy) ? "=" : "");
 }
 
+/* where the area's table of the objects' routines is (70:A313), and a kind's routine */
+static int routines(void)
+{
+    const uint8_t *b = m.page[0x70];
+    return b && b[0x31B] == 0xB9 ? b[0x31C] | b[0x31D] << 8 : 0;
+}
+static int routine_of(int kind)
+{
+    int at = routines() + (kind - 1) * 2;
+    const uint8_t *b = m.page[0x70];
+    return at < 0xA000 ? 0 : b[(at + 1) & 0x1FFF] << 8 | b[at & 0x1FFF];
+}
+
+/* (CROPS) up to four pictures of each: 96 pixels round its place, half a second apart at least */
+static void crop_objects(const char *folder)
+{
+    enum { SIZE = 96, MOST = 4 };
+    static struct { int area, kind, type, n; uint32_t at; } had[4096];
+    static int n_had;
+    static uint32_t px[SIZE * SIZE];
+    const uint8_t *w = m.wram;
+    for (int k = 0; k < 0x54; k++) {
+        int kind = w[0x0750 + k], type = w[0x0A10 + k], x = (int16_t)(w[0x0B70 + k] << 8 | w[0x0BC8 + k]), y = (int16_t)(w[0x0C78 + k] << 8 | w[0x0CD0 + k]), i = 0;
+        if (!kind || !w[0x0A68 + k] || x < 24 || x > 232 || y < 24 || y > 216 || w[0x0B18 + k] & 0x10) continue;
+        while (i < n_had && (had[i].area != w[0xA2] || had[i].kind != kind || had[i].type != type)) i++;
+        if (i == n_had) {
+            if (n_had == 4096) return;
+            had[n_had].area = w[0xA2], had[n_had].kind = kind, had[n_had].type = type, had[n_had].at = 0, had[n_had++].n = 0;
+        }
+        if (had[i].n >= MOST || (had[i].n && logic < had[i].at + 30)) continue;
+        for (int v = 0; v < SIZE; v++) for (int u = 0; u < SIZE; u++) {
+            int sx = x - SIZE / 2 + u + (m.vdc.fb_w - 256) / 2, sy = y - SIZE / 2 + v;
+            bool mark = (u == SIZE / 2 || v == SIZE / 2) && abs(u - SIZE / 2) + abs(v - SIZE / 2) < 4;
+            px[v * SIZE + u] = mark ? 0xFFFF00FF : sx < 0 || sx >= m.vdc.fb_w || sy < 0 || sy >= m.vdc.fb_h ? 0xFF202020 : m.vdc.fb[sy * PCE_FB_MAX_W + sx];
+        }
+        char path[600];
+        snprintf(path, sizeof path, "%s/%02X_%02X_%02X_%04X_%04X_%02X_%u.png", folder, kind, w[0xA2], w[0x83], routines(), k < 16 ? 0 : routine_of(kind), type, logic);
+        png_write_argb(path, px, SIZE, SIZE, SIZE);
+        had[i].at = logic;
+        had[i].n++;
+    }
+}
+
 int main(int argc, char **argv)
 {
     if (argc < 8) { fprintf(stderr, "usage: see the head of tour.c\n"); return 2; }
@@ -276,6 +321,14 @@ int main(int argc, char **argv)
         if (getenv("REDO")) redo(i, argv[7]);
         bool playing = m.wram[0x30] == 5 && (m.wram[0x31] == 1 || getenv("ALL"));
         if (getenv("KEYS")) write_key();
+        if (playing && getenv("ROUTINES") && i == 8) {      /* the area's table of the objects' routines */
+            printf("ROUTINES %02X %02X %04X", m.wram[0xA2], m.wram[0x81], routines());
+            for (int k = 1; k < 0x60; k++) printf(" %04X", routine_of(k));
+            printf("\nCODE %02X %02X ", m.wram[0xA2], m.wram[0x81]);
+            for (int k = 0; k < 0x4000; k++) printf("%02X", m.page[0x70 + (k >> 13)][k & 0x1FFF]);
+            printf("\n");
+        }
+        if (playing && getenv("CROPS")) crop_objects(getenv("CROPS"));
         if (playing && getenv("LISTS")) print_list(&m);
         if (playing && getenv("JUMPS")) {
             static int16_t at[0x58];
