@@ -3484,7 +3484,7 @@ static void g_2269_0(Regs *r) { (void)r; play_layers_stop_s5_end(r->x); }
 static void g_2270_0(Regs *r) { (void)r; demo_starts_s5_end(); }
 static void g_2271_0(Regs *r) { (void)r; way_scrolls_into_part_s5_end(); }
 static void g_2272_0(Regs *r) { (void)r; room_layers_draw_s5_end(); }
-static void g_2273_0(Regs *r) { (void)r; four_places_told_s3x(r->a, r->x); r->a = rd(0x200A); }
+static void g_2273_0(Regs *r) { (void)r; four_places_told_s5_end(r->a, r->x); r->a = rd(0x200A); }
 static void g_2274_0(Regs *r) { (void)r; r->y = color_s5_end_set_once(r->x); }
 static void g_2275_0(Regs *r) { (void)r; background_s5_end_moves(); }
 static void g_2276_0(Regs *r) { (void)r; background_s5_end_by_kind(); }
@@ -21850,7 +21850,7 @@ const Function functions[] = {
     {"demo_starts_s5_end", 0, 0, 0, 2, 0, (void *)demo_starts_s5_end, 7015, 0, 240, 0x0},
     {"way_scrolls_into_part_s5_end", 0, 0, 0, 6, 0, (void *)way_scrolls_into_part_s5_end, 7016, 12, 70, 0x3FFFEFFF},
     {"room_layers_draw_s5_end", 0, 0, 0, 2, 0, (void *)room_layers_draw_s5_end, 7028, 12, 70, 0xCF60F3},
-    {"four_places_told_s3x", 3, 1, 0, 2, 0, (void *)four_places_told_s3x, 7032, 12, 70, 0x23F3},
+    {"four_places_told_s5_end", 3, 1, 0, 2, 0, (void *)four_places_told_s5_end, 7032, 12, 70, 0x23F3},
     {"color_s5_end_set_once", 2, 4, 0, 2, 0, (void *)color_s5_end_set_once, 7034, 142, 0, 0x0},
     {"background_s5_end_moves", 0, 0, 0, 2, 0, (void *)background_s5_end_moves, 7035, 12, 70, 0xFF60E0},
     {"background_s5_end_by_kind", 0, 0, 0, 2, 0, (void *)background_s5_end_by_kind, 7038, -7, 147, 0xFF60E0},

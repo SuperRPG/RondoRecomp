@@ -209,7 +209,7 @@ void captive_iris_works(u8 x)
     obj.timer[x] -= 2;
     if (obj.timer[x] != 0) return;
     room_list.gone[0x1C] &= ~3;                              /* what the first two bits stand for comes again there */
-    game.continued |= WANTS_RESCUE;
+    game.wants |= WANTS_RESCUE;
     game.room_after = ROOM_AFTER_RESCUE;
 }
 

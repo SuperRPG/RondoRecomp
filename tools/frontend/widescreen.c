@@ -52,7 +52,7 @@ static int between(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v
 bool view_in_play(const Pce *p)
 {
     const uint8_t *r = p->wram;
-    return r[STATE] == PLAYING || (r[STATE] == GAME_OVER && r[SUBSTATE] >= 1 && r[SUBSTATE] <= 3);
+    return r[STATE] == PLAYING || (r[STATE] == GAME_OVER && r[SUBSTATE] <= 3);
 }
 static bool playing(void) { return wanted > 0 && view_in_play(machine); }
 

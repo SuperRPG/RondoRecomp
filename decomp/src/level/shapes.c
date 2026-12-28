@@ -68,8 +68,8 @@ void four_places_told(u8 size, u8 x, u16 sizes, u16 slopes)
     places_told(nth(sizes, size), x, slopes);
 }
 
-/* the copy in stage 3' */
-void four_places_told_s3x(u8 size, u8 x)
+/* the copy that goes with the end of stage 5 */
+void four_places_told_s5_end(u8 size, u8 x)
 {
     enum { SIZES = 0xC511, SLOPE_ROUTINES = 0x9A2C };
     places_told(nth(SIZES, size), x, SLOPE_ROUTINES);

@@ -62,6 +62,6 @@ void probes_feel_tops_here_end(u8 size, u8 x, u16 sizes)
 void probes_feel_tops_s5_end(u8 size, u8 x)
 {
     enum { SIZES = 0xC511 };
-    four_places_told_s3x(size, x);
+    four_places_told_s5_end(size, x);
     only_tops_stay(nth(SIZES, size), x, SLOPES_END);
 }

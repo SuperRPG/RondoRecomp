@@ -6,7 +6,7 @@
 
 /* ---- the gate ---- */
 
-enum { WANTS_RESCUE = 2 };                                   /* game.continued: this scene comes next */
+enum { WANTS_RESCUE = 2 };                                   /* game.wants: this scene comes next */
 enum { MARIA_IS_FREE = 1 };                                  /* progress[0] */
 enum { THROUGH_A_DOOR = 3 };                                 /* game.leaving */
 
@@ -129,7 +129,7 @@ void worshiper_is_gone(u8 x)
     enum { ROOM_AFTER_RESCUE = 9 };
     obj.timer[x] -= 2;
     if (obj.timer[x] != 0) return;
-    game.continued |= WANTS_RESCUE;
+    game.wants |= WANTS_RESCUE;
     game.room_after = ROOM_AFTER_RESCUE;
     object_clear(x);
 }

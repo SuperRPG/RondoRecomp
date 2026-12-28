@@ -1,5 +1,6 @@
 /* See wide.h. */
 #include "wide.h"
+#include "widescreen.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -3899,7 +3900,7 @@ void wide_screens(Wide *w, Pce *p)
     menu_slides(w, menu);
     vdc_set_map_fill(ending ? hall_fill : NULL);
     w->zoom = ending == ENDING_ZOOM;
-    if (s == RONDO_PLAYING) return;
+    if (view_in_play(p)) return;         /* (widescreen.h; GAME OVER over the level too) */
     if (!menu && !ending) ext = 0;
     p->vdc.wide = w->active = ext;
     p->vdc.wide_x0 = 0;

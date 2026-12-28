@@ -209,7 +209,7 @@ void tactics_choose(void)
             }
             game.character = n == MARIAS;
             game.stage = rd(BOSS_STAGES + n);
-            game.continued |= 0x10;                           /* a recording plays, and then the menu is back */
+            game.wants |= 0x10;                           /* a recording plays, and then the menu is back */
             play_sound(SOUND_CHOSEN);
             menu_goes_to(MENU_ENDS);
             return;

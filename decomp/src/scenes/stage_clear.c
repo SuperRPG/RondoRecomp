@@ -143,7 +143,7 @@ void stage_clear_set_up(void)
     enum { NO_DAMAGE_PICTURE = 0x18, CLEAR_COLORS = 0x16 };
     if (game.stage == LAST_STAGE) {
         if (stage_clear_waits()) return;
-        game.continued |= WANTS_ENDING;
+        game.wants |= WANTS_ENDING;
         frames_to_wait--;
         screen_start_over();
         return;

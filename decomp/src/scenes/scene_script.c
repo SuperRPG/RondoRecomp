@@ -642,7 +642,7 @@ void ending_objects_work(void)
 
 void ending_object_works(u8 kind, u8 x)
 {
-    /* /* 1 roll_line_works, 2 scene_object_animates, 3 scene_object_moves, 4 richter_walks_along_cliff, 5
+    /* 1 roll_line_works, 2 scene_object_animates, 3 scene_object_moves, 4 richter_walks_along_cliff, 5
      * flames_behind_dracula, 6 meadow_passes, 7 rocks_come_down, 8 rock_falls, 9 ride_layers_move, A roll_makes_lines,
      * B dracula_flickers, C horse_drifts, D the_end_letters_load, E roll_makes_lines */
     run_nth(0x826F, kind - 1, x);

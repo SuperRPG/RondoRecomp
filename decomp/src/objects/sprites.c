@@ -10,6 +10,7 @@ enum {
     LEAST_X = 0x81A1, MIRROR = 0x819F, PICTURES = 0x81A3, ORDERS = 0x81B5,       /* tables, in $72 */
     PIECE_TAKES = 80,                                /* cycles, beyond what one that isn't seen takes */
     HUD = 0x57, WEAPON_ICON = 0x56, BOSS_BAR = 0x55, HUD_TYPE = 5, BAR_FROM = 216,
+    GAME_OVER_MODE = 7,                              /* (game.mode) */
 };
 
 static bool table_full;                              /* what follows goes to the port's own list */
@@ -17,12 +18,14 @@ static bool table_full;                              /* what follows goes to the
 /* What is fixed to the screen's sides goes to the picture's: how far to the right. (Its pieces are marked with a
  * bit the video chip has no use for: shown past the room's walls too.) */
 enum { TO_THE_SIDES = 0x10, MOON = 0xA2 };
-static bool of_the_picture(u8 x) { return view.on && (x >= BOSS_BAR || (obj.kind[x] == 0 && x > 4)); }
+/* the stage's title, and the letters of GAME OVER */
+static bool in_the_middle(u8 x) { return obj.kind[x] == 0 && (x > 4 || game.mode == GAME_OVER_MODE); }
+static bool of_the_picture(u8 x) { return view.on && (x >= BOSS_BAR || in_the_middle(x)); }
 static int moved_out(u8 x)
 {
     if (x == HUD || x == WEAPON_ICON) return -view.side_left;
     if (x == BOSS_BAR && obj.sheet[x] == HUD_TYPE && AT_X(x) >= BAR_FROM - 8 && AT_X(x) < 256 + 64) return view.side_right;
-    if (obj.kind[x] == 0 && x > 4) return (view.side_right - view.side_left) / 2;               /* the stage's title */
+    if (in_the_middle(x)) return (view.side_right - view.side_left) / 2;
     if ((obj.layer[x] & 0x7F) == 1) return view.riding;
     if (obj.kind[x] == MOON) return -view.gone;
     return 0;

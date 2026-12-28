@@ -118,7 +118,22 @@ bool count_beaten(u8 x)
     return true;
 }
 
-/* (count_is_away, in bosses/dracula.c, has chosen the place.) */
+/* Gone for a while: then the pillar of light he comes back in, at one of eight places on the screen. */
+void count_is_away(u8 x)
+{
+    enum { PLACES = 0xB305, STANDS_AT = 0x76 };
+
+    if (--waits_for[x] != 0) return;
+    random_next(NULL);
+    obj.x[x] = rd(PLACES + (game.random & 7));
+    if (view.arena) obj.x_page[x] = 0;               /* (4:3: he can't have left the screen) */
+    obj.y[x] = STANDS_AT;
+    object_clear_y(LIGHT_SLOT);
+    object_make(LIGHT_PILLAR, x, LIGHT_SLOT);
+    next_attack[x]++;
+    obj.step[x]++;
+}
+
 void count_appears(u8 x)
 {
     if (obj.anim_at[LIGHT_SLOT] != LIGHT_IS_WIDEST) return;

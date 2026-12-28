@@ -357,18 +357,25 @@ static u8 some(void)                     /* bytes that code asks for */
     }
 }
 
-/* A made-up state can send the original where there is no code: a jump to what is no routine. Such a run says nothing. */
+/* A made-up state can send the original where there is no code: a jump to what is no routine, and never ran in the
+ * recordings either. Such a run says nothing. */
 static bool strayed;
+static u8 ran[256 * 0x2000 / 8];         /* by bank and offset: instructions that ran */
+static int place_in_ran(u8 bank, u16 pc) { return bank << 13 | (pc & 0x1FFF); }
+static bool has_run(u16 pc) { int n = place_in_ran(G->cpu.mpr[pc >> 13], pc); return ran[n >> 3] >> (n & 7) & 1; }
 extern void (*original_step)(void);
 static void watch_step(void)
 {
     static u8 last;
     static u16 last_pc;
     u16 pc = G->cpu.pc;
-    if (original_steps > 1 && pc != last_pc && (last == 0x20 || last == 0x6C || last == 0x7C) && pc < 0xE000 && !place_at(pc)) strayed = true;
+    if (original_steps > 1 && pc != last_pc && (last == 0x20 || last == 0x6C || last == 0x7C) && pc < 0xE000 && !place_at(pc) && !has_run(pc)) strayed = true;
     last_pc = pc;
     last = hu_rd(&G->cpu, pc);
-    if (last == 0 || pc < 0x2000 || pc >= 0xE000) strayed = true;                /* BRK; hardware; System Card */
+    static const u16 FINE[] = {0xE018, 0xE01B, 0xE02D, 0xE03C, 0xE042, 0xE045};    /* CD_PAUSE, _STAT, _FADE, AD_PLAY, _STOP, _STAT */
+    bool fine = false;
+    for (int i = 0; i < 6; i++) fine |= pc == FINE[i];
+    if (last == 0 && !fine || pc < 0x2000 || pc >= 0xE000 && !fine) strayed = true;      /* BRK; hardware; System Card */
     if (strayed) original_stuck();
 }
 
@@ -418,6 +425,7 @@ int main(int argc, char **argv)
     original_stuck = on_stuck;
     size_t n_insn, n_idx, n_dat;
     const Insn *ins = load(argv[2], "insns.bin", &n_insn);
+    for (size_t i = 0; i < n_insn / sizeof *ins; i++) { int n = place_in_ran(ins[i].bank, ins[i].pc); ran[n >> 3] |= 1 << (n & 7); }
     const uint32_t *idx = load(argv[2], "states.idx", &n_idx);
     const u8 *dat = load(argv[2], "states.bin", &n_dat);
     size_t size = pce_state_size(), chunks = (size + CHUNK - 1) / CHUNK, rec = chunks + 1;

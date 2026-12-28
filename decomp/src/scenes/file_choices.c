@@ -215,7 +215,7 @@ static void file_starts_game(void)
     u16 started = FILE_STARTED + file_starts();
     if (rd(started) == 0) {
         wr(started, 1);
-        game.continued |= WANTS_PROLOGUE;
+        game.wants |= WANTS_PROLOGUE;
     }
     menu_goes_to(MENU_ENDS);
 }

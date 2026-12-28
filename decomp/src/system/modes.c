@@ -146,11 +146,11 @@ void mode_demo_ends(void)
 {
     if (--game.countdown != 0) return;
     sounds_stop_now();
-    if (!(game.continued & WANTS_TACTIC)) {
+    if (!(game.wants & WANTS_TACTIC)) {
         back_to_logo();
         return;
     }
-    game.continued &= ~WANTS_TACTIC;
+    game.wants &= ~WANTS_TACTIC;
     back_to_logo();
     game.character = 0;
     game.substep = 0;
@@ -172,11 +172,11 @@ void mode_file_menu(u8 a, u8 x)
 {
     call_at_ax(FILE_MENU_WORKS, a, x);
     if (game.step == 0) return;
-    if (game.continued & WANTS_PROLOGUE) {
-        game.continued &= ~WANTS_PROLOGUE;
+    if (game.wants & WANTS_PROLOGUE) {
+        game.wants &= ~WANTS_PROLOGUE;
         load_prologue();
         set_mode(PROLOGUE);
-    } else if (game.continued & WANTS_TACTIC) {
+    } else if (game.wants & WANTS_TACTIC) {
         play_begins_anew();
         data_load(DATA_PLAY);
         stage_goes_on();
@@ -252,16 +252,16 @@ void mode_play(void)
         set_mode(GAME_OVER);
     } else if (game.step != 0) {
         area_is_over();
-    } else if (game.continued & WANTS_LAST_ROOMS) {
-        game.continued &= ~WANTS_LAST_ROOMS;                 /* Stage 6: more of it comes from the disc on the way */
+    } else if (game.wants & WANTS_LAST_ROOMS) {
+        game.wants &= ~WANTS_LAST_ROOMS;                 /* Stage 6: more of it comes from the disc on the way */
         samples_load(SAMPLES_LAST_ROOMS + game.character);
         data_load(DATA_LAST_ROOMS);
-    } else if (game.continued & WANTS_RESCUE) {
-        game.continued &= ~WANTS_RESCUE;
+    } else if (game.wants & WANTS_RESCUE) {
+        game.wants &= ~WANTS_RESCUE;
         load_rescue();
         set_mode(SCENE);
-    } else if (game.continued & WANTS_ENDING) {
-        game.continued &= ~WANTS_ENDING;
+    } else if (game.wants & WANTS_ENDING) {
+        game.wants &= ~WANTS_ENDING;
         mark_stage(CLEARED);
         if (has_file()) save_progress_and_gold();
         load_scene(DATA_ENDINGS + game.character * 2);

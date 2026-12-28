@@ -61,7 +61,7 @@ void tera_prays(u8 x)
 {
     enum { WAITS = 1 };                                      /* a state */
     enum { FLOOR_AT = 0xAA, MUSIC_FADES = 0x0C };
-    enum { WANTS_RESCUE = 2, ROOM_AFTER_RESCUE = 0x0E };     /* game.continued; room */
+    enum { WANTS_RESCUE = 2, ROOM_AFTER_RESCUE = 0x0E };     /* game.wants; room */
 
     switch (obj.state[x]) {
     case 0:
@@ -77,7 +77,7 @@ void tera_prays(u8 x)
     }
     obj.timer[x] -= 2;
     if (obj.timer[x] != 0) return;
-    game.continued |= WANTS_RESCUE;
+    game.wants |= WANTS_RESCUE;
     game.room_after = ROOM_AFTER_RESCUE;
 }
 

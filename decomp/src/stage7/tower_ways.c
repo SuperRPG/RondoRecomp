@@ -8,7 +8,7 @@ enum { SHEET = 6 };                                          /* of pictures */
 /* ---- the door to Annette ---- */
 
 enum { ANNETTE_IS_FREE = 8 };                                /* progress[0] */
-enum { WANTS_RESCUE = 2 };                                   /* game.continued: this scene comes next */
+enum { WANTS_RESCUE = 2 };                                   /* game.wants: this scene comes next */
 enum { THROUGH_A_DOOR = 3 };                                 /* game.leaving */
 enum { EXIT_DONE_WITH = 0x80 };                              /* game.exit */
 enum { FADE_MUSIC = 0x0C };                                  /* card_15 */
@@ -94,7 +94,7 @@ void captive_annette_works(u8 x)
     obj.timer[x] -= 2;
     if (obj.timer[x] != 0) return;
     room_list.gone[0x1C] &= ~7;                              /* what the first three bits stand for comes again there */
-    game.continued |= WANTS_RESCUE;
+    game.wants |= WANTS_RESCUE;
     game.room_after = ROOM_AFTER_RESCUE;
 }
 

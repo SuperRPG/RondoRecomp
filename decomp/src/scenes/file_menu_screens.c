@@ -90,7 +90,7 @@ void save_trouble_waits(void)
 {
     menu_flames_flicker();
     if ((pads_pressed[0] & PAD_I) == 0) return;
-    game.continued |= 8;
+    game.wants |= 8;
     game.file = 0xFF;
     game.step++;
 }

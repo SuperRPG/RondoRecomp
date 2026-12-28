@@ -8,7 +8,7 @@
 enum { BIG_HEART = 0x84, GLITTERING_MONEY = 0x88, EXTRA_LIFE = 0x93, FLAME = 0x9B };
 enum { HIT_BY_WEAPON = 5 };                                  /* obj.hit_by: from here on; below, the hero */
 enum { WHITE = 0x86 };                                       /* colors all white */
-enum { ON_FLOOR = 1, IN_WALL = 0x10 };                       /* arg[3], from probe_level */
+enum { ON_FLOOR = 1, IN_WATER = 0x10 };                       /* arg[3], from probe_level */
 enum { ROSARY = 2 };                                         /* game.wiped_out */
 
 #define cannot_be_hit obj.v11                                /* for so many frames */
@@ -70,7 +70,7 @@ void heart_sways_down(u8 x)
     arg[4] = 0;
     probe_level(1, x);
     if (arg[3] & ON_FLOOR) obj.state[x]++;
-    if (!(arg[3] & IN_WALL)) heart_sways(x);
+    if (!(arg[3] & IN_WATER)) heart_sways(x);
 }
 
 void heart_sways(u8 x)
@@ -90,13 +90,13 @@ void heart_lies(u8 x)
     obj.state[x]++;
 }
 
-/* The floor may go away under it. In a wall it goes straight down. */
+/* The floor may go away under it. In water it goes straight down. */
 void heart_keeps_falling(u8 x)
 {
     if (obj.y_page[x] != 0) return;
     arg[4] = 0;
     probe_level(1, x);
-    if (arg[3] & IN_WALL) {
+    if (arg[3] & IN_WATER) {
         object_moves_y(x);
     } else if (!(arg[3] & ON_FLOOR)) {
         object_moves(x);

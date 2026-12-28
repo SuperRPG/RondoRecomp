@@ -61,7 +61,7 @@ enum { LOGO, TITLE_LEAVES, TITLE, DEMO, FILE_MENU, PLAY, NEXT_AREA, GAME_OVER, D
 enum { NOBODY = 0xFF, NO_AREA = 0xFF };                      /* game.hero_loaded, game.area */
 enum { NO_FILE = 0x80 };                                     /* game.file */
 
-/* what else is wanted (game.continued): a routine sets one of these, and the mode sees it in the same frame */
+/* what else is wanted (game.wants): a routine sets one of these, and the mode sees it in the same frame */
 enum { WANTS_LAST_ROOMS = 1, WANTS_RESCUE = 2, WANTS_ENDING = 4, WANTS_PROLOGUE = 8, WANTS_TACTIC = 0x10 };
 
 /* data_load: what is on the disc, by number. Of most there are two: the pictures, and the program with its tables. */

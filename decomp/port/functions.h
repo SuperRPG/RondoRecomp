@@ -2311,7 +2311,7 @@ void play_layers_stop_s5_end(u8 x);
 void demo_starts_s5_end(void);
 void way_scrolls_into_part_s5_end(void);
 void room_layers_draw_s5_end(void);
-void four_places_told_s3x(u8 a, u8 x);
+void four_places_told_s5_end(u8 a, u8 x);
 u8 color_s5_end_set_once(u8 x);
 void background_s5_end_moves(void);
 void background_s5_end_by_kind(void);

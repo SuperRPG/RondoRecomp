@@ -72,7 +72,7 @@
 2096	2	game.gold	what has been picked up, decimal, the lowest digits first
 2098	1	game.health
 2099	1	game.health_shown	how long the bar is: goes after game.health, one a frame
-209A	1	game.continued
+209A	1	game.wants	what else is wanted of the mode: system/system.h, WANTS_...
 209B	1	game.music_pauses	1: the disc's music has to stop for a while, 2: to go on
 209C	1	game.tune	what the disc plays: number in the list of tracks
 209D	1	game.chip_tune	what the sound chip plays instead of the disc

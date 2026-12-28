@@ -103,7 +103,7 @@ typedef struct {
     u8 gold[2];                     /* 2096: what has been picked up, decimal, the lowest digits first */
     u8 health;                      /* 2098 */
     u8 health_shown;                /* 2099: how long the bar is: goes after game.health, one a frame */
-    u8 continued;                   /* 209A */
+    u8 wants;                       /* 209A: what else is wanted of the mode: system/system.h, WANTS_... */
     u8 music_pauses;                /* 209B: 1: the disc's music has to stop for a while, 2: to go on */
     u8 tune;                        /* 209C: what the disc plays: number in the list of tracks */
     u8 chip_tune;                   /* 209D: what the sound chip plays instead of the disc */

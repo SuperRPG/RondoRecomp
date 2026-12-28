@@ -235,10 +235,10 @@ void magic_circle_goes_out(u8 x)
 /* Shaft is there. The rest of the stage comes from the disc while he is on his way down. */
 void magic_circle_is_done(u8 x)
 {
-    enum { WANTS_LAST_ROOMS = 1 };                           /* game.continued: for mode_play */
+    enum { WANTS_LAST_ROOMS = 1 };                           /* game.wants: for mode_play */
     if (colors.effect[FLASH_SLOT] == FLASH) return;
     scripted_for[HERO] = 4;
     scripted_pad[HERO] = UP;
-    game.continued |= WANTS_LAST_ROOMS;
+    game.wants |= WANTS_LAST_ROOMS;
     object_clear(x);
 }
