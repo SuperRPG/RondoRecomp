@@ -98,7 +98,7 @@ class Walk:
         self.first = defaultdict(set)     # bank -> first bytes of instructions that ran
         for pc, b, by, image, called, n, mprs in part.insns:
             im = ctx.bank.get(b)
-            if im is not None and im[pc & 0x1FFF:(pc & 0x1FFF) + len(by)] == by:
+            if im is not None and im[pc & 0x1FFF:(pc & 0x1FFF) + len(by)] == by[:0x2000 - (pc & 0x1FFF)]:
                 self.first[b].add(pc)
                 self.inside[b].update(range(pc + 1, pc + len(by)))
         for b in self.first:
@@ -108,7 +108,7 @@ class Walk:
         self.real = {}                    # (bank, pc) of an instruction that ran -> the mappings it ran under
         for pc, b, by, image, called, n, mprs in part.insns:
             im = ctx.bank.get(b)
-            if im is not None and im[pc & 0x1FFF:(pc & 0x1FFF) + len(by)] == by:
+            if im is not None and im[pc & 0x1FFF:(pc & 0x1FFF) + len(by)] == by[:0x2000 - (pc & 0x1FFF)]:
                 self.real.setdefault((b, pc), set()).update(part.mprs[m] for m in mprs)
         self.entries = {}                 # (bank, pc) -> kind
         self.targets = {}                 # indirect jump site -> targets
@@ -297,14 +297,15 @@ class Walk:
             elif f in (RET, HALT):
                 return
             to = i.target if f == JUMP else i.next_addr
-            if mprs and (b, to) not in self.real:
+            if mprs and (to >> 13 != pc >> 13 or (b, to) not in self.real):
                 self.go_on(b, to, mprs, a, hist, stack)
                 return
             pc = to
 
     def go_on(self, b, pc, mprs, a, hist, stack):
-        if (b, pc) in self.real:
-            mprs = (next(iter(mprs)),)
+        real = [m for m in mprs if (m[pc >> 13], pc) in self.real]
+        if real:
+            mprs = {m[pc >> 13]: m for m in real}.values()
         for m in mprs:
             self.work.append((pc, m, a, hist, stack))
 

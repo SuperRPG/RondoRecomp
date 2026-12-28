@@ -326,7 +326,7 @@ int main(int argc, char **argv)
         memset(used_now, 0, sizeof used_now);
         leftover = (u8)(w >> 8 ^ w >> 19) | 1;
         G->cpu.p |= HU_FLAG_I;
-        s = c->s;
+        s = (u8)(c->s + (f->below ? f->below + 3 : 0));
         t[0]++;
         InterlockedIncrement(&tick);
         now_state = k;
@@ -356,7 +356,7 @@ int main(int argc, char **argv)
         original_step = on_original;
 #endif
         original_steps = 0;
-        r = f->flags & 1 ? run_interrupt(pc, in) : run_original(pc, in);
+        r = f->below ? run_the_rest(pc, in, f->below, f->flags & 1) : f->flags & 1 ? run_interrupt(pc, in) : run_original(pc, in);
         original_steps = 0;
     look:
 #ifdef WHY

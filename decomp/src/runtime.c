@@ -156,6 +156,29 @@ Regs run_interrupt(u16 at, Regs r)
     return r;
 }
 
+Regs run_the_rest(u16 at, Regs r, int below, bool interrupt)
+{
+    HuC6280 *c = &G->cpu;
+    u8 s = c->s, p = c->p;
+    u16 pc = c->pc;
+    put(&r);
+    u8 *back = ram + 0x100 + (u8)(c->s + below + 1);     /* where it returns to */
+    if (interrupt) {
+        back[1] = DONE_INTERRUPT & 255;
+        back[2] = DONE_INTERRUPT >> 8;
+    } else {
+        back[0] = (DONE_INTERRUPT - 1) & 255;
+        back[1] = (DONE_INTERRUPT - 1) >> 8;
+    }
+    c->pc = at;
+    run_until(DONE_INTERRUPT);
+    r = get();
+    c->pc = pc;
+    c->s = s;
+    c->p = p;
+    return r;
+}
+
 /* Where the game waits for an interrupt to change something. Here that is always the screen's end. */
 void idle(void)
 {

@@ -34,15 +34,15 @@ def build(why=False):
     newest = lambda *fs: max(Path(f).stat().st_mtime for f in fs)
     game = newest(ROOT / "decomp/include/game.h", *(ROOT / "runtime").rglob("*.h"))
     todo, objs = [], []
-    for f in [ROOT / r for r in RUNTIME] + sorted(LIFTED.glob("*.c")):
+    for f in [ROOT / r for r in RUNTIME] + sorted(LIFTED.glob("*.c")) + [p for p in sorted((ROOT / "decomp/src").rglob("*.c")) if p.name != "runtime.c"]:
         o = obj / (f.stem + ".o")
         objs.append(o)
-        need = max(game, newest(f), newest(LIFTED / "lifted.h") if f.parent == LIFTED else 0)
+        need = max(game, newest(f), newest(LIFTED / "lifted.h") if f.parent == LIFTED or "decomp" in f.parts else 0)
         if not o.exists() or o.stat().st_mtime < need:
             todo.append((f, o))
 
     def compile_one(q):
-        r = subprocess.run([CC, *flags, *(["-finstrument-functions"] if why and q[0].parent == LIFTED else []), "-c", str(q[0]), "-o", str(q[1])], cwd=ROOT, capture_output=True, text=True)
+        r = subprocess.run([CC, *flags, *(["-finstrument-functions"] if why and (q[0].parent == LIFTED or "src" in q[0].parts and q[0].name != "runtime.c") else []), "-c", str(q[0]), "-o", str(q[1])], cwd=ROOT, capture_output=True, text=True)
         return q[0].name, r.returncode, r.stderr
     with ThreadPoolExecutor(JOBS) as pool:
         bad = [r for r in pool.map(compile_one, sorted(todo, key=lambda q: -q[0].stat().st_size)) if r[1]]

@@ -64,6 +64,7 @@ void push(u8 v);                      /* on the game's own stack */
 u8 pull(void);
 void idle(void);                     /* until an interrupt has run */
 Regs run_interrupt(u16 at, Regs r);
+Regs run_the_rest(u16 at, Regs r, int below, bool interrupt);     /* one that pulls what is pushed now */
 extern long original_steps, original_limit;
 extern int idles, idles_enough;
 Regs call_regs(u16 at, Regs r);
@@ -79,7 +80,9 @@ typedef struct {
     uint64_t hash;                   /* of the code in those spans, counted from pc */
     void (*run)(Regs *r);            /* NULL: not in C */
 } Place;
-typedef struct { const char *name; u8 takes, gives, kept, flags; void *code; } Function;     /* registers: bits a x y c z n v */
+/* takes, gives, kept: registers, bits a x y c z n v. flags: 1 it ends an interrupt. below: how many bytes
+   it pulls that those before it pushed */
+typedef struct { const char *name; u8 takes, gives, kept, flags, below; void *code; } Function;
 enum { FN_RTI = 1, FN_IN_C = 2 };
 extern const Span spans[];
 extern const Place places[];

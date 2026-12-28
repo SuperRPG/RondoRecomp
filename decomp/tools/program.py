@@ -810,6 +810,16 @@ def settle_stacks(funcs):
                 for e in {d} if ts is None or card else {d + e for g in ts for e in g.net if g is not f}:
                     if e not in f.net and abs(e) < 16:
                         f.net[e] = more = True
+    # f.pulls: how many bytes it pulls that its callers pushed; f.interrupts: it ends an interrupt
+    for f in funcs:
+        f.pulls = -min(f.net) if f.net and max(f.net) < 0 and -2 not in f.net else 0
+        f.interrupts = any(b.term == "rti" for b in f.blocks.values())
+    more = True
+    while more:
+        more = False
+        for f in funcs:
+            if not f.interrupts and any(g.interrupts for b, k, ts, card in exits(f) for g in ts or ()):
+                f.interrupts = more = True
     low = {f for f in funcs if f.net and max(f.net) < 0 and -2 not in f.net}
     for f in funcs:
         for site, ts in f.calls.items():

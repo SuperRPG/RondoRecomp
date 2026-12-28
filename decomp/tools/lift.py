@@ -1331,6 +1331,10 @@ class Names:
                 for k in range(n):
                     self.ram.setdefault(a + k, f"{r[2]}[{k}]")
         self.used = set()
+        # functions written by hand in decomp/src take the place of lifted ones; and what they use of the RAM
+        text = "".join(p.read_text() for p in sorted((cfg.parent / "src").rglob("*.c")))
+        self.by_hand = set(re.findall(r"^[a-z]\w*(?: \*?|\* )(\w+)\([^;{}]*\)\n\{", text, re.M))
+        self.by_hand_used = {(k, int(a, 16)) for k, a in re.findall(r"\b([AB])_([0-9A-F]{4})\b", text)}
 
     def function(self, f):
         return self.fn.get(f.id, "f_" + f.id)
@@ -1590,9 +1594,12 @@ def write(fs, names, out, files=16):
             s = f"is_place(0x{p[0]:04X}, 0x{fnv(b''.join(b for a, b in f.raw[p]['ins'] if a >> 13 == p[0] >> 13)):016X}ull) ? 0x{p[0]:04X} : {s}"
         return s
 
+    used |= names.by_hand_used
     text, glue, forms = [], [], set()
     for n, c, why in got:
         f = fs[n]
+        if names.function(f) in names.by_hand:
+            continue
         if c is None:
             c = "\n".join([pr.head(f), "{", f"    /* not lifted: {why} */", f"    u16 place = {here_now(f)};", *through_regs(f, "run_original(place, r)"), "}"])
         forms |= set(re.findall(r"\bcall_at_(\w+)\(", c))
@@ -1617,8 +1624,7 @@ def write(fs, names, out, files=16):
     lifted = {n for n, c, why in got if c is not None}
     for n, f in enumerate(fs):
         ret, ptrs, args = form(f)
-        rti = any(b.term == "rti" for b in f.blocks.values())
-        rows.append(f'    {{"{names.function(f)}", {bits(f.uses)}, {bits(f.out)}, {bits(f.kept)}, {int(rti) | (n in lifted) * 2}, (void *){names.function(f)}}},')
+        rows.append(f'    {{"{names.function(f)}", {bits(f.uses)}, {bits(f.out)}, {bits(f.kept)}, {int(f.interrupts) | (n in lifted) * 2}, {f.pulls}, (void *){names.function(f)}}},')
         for j, p in enumerate(f.places):
             code = [(pc, b) for pc, b in f.raw[p]["ins"] if pc >> 13 == p[0] >> 13]
             sp = []
