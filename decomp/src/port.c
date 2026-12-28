@@ -5,18 +5,18 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* What has to run on the machine now: functions the host has changed (pce_patch) or looks for there
- * (config/watched.tsv), and all that call those by name, for a call in C would pass the change by. */
+/* What has to run on the machine now: functions the host has changed (pce_patch), and all that
+ * call those by name, for a call in C would pass the change by. */
 static u8 *kept_back, *changed, *was_whole;
 
 static void settle(void)
 {
-    for (int f = 0; f < n_functions; f++) kept_back[f] = changed[f] || functions[f].flags & FN_INSIDE;
+    for (int f = 0; f < n_functions; f++) kept_back[f] = changed[f];
     for (bool more = true; more;) {
         more = false;
         for (int f = 0; f < n_functions; f++)
             for (int k = functions[f].calls; !kept_back[f] && k < functions[f + 1].calls; k++)
-                if (kept_back[calls[k]] || functions[calls[k]].flags & (FN_START | FN_INSIDE)) kept_back[f] = more = 1;
+                if (kept_back[calls[k]]) kept_back[f] = more = 1;
     }
     stays = kept_back;
 }

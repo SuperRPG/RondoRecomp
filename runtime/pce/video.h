@@ -88,6 +88,10 @@ void vdc_set_side_source(VdcSideSource source);
 /* Host-side: sprites past the table's 64, for a widened picture: added while the game builds its table,
  * shown with it, behind its sprites. y, x, pattern, attr: as the table has them, x past its 10 bits. */
 enum { VDC_MORE_SPRITES = 256 };
+/* On: past the room's walls (wide_x0, wide_x1) only sprites with this bit in their attributes show (one the
+ * console has no use for: a game's screen furniture, moved out to the widened picture's edges). */
+enum { VDC_ATTR_OUTSIDE = 0x10 };
+void vdc_set_walls_hide(bool on);
 void vdc_more_sprite(int y, int x, uint16_t pattern, uint16_t attr);
 
 void vdc_reset(Vdc *d);

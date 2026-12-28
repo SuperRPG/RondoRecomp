@@ -15,6 +15,9 @@ uint16_t level_cell(const Pce *p, int cx, int cy);
  * the scroll layer the game shows on it. */
 void level_sides(Pce *p, bool on);
 
+/* To be called at every vertical blank interrupt (pce_set_blank_hook) while they do. */
+void level_at_blank(Pce *p);
+
 /* Diagnostics: the layer each line of the last picture was taken from (LEVEL_MAP: the map in VRAM). */
 enum { LEVEL_MAP = -1 };
 const int8_t *level_line_layers(void);

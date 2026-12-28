@@ -1,9 +1,0 @@
-# Functions whose start the port looks for on the machine (Pce.on_entry; "inside": a call in them), so that
-# they and what calls them directly run there: function, where, by whom.
-72_8000	start	the sprite table's building: tools/frontend/wide.c and subpix.c
-72_8066	start	one object's sprites: subpix.c
-6F_A94C	start	a room is drawn: wide.c
-6F_A9B1	start	a room is drawn: wide.c
-6F_ACDC	start	the same in another layout of the bank
-6F_AD41	start	the same
-70_B2DE	inside	Dracula's teleport, at its call of 69:405D: wide.c

@@ -120,7 +120,7 @@ static void make_within_reach(bool room_starts, u8 x)
 /* As a room starts: everything from the camera to the line ahead, then back to the line behind. */
 void f_69_4093_5bfc(u8 x)
 {
-    if (view_camera_moved) view_camera_moved();
+    if (view_camera_moved) view_camera_moved(true);
     B_2744 = 1;
     for (int way = 0; way < 2; way++) {
         /* (the camera's line moves a pixel at a time, $141 times; and $41 times back) */
@@ -139,7 +139,7 @@ void f_69_4093_5bfc(u8 x)
 /* Every frame: what the camera's lines have passed. */
 void f_69_4096_0e84(u8 x)
 {
-    if (view_camera_moved) view_camera_moved();
+    if (view_camera_moved) view_camera_moved(false);
     B_2010 = B_26D0;
     B_2011 = B_26D1;
     B_2012 = rd(PTR(B_2010));

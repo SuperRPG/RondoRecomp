@@ -3,7 +3,8 @@
  *   tour <game.cue> <key_NN.bin> <input> <pixels a side> <frames> <a picture every> <folder/name>
  *
  * Prints how many of the pictures' lines came from each scroll layer, and from the map in VRAM. With LISTS set
- * in the environment, also every room's list of what appears in it. */
+ * in the environment, also every room's list of what appears in it; with STATE, where things are every second;
+ * with KEYS, writes a key_NN.bin at the start of each room and every 1,500 frames into that folder. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -13,6 +14,7 @@
 #include "port.h"
 #include "recomp/recomp.h"
 #include "util/png.h"
+#include "widescreen.h"
 
 static Pce m;
 static uint16_t *pads;
@@ -59,6 +61,42 @@ static void print_list(Pce *p)
     }
 }
 
+static void write_key(void)
+{
+    static int last = -1;
+    static uint32_t at;
+    int room = m.wram[0xA2] << 8 | m.wram[0x83];
+    if (m.wram[0x30] != 5 || m.wram[0x31] != 1 || (room == last && logic < at + 1500)) return;
+    last = room;
+    at = logic;
+    char path[600];
+    snprintf(path, sizeof path, "%s/key_%06u_%02X_%02X.bin", getenv("KEYS"), logic, room >> 8, room & 255);
+    FILE *f = fopen(path, "wb");
+    uint8_t *state = calloc(1, pce_state_size());
+    pce_state_capture(&m, state);
+    pce_state_pack(state);
+    fwrite((uint32_t[2]){logic, open_frame}, 4, 2, f);
+    fwrite(state, 1, pce_state_packed_size(), f);
+    fclose(f);
+    free(state);
+}
+
+static void print_row(const uint8_t *g) { for (int k = 0; k < 16; k++) printf(" %02X", g[k]); printf("\n"); }
+
+/* where in the level a row of the map comes from */
+static void find_row(int scroll, int map_y)
+{
+    int best = 0, bx = 0, by = 0, first = 0;
+    const uint16_t *row = &m.vdc.vram[(map_y >> 3) * 64];
+    for (int cy = 0; cy < 512; cy++) for (int cx = 0; cx < 512; cx++) {
+        int n = 0;
+        for (int i = 0; i < 32; i++) n += row[((scroll >> 3) + i) & 63] == level_cell(&m, cx + i, cy);
+        if (n > best) best = n, bx = cx, by = cy;
+    }
+    for (int i = 0; i < 32; i++) first += row[((scroll >> 3) + i) & 63] == row[(scroll >> 3) & 63];
+    printf("    map y %03X: %d of 32 cells are the level's at %03X, %03X (%d the same)\n", map_y, best, bx * 8, by * 8, first);
+}
+
 static uint32_t rd32(FILE *f)
 {
     uint8_t b[4] = {0};
@@ -92,23 +130,47 @@ int main(int argc, char **argv)
     open_frame = head[1];
     pce_set_native(decomp_call);
     pce_set_patch_hook(decomp_patched);
-    level_sides(&m, true);
     static long lines[9];
     static int16_t out[4096];
     for (int i = 0; i < frames && logic < n_pads; i++) {
-        m.vdc.wide = side;
-        m.vdc.wide_x0 = 0;
-        m.vdc.wide_x1 = 256 + 2 * side;
+        view_frame(&m, side);
         pce_run_frame(&m);
         pce_audio_render(&m, out, 737);
         bool playing = m.wram[0x30] == 5 && m.wram[0x31] == 1;
+        if (getenv("KEYS")) write_key();
         if (playing && getenv("LISTS")) print_list(&m);
         if (!playing || !m.vdc.fb_wide) continue;
         for (int y = 0; y < m.vdc.fb_h; y++) lines[level_line_layers()[y] + 1]++;
+        if (getenv("STATE") && i % 60 == 0) {
+            const uint8_t *w = m.wram;
+            int slots = 0, sprites = 0;
+            ViewPlace v = view_place();
+            for (int k = 0; k < 0x58; k++) slots += w[0x0750 + k] != 0;
+            for (int k = 0; k < 64; k++) sprites += (m.vdc.satb[k * 4] & 0x3FF) != 0;
+            printf("%u room %02X_%02X state %02X hero %d life %02X slots %d sprites %d left %d walls %d-%d picture %d side %d\n", logic, w[0xA2], w[0x83], w[0x31],
+                   (int16_t)(w[0x0B70] << 8 | w[0x0BC8]), w[0x13B0], slots, sprites, w[0x17], v.wall_left, v.wall_right, v.picture_left, v.side);
+        }
         if (every && i % every == 0) {
             char path[600];
             snprintf(path, sizeof path, "%s_%u_%02X_%02X.png", argv[7], logic, m.wram[0xA2], m.wram[0x83]);
             png_write_argb(path, m.vdc.fb, m.vdc.fb_w, m.vdc.fb_h, PCE_FB_MAX_W);
+            if (getenv("SPRITES")) {
+                for (int k = 0; k < 64; k++) {
+                    const uint16_t *s = &m.vdc.satb[k * 4];
+                    if (s[0] | s[1]) printf("sprite %d at %d, %d pattern %03X attr %04X\n", k, (s[1] & 0x3FF) - 32, (s[0] & 0x3FF) - 64, s[2], s[3]);
+                }
+                printf("walls %d-%d of %d\n", m.vdc.wide_x0, m.vdc.wide_x1, m.vdc.fb_w);
+            }
+            if (getenv("LINES")) {
+                const uint8_t *w = m.wram;
+                for (int k = 0; k < 8; k++) printf("layer %d: x %03X y %03X shown %03X; grid row:", k, (w[0x1E96 + k] & 15) << 8 | w[0x1E08 + k], (w[0x1E8E + k] & 15) << 8 | w[0x1E20 + k], w[0x1E39 + k] | w[0x1E42 + k] << 8),
+                    print_row(w + 0x1D00 + (w[0x1E8E + k] & 15) * 16);
+                for (int y = 0, z; y < m.vdc.fb_h; y = z) {
+                    for (z = y + 1; z < m.vdc.fb_h && level_line_layers()[z] == level_line_layers()[y] && vdc_row_scroll()[z] == vdc_row_scroll()[y]; z++) {}
+                    printf("  lines %d-%d layer %d scroll %03X map y %03X\n", y, z - 1, level_line_layers()[y], vdc_row_scroll()[y], vdc_row_map_y()[y]);
+                    if (level_line_layers()[y] == LEVEL_MAP) find_row(vdc_row_scroll()[(y + z) / 2], vdc_row_map_y()[(y + z) / 2]);
+                }
+            }
             int n = 0;
             for (int y = 0; y < m.vdc.fb_h; y++) n += level_line_layers()[y] == LEVEL_MAP;
             printf("%s: %d lines from the map\n", path, n);

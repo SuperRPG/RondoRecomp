@@ -12,7 +12,10 @@ enum {
 
 static bool table_full;                              /* what follows goes to the port's own list */
 
-/* What is fixed to the screen's sides goes to the picture's: how far to the right. */
+/* What is fixed to the screen's sides goes to the picture's: how far to the right. (Its pieces are marked with a
+ * bit the video chip has no use for: shown past the room's walls too.) */
+enum { TO_THE_SIDES = 0x10 };
+static bool of_the_picture(u8 x) { return view.on && (x >= BOSS_BAR || (A_2750[x] == 0 && x > 4)); }
 static int moved_out(u8 x)
 {
     if (x == HUD || x == WEAPON_ICON) return -view.side_left;
@@ -23,7 +26,8 @@ static int moved_out(u8 x)
 
 void f_72_8000_9c8f(void)
 {
-    if (view_camera_moved) view_camera_moved();
+    if (view_camera_moved) view_camera_moved(false);
+    if (sprites_come) sprites_come(-1);
     table_full = false;
     f_69_5B64_1290();
     io_wr(0x0003, 0);
@@ -56,8 +60,10 @@ void f_72_8000_9c8f(void)
  * with palette and priority. True when the table is full. */
 bool f_72_8066_b1f5(u8 x)
 {
+    if (sprites_come) sprites_come(x);
     int at_y = AT_Y(x) + 0x40, at_x = AT_X(x) + 0x20 + (view.on ? moved_out(x) : 0);
-    bool negative;
+    bool negative, to_the_sides = of_the_picture(x);
+    int left = to_the_sides ? view.side_left : view.left, right = to_the_sides ? view.side_right : view.right;
     B_2008 = at_y;
     B_2009 = at_y >> 8;
     B_200A = at_x;
@@ -91,13 +97,14 @@ bool f_72_8066_b1f5(u8 x)
             int px = (s8)offset + at_x;
             B_2005 = px;
             B_2004 = px >> 8;
-            if (px >= rd(LEAST_X + wide) - view.left && px < RIGHT_OF_SCREEN + view.right) {
+            if (px >= rd(LEAST_X + wide) - left && px < RIGHT_OF_SCREEN + right) {
                 B_2003 = rd(piece + 3);
                 u8 rest = rd(piece + 4);
                 B_2002 = (rest & 0x70) >> 4;
                 B_2001 = (B_200E & OVERRIDE ? (rest & 0x80) | B_200F : B_200E & ADD ? (rest + B_200F) & 0x8F : rest & 0x8F) ^ (B_2014 & 0x80);
+                if (to_the_sides) B_2001 |= TO_THE_SIDES;
                 if (table_full) {
-                    vdc_more_sprite(PTR(B_2006), px, PTR(B_2002), PTR(B_2000));
+                    vdc_more_sprite(py, px, B_2002 << 8 | B_2003, B_2000 << 8 | B_2001);
                 } else {
                     for (int word = 3; word >= 0; word--) {
                         io_wr(0x0002, A_2000[word * 2 + 1]);

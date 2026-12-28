@@ -1687,15 +1687,13 @@ def write(fs, names, out, files=16):
         new = {f for f in fs if f not in waits and any(g in waits for ts in [*f.calls.values(), *f.targets.values()] for g in ts)}
         waits |= new
         more = bool(new)
-    watched = {r.split("\t")[0]: r.split("\t")[1] for r in (Path(__file__).resolve().parents[1] / "config/watched.tsv").read_text().split("\n") if r and r[0] != "#"}
     order = {f: n for n, f in enumerate(fs)}
     calls = []
     for n, f in enumerate(fs):
         ret, ptrs, args = form(f)
         first = len(calls)
         calls += sorted({order[g] for ts in [*f.calls.values(), *f.targets.values()] for g in ts if g in order})
-        see = {None: 0, "start": 8, "inside": 16}[watched.get(f.id[:7])]
-        rows.append(f'    {{"{names.function(f)}", {bits(f.uses)}, {bits(set(f.out) | {r for r, v in f.known.items() if r in f.maydef and v[0] in "kmin"})}, {bits(f.kept)}, {int(f.interrupts) | (n in lifted) * 2 | (f in waits) * 4 | see}, {f.pulls}, (void *){names.function(f)}, {first}}},')
+        rows.append(f'    {{"{names.function(f)}", {bits(f.uses)}, {bits(set(f.out) | {r for r, v in f.known.items() if r in f.maydef and v[0] in "kmin"})}, {bits(f.kept)}, {int(f.interrupts) | (n in lifted) * 2 | (f in waits) * 4}, {f.pulls}, (void *){names.function(f)}, {first}}},')
         for j, p in enumerate(f.places):
             code = [(pc, b) for pc, b in f.raw[p]["ins"] if pc >> 13 == p[0] >> 13]
             sp = []

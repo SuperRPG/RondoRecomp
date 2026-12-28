@@ -85,8 +85,8 @@ typedef struct {
 /* takes, gives, kept: registers, bits a x y c z n v. flags: 1 it ends an interrupt. below: how many bytes
    it pulls that those before it pushed */
 typedef struct { const char *name; u8 takes, gives, kept, flags, below; void *code; int calls; } Function;
-/* FN_WAITS: it may wait for the next screen (idle). FN_START, FN_INSIDE: decomp/config/watched.tsv */
-enum { FN_RTI = 1, FN_IN_C = 2, FN_WAITS = 4, FN_START = 8, FN_INSIDE = 16 };
+/* FN_WAITS: it may wait for the next screen (idle). */
+enum { FN_RTI = 1, FN_IN_C = 2, FN_WAITS = 4 };
 extern const Span spans[];
 extern const Place places[];
 extern const int n_places, n_functions;

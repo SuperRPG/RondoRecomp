@@ -448,6 +448,7 @@ void vdc_set_sprite_fades(const VdcFade *list, int n)
 }
 static const uint8_t FADE_DITHER[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
 static const VdcExtraSprite *extra_spr;
+#define OUTSIDE_PX 0x2000 /* (of a sprite marked VDC_ATTR_OUTSIDE) */
 #define EXTRA_PX 0x4000   /* (a pixel of an extra sprite: kept beside the 256 pixels with side tiles) */
 static int n_extra;
 void vdc_set_extra_sprites(const VdcExtraSprite *list, int n) { extra_spr = list; n_extra = list ? n : 0; }
@@ -461,6 +462,8 @@ void vdc_set_sprite_move(int pattern_lo, int pattern_hi, int dx)
     move_dx = dx;
 }
 
+static bool walls_hide;
+void vdc_set_walls_hide(bool on) { walls_hide = on; }
 static VdcSideSource side_source;
 void vdc_set_side_source(VdcSideSource source) { side_source = source; }
 
@@ -485,7 +488,7 @@ static void render_bg(Vdc *d, int y, int x0, int w, uint16_t *out, int line)
     const uint16_t *sr = sides ? &side_right[(py >> 3) * VDC_SIDE_TILES] : NULL;
     const uint16_t *own_map = map;
     VdcSideLine beside;
-    bool from_source = side_source && x0 < 0 && side_source(d, line, bxr, py, &beside);
+    bool from_source = side_source && d->fb_wide && side_source(d, line, bxr, py, &beside);
     for (int x = 0; x < w; x++) {
         if (from_source && (x0 + x < 0 || x0 + x >= 256)) {
             int at = x0 + x - beside.x;
@@ -589,12 +592,12 @@ static void render_sprites(Vdc *d, int y, int x0, int w, uint16_t *out)
             raise(d, VDC_ST_OR, (d->reg[R_CR] & 0x02) != 0);
             /* the hardware shows 16 sprites per line; widescreen shows more of the level
              * and drops the limit rather than lose sprites at the new edges */
-            if (!x0) break;
+            if (!d->fb_wide) break;
         }
         int sw = (attr & 0x0100) ? 32 : 16;
         int sx = (s[1] & 0x3FF) - 32;
         /* 10-bit X: in widescreen, the place it can stand for nearest the picture */
-        if (x0) sx = x0 - 64 + ((sx - (x0 - 64)) & 1023);
+        if (d->fb_wide) sx = x0 - 64 + ((sx - (x0 - 64)) & 1023);
         int fade = 16;   /* (vdc_set_sprite_fades: by the sprite's middle) */
         for (int k = 0; k < n_sprite_fade; k++) {
             const VdcFade *f = &sprite_fade[k];
@@ -637,12 +640,12 @@ static void render_sprites(Vdc *d, int y, int x0, int w, uint16_t *out)
             if (i == 0) spr0_drawn[x] = true;
             else if (spr0_drawn[x]) raise(d, VDC_ST_CR, (d->reg[R_CR] & 0x01) != 0);
             if (!out[x] && !hidden) {
-                out[x] = (uint16_t)(front | pal | col);
+                out[x] = (uint16_t)(front | (attr & VDC_ATTR_OUTSIDE ? OUTSIDE_PX : 0) | pal | col);
                 line_entry[x] = (uint8_t)i;
             }
         }
     }
-    if (x0)
+    if (d->fb_wide)
         for (int i = 0; i < n_more_shown; i++) {
             const struct More *s = &more_shown[i];
             int cgy = (s->attr >> 12) & 3, h = cgy == 0 ? 16 : cgy == 1 ? 32 : 64, r = y - (s->y - 64);
@@ -653,7 +656,8 @@ static void render_sprites(Vdc *d, int y, int x0, int w, uint16_t *out)
             if (h == 64) pattern &= ~6;
             if (s->attr & 0x8000) r = h - 1 - r;
             bool xflip = (s->attr & 0x0800) != 0;
-            uint16_t look = (uint16_t)(0x100 | (s->attr & 0xF) << 4 | ((s->attr & 0x80) ? 0x8000 : 0));
+            uint16_t look = (uint16_t)(0x100 | (s->attr & 0xF) << 4 | ((s->attr & 0x80) ? 0x8000 : 0) |
+                                       (s->attr & VDC_ATTR_OUTSIDE ? OUTSIDE_PX : 0));
             for (int c = 0; c < sw; c++) {
                 int x = s->x - 32 - x0 + c;
                 if (x < 0 || x >= w || out[x]) continue;
@@ -788,7 +792,7 @@ void vdc_line_end(Vdc *d, const Vce *vce, int line)
         }
         for (int x = 0; x < w; x++) {
             if (x >= c0 && x < c1) continue;
-            uint16_t s = sp[x];
+            uint16_t s = walls_hide && !(sp[x] & OUTSIDE_PX) ? 0 : sp[x];
             spx[x] = s != 0;
             dst[x] = s ? pal[s & 0x1FF] : 0xFF000000u;
             if (notes_on) {

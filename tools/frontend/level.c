@@ -70,9 +70,9 @@ static struct { int x, y; } shown[LAYERS];       /* where each layer is in the p
 static int8_t line_layer[PCE_FB_MAX_H];
 const int8_t *level_line_layers(void) { return line_layer; }
 
-/* The game hands the layers' places on to the raster splits first thing in its vertical blank interrupt,
+/* (level.h) The game hands the layers' places on to the raster splits first thing in its vertical blank interrupt,
  * then moves them on for the next picture. */
-static void at_blank(Pce *p)
+void level_at_blank(Pce *p)
 {
     const uint8_t *r = p->wram;
     if (r[BUSY]) return;
@@ -82,7 +82,8 @@ static void at_blank(Pce *p)
     }
 }
 
-enum { CELLS = PCE_FB_MAX_W / 8 + 2, NEAR = 32 };
+/* (a picture moved over by all its extra width at a room's end reaches twice as far on one side) */
+enum { REACH = 2 * VDC_WIDE_MAX, CELLS = (256 + 2 * REACH) / 8 + 2, NEAR = 32 };
 
 /* how many of the 32 cells the picture shows from the map's row are the level's for a layer whose left edge
  * is at world x, y */
@@ -94,42 +95,106 @@ static int agreeing(const Vdc *d, int mw, int bxr, int map_y, int x, int y)
     return n;
 }
 
+/* ---- scenery past its ends ---- */
+
+/* A slower layer's scenery goes on for as long as the game's own 256 pixels show it. Where the level has no
+ * more of it, it is repeated: from the part of it whose beginning looks most like what the end is followed by.
+ * One answer for all rows a layer shows, so that they stay together. */
+typedef struct { uint64_t rows; int lo, hi, page, back, on; uint32_t gen; } Repeat;
+static uint64_t layer_rows[LAYERS], layer_rows_now[LAYERS];       /* level rows (mod 64) each shows: last picture's, this one's */
+
+static bool screen_at(int sx, int page) { return machine->wram[GRID + (page & 15) * 16 + (sx & 15)] != 0; }
+
+static const Repeat *repeat_of(int layer, int x, int cy)
+{
+    static Repeat known[LAYERS];
+    Repeat *q = &known[layer];
+    int page = cy >> 5, lo = (x >> 8) + ((x & 255) >= 128 ? 1 : 0), hi;
+    if (!screen_at(lo, page)) lo = x >> 8;
+    if (!screen_at(lo, page)) return NULL;
+    hi = lo + 1;
+    while (hi - lo < 16 && screen_at(lo - 1, page)) lo--;
+    while (hi - lo < 16 && screen_at(hi, page)) hi++;
+    uint64_t rows = layer_rows[layer] | 1ull << (cy & 63);
+    uint32_t gen = machine->cpu.page_gen[CODE_BANK];
+    if (q->gen == gen && q->lo == lo && q->hi == hi && q->page == page && (q->rows & rows) == rows && q->back) return q;
+    *q = (Repeat){.rows = rows, .lo = lo, .hi = hi, .page = page, .gen = gen};
+    enum { SEEN = 8 };
+    int n = (hi - lo) * 32, best_back = -1, best_on = -1;
+    for (int p = 8; p <= n; p += 2) {
+        int back = 0, on = 0;
+        for (int r = 0; r < 64; r++) {
+            if (!(rows >> r & 1)) continue;
+            int y = (page << 5 & ~63) + r;
+            if (y >> 5 != page) continue;
+            for (int i = 0; i < SEEN; i++) {
+                if (p + i < n) back += level_cell(machine, lo * 32 + i, y) == level_cell(machine, lo * 32 + p + i, y);
+                if (n - p - 1 - i >= 0) on += level_cell(machine, hi * 32 - 1 - i, y) == level_cell(machine, hi * 32 - 1 - p - i, y);
+            }
+        }
+        /* (the longer the better, as long as it fits as well) */
+        if (back >= best_back) best_back = back, q->back = p;
+        if (on >= best_on) best_on = on, q->on = p;
+    }
+    return q;
+}
+
+static uint16_t cell_of(int layer, int x, int cx, int cy)
+{
+    uint16_t c = level_cell(machine, cx, cy);
+    if (c != VDC_SIDE_NONE || !layer) return c;
+    const Repeat *q = repeat_of(layer, x, cy);
+    if (!q) return c;
+    while (cx < q->lo * 32) cx += q->back;
+    while (cx >= q->hi * 32) cx -= q->on;
+    return level_cell(machine, cx, cy);
+}
+
 static bool beside(const Vdc *d, int line, int bxr, int map_y, VdcSideLine *out)
 {
     static const int map_w[4] = {32, 64, 128, 128};
     static uint16_t cells[CELLS];
     static struct { int bxr, row, layer, x, y; } last;
     int mw = map_w[(d->reg[9] >> 4) & 3];
-    if (line == 0) last.layer = LEVEL_MAP, last.row = -1;
+    if (line == 0) {
+        last.layer = LEVEL_MAP, last.row = -1;
+        memcpy(layer_rows, layer_rows_now, sizeof layer_rows);
+        memset(layer_rows_now, 0, sizeof layer_rows_now);
+    }
     if (last.row != map_y >> 3 || last.bxr != bxr) {
         const uint8_t *r = machine->wram;
-        int best = 32 / 2, layer = LEVEL_MAP, wx = 0, wy = 0;
+        int best = 32 / 2 * 4 - 1, layer = LEVEL_MAP, wx = 0, wy = 0;
         for (int k = 0; k < LAYERS; k++) {
             /* (a row can be moved about a layer's place: waves, a shaking picture) */
             int off = ((bxr - (r[SHOWN_X_LOW + k] | r[SHOWN_X_HIGH + k] << 8) + 256) & 511) - 256;
             if (off < -NEAR || off > NEAR) continue;
-            int at = ((bxr - shown[k].x + 256) & 511) - 256;
+            /* (the high byte of its place isn't brought along by what shakes the picture; and the map is two
+             * screens high, where a room that doesn't scroll down can be in either: what agrees most) */
+            int at = ((bxr - shown[k].x + 128) & 255) - 128, by = shown[k].y + line;
             if (at < -NEAR || at > NEAR) continue;
-            int x = shown[k].x + at, dy = (map_y - shown[k].y) & 511, y = shown[k].y + (dy >= 384 ? dy - 512 : dy);
-            int n = agreeing(d, mw, bxr, map_y, x, y) * 2 + (off == 0) + (k == last.layer);
-            if (n > best) best = n, layer = k, wx = x, wy = y;
+            int x = shown[k].x + at, y = by + ((map_y - by + 128) & 255) - 128;
+            for (int dx = (x ^ bxr) & 256 ? -256 : 0; dx <= 256; dx += 512)
+                for (int dy = -256; dy <= 256; dy += 256) {
+                    int n = agreeing(d, mw, bxr, map_y, x + dx, y + dy) * 4 + (off == 0) + (k == last.layer) + (dy == 0);
+                    if (n > best) best = n, layer = k, wx = x + dx, wy = y + dy;
+                }
         }
-        if (best < 32) layer = LEVEL_MAP;       /* (half the cells at least) */
         last.bxr = bxr;
         last.row = map_y >> 3;
         last.layer = layer;
         last.x = wx;
         last.y = wy & ~7;
         if (layer != LEVEL_MAP) {
-            int first = (wx - VDC_WIDE_MAX) >> 3;
-            for (int i = 0; i < CELLS; i++) cells[i] = level_cell(machine, first + i, wy >> 3);
+            int first = (wx - REACH) >> 3;
+            for (int i = 0; i < CELLS; i++) cells[i] = cell_of(layer, wx, first + i, wy >> 3);
+            layer_rows_now[layer] |= 1ull << (wy >> 3 & 63);
         }
     }
     line_layer[line] = (int8_t)last.layer;
     if (last.layer == LEVEL_MAP) return false;
     out->cells = cells;
     out->n = CELLS;
-    out->x = ((last.x - VDC_WIDE_MAX) >> 3) * 8 - last.x;
+    out->x = ((last.x - REACH) >> 3) * 8 - last.x;
     out->row = map_y & 7;
     return true;
 }
@@ -137,6 +202,5 @@ static bool beside(const Vdc *d, int line, int bxr, int map_y, VdcSideLine *out)
 void level_sides(Pce *p, bool on)
 {
     machine = p;
-    pce_set_blank_hook(on ? at_blank : NULL);
     vdc_set_side_source(on ? beside : NULL);
 }

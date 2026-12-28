@@ -12,10 +12,15 @@ typedef struct {
 extern View view;
 
 /* The port's (tools/frontend/view.c). view_camera_moved: called when the camera has moved for the frame,
- * before anything is made, moved or drawn for where it is now; sets `view`. view_cell: the background map's
- * entry at a pixel of the level, from the area's data; what the map in video RAM doesn't hold. */
-extern void (*view_camera_moved)(void);
+ * before anything is made, moved or drawn for where it is now, and as a room starts; sets `view`.
+ * view_cell: the background map's entry at a pixel of the level, from the area's data; what the map in video
+ * RAM doesn't hold. */
+extern void (*view_camera_moved)(bool room_starts);
 extern u16 (*view_cell)(int x, int y);
+
+/* The port's too (smooth scrolling, tools/frontend/subpix.c): the building of the sprite table starts (-1), and
+ * each object whose sprites come next. */
+extern void (*sprites_come)(int slot);
 
 /* What the wide picture has to remember goes with the save states: work RAM the game leaves alone. */
 #define VIEW_RAM (&ram[0x0600])
