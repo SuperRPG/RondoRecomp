@@ -10,7 +10,8 @@ and is checked for that against the original (below). Within that, it should rea
 | `src/system/` | start, modes of the game, interrupts, disc, video chip |
 | `src/objects/` | what all objects share: the loop over them, making, moving, animating, hits, the sprite table |
 | `src/hero/`, `src/weapons/` | the two heroes; whips, subweapons, item crashes |
-| `src/enemies/`, `src/bosses/`, `src/items/`, `src/scenery/` | one file for each kind of object, or for several that belong together |
+| `src/enemies/`, `src/items/`, `src/scenery/` | objects of several stages: one file for each kind, or for several that belong together |
+| `src/stage0/` ... `src/stage7/`, `src/final/` | each stage's own code, enemies and bosses, as the disc has it: it is loaded with the stage. An `x` is the other route: `src/stage2x/` |
 | `src/level/` | rooms, the camera, backgrounds and their layers, raster effects, tiles and colors |
 | `src/scenes/` | openings and endings of stages, menus, texts |
 | `src/sound/` | the sound driver |
@@ -40,7 +41,8 @@ Names are given with `tools/name.py`, which turns down what is taken:
 ## Style
 
 * The file starts with what this is and how it behaves, as a player sees it, in a few plain sentences.
-* A function's name says what it does, with the object first: `eye_opens`, `eye_orb_swings`. Two words at least; no addresses in it.
+* A function's name says what it does, with the object first: `eye_opens`, `eye_orb_swings`. Two words at least; no addresses in
+  it. Many enemies have a copy of their code in each stage: a name that is taken gets the stage after the object's, `skeleton_s4_throws`.
 * What an object keeps in the fields all share gets its own name at the top of the file: `#define orb_length obj.v6`, then
   `orb_length[x]`. The same for a kind, a state, a flag or a limit with a meaning: an `enum`. A number that only is a number stays one.
 * `x` is the object's slot, as everywhere in the game; other slots are named for what is in them (`eye`, `orb`, `whip`).
