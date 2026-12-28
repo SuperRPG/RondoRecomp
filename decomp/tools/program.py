@@ -31,6 +31,13 @@ BIOS = {3: ("", "a"), 6: ("a", "a"), 7: ("a", "a"), 8: ("", "a"), 9: ("a", "a"),
         54: ("", ""), 63: ("", "")}
 
 
+def one(f, get, pc):
+    """the instruction at pc of map.py's record f; a call of a routine that jumps through the table after
+    the call is a jump through a table"""
+    i = decode(get, pc)
+    return replace(i, flow=INDIRECT) if i.flow == CALL and pc in f["targets"] else i
+
+
 class Block:
     __slots__ = ("pc", "ins", "succ", "term", "tail")
 
@@ -57,7 +64,7 @@ class Function:
                 mem[pc + k & 0xFFFF] = v
         self.mem = mem
         for pc, b in f["ins"]:
-            self.ins[pc] = decode(mem.get, pc)
+            self.ins[pc] = one(f, mem.get, pc)
         self.ran = any(raw[p]["ran"] for p in places)
         self.size = sum(len(b) for _, b in f["ins"])
         self.varies = {}              # instruction address -> index of the parameter holding its operand
@@ -260,6 +267,8 @@ def effects(f, i):
     reads only counts if something it sets is used."""
     mn = i.mnemonic
     d = f.depth.get(i.addr, 0)
+    if i.flow == INDIRECT and mn == "JSR":
+        return [(F("axczn"), F("a"), False)]
     if mn in SAVES:
         return [(F([f"s{d}"]), F(SAVES[mn]), True)]
     if mn == "PHP":
@@ -305,7 +314,7 @@ def ways(f):
     code = dict(f["ins"])
     mem = {pc + n & 0xFFFF: v for pc, b in f["ins"] for n, v in enumerate(b)}
     for pc, b in f["ins"]:
-        i = decode(mem.get, pc)
+        i = one(f, mem.get, pc)
         outs = [i.target] if i.flow in (BRANCH, JUMP) else []
         if i.flow not in (JUMP, INDIRECT, RET, HALT):
             outs.append(i.next_addr)
@@ -365,7 +374,8 @@ def reached(raw, here):
         for pc, i, ins, outs in ways(f):
             for t in outs:
                 if t < 0xE000:
-                    r.setdefault(("tail", pc - k[0], t if i.mnemonic == "JMP" else t - k[0]), set()).update(leaves(f, k, t, here))
+                    got = {here[c[0], c[1], b, a] for b, a in f["calls"].get(pc, ()) for c in f["contexts"] if (c[0], c[1], b, a) in here} if i.mnemonic == "JMP" else ()
+                    r.setdefault(("tail", pc - k[0], t if i.mnemonic == "JMP" else t - k[0]), set()).update(got or leaves(f, k, t, here))
     return reach
 
 
@@ -487,9 +497,10 @@ def load_functions():
                     fn.targets.setdefault(fn.pc + site, set()).update(got)
                 else:
                     fn.calls.setdefault(fn.pc + site, set()).update(got)
-    # a routine that is only a jump stands for the one it jumps to
+    # a routine that is only a jump stands for the one it jumps to; past: the ones passed on the way, which
+    # the C may still go through (call_at), so they have to give what their target does
     def thunk(fn):
-        seen = set()
+        seen = passed[fn] = set()
         while len(fn.ins) == 1 and fn.ins[fn.pc].flow == JUMP and fn not in seen and fn.blocks[fn.pc].term == "goto" and 0 in fn.blocks[fn.pc].tail:
             seen.add(fn)
             ts = fn.calls.get(("tail", fn.pc, fn.blocks[fn.pc].tail[0]), ())
@@ -498,6 +509,12 @@ def load_functions():
             fn = next(iter(ts))
         return fn
     placed_calls(raw, funcs, at, reach)
+    passed = {}
+    for fn in funcs:
+        fn.past = defaultdict(set)
+        for g in {g for v in [*fn.calls.values(), *fn.targets.values()] for g in v}:
+            to = thunk(g)
+            fn.past[to] |= passed[g] - {to}
     for fn in funcs:
         fn.calls = {k: {thunk(g) for g in v} for k, v in fn.calls.items() if isinstance(k, tuple) or fn.ins[k].flow == CALL}
         fn.targets = {k: {thunk(g) for g in v} for k, v in fn.targets.items()}
@@ -697,6 +714,61 @@ def solve_known(funcs):
         del f.known_now
 
 
+def decimal_modes(funcs):
+    """f.decimal: decimal mode (0, 1) as f is entered, all it can be; f.decimal_after: call site -> after it"""
+    leave = defaultdict(set)              # (function, mode at its entry) -> modes it can leave
+    called = {t for f in funcs for ts in [*f.calls.values(), *f.targets.values()] for t in ts if t is not f}
+    enter = {f: set() if f in called else {0} for f in funcs}
+    changed = True
+    while changed:
+        changed = False
+        for f in funcs:
+            f.decimal_after = defaultdict(set)
+            for d0 in tuple(enter[f]):
+                seen, todo, out = set(), [(f.pc, d0)], set()
+
+                def gone(ts, d):
+                    nonlocal changed
+                    for t in ts:
+                        if d not in enter[t]:
+                            enter[t].add(d)
+                            changed = True
+                    return set().union(*(leave[t, d] for t in ts)) if ts else {d}
+                while todo:
+                    pc, d = todo.pop()
+                    if (pc, d) in seen:
+                        continue
+                    seen.add((pc, d))
+                    b, ds = f.blocks[pc], {d}
+                    for i in b.ins:
+                        if i.mnemonic in ("SED", "CLD"):
+                            ds = {int(i.mnemonic == "SED")}
+                        elif i.flow == CALL and not is_bios(i):
+                            ds = set().union(*(gone(f.calls.get(i.addr, ()), d) for d in ds))
+                            f.decimal_after[i.addr] |= ds
+                    if b.term in ("ret", "rti", "halt"):
+                        out |= ds
+                    elif b.term == "dispatch":
+                        out |= set().union(*(gone(f.targets.get(b.ins[-1].addr, ()), d) for d in ds))
+                    for k, t in enumerate(b.succ):
+                        if k not in b.tail:
+                            todo += [(t, d) for d in ds]
+                        else:
+                            out |= set().union(*(gone(tail_targets(f, b, k), d) for d in ds)) if t < 0xE000 else ds
+                if not out <= leave[f, d0]:
+                    leave[f, d0] |= out
+                    changed = True
+        if not changed:                   # a ring only reached from itself
+            left = [f for f in funcs if not enter[f]]
+            if left:                      # not one that adds: it may well be entered in decimal mode
+                f = min(left, key=lambda f: any(i.mnemonic in ("ADC", "SBC", "CLD") for i in f.ins.values()))
+                enter[f] = {0}
+                changed = True
+    for f in funcs:
+        f.decimal = enter[f]
+        f.decimal_after = dict(f.decimal_after)
+
+
 def registers():
     """decomp/config/registers.tsv, what check.py found out: (function, "changes", "wants" or "gives") -> registers.
     changes: it doesn't keep them, as it seemed to. wants: what calls leave in them does matter to it.
@@ -820,6 +892,8 @@ def solve(funcs, grant=True):
             for r in ask - g.out:
                 g.asked.setdefault(r, (f, site))
             want[g] |= ask
+            for t in f.past.get(g, ()):
+                want[t] |= ask & t.maydef
             for r in ask:
                 gives.setdefault(r, []).append(g)
         s2, w2 = set(u), set()
@@ -969,6 +1043,9 @@ def solve(funcs, grant=True):
         for r, sites in g.refused.items():
             for f, site in sites:
                 f.lost.add((site, r))
+    for f in funcs:
+        del f.past
+    decimal_modes(funcs)
     print("given although not seen:", dict(granted), file=sys.stderr)
     return funcs
 

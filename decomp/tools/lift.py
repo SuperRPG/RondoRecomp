@@ -315,7 +315,10 @@ class Lift:
     def facts(self):
         """carry (0, 1 or None: not known) and decimal mode before each block"""
         f = self.f
-        IN = {f.pc: (None, 0)}
+        adds = any(i.mnemonic in ("ADC", "SBC") for i in f.ins.values())
+        if adds and len(f.decimal) > 1:
+            raise Unsupported("in decimal mode and not")
+        IN = {f.pc: (None, max(f.decimal) if adds else 0)}
         todo = [f.pc]
         self.carry = {}
         while todo:
@@ -338,6 +341,11 @@ class Lift:
                         may, known = bios_effect(i.target)[1], {}
                     else:
                         _, may, _, known = group_effect(f.calls.get(i.addr, ()))
+                    after = f.decimal_after.get(i.addr, ())
+                    if len(after) == 1 and adds:
+                        d = next(iter(after))
+                    elif adds and len(after) > 1:
+                        raise Unsupported("decimal mode after a call")
                     if "c" in may:
                         k = known.get("c")
                         c = k[1] if k and k[0] == "k" else None
@@ -521,7 +529,14 @@ class Lift:
     def dispatch(self, b, last):
         f = self.f
         ts = f.targets.get(last.addr, ())
-        if last.mode == "ind" and 0x2000 <= last.operands[0] < 0x4000:
+        if last.mnemonic == "JSR":                # the table comes right after this call
+            if len({p[0] for p in f.places}) > 1:
+                raise Unsupported("a table after a call, in several places")
+            t = self.temp()
+            self.out += [("set", t, ("u8", ("<<", V("a"), ONE))), ("set", "c", (">>", V("a"), K(7))), ("set", "x", ("u8", ("+", V(t), ONE))), ("set", "a", ("lost", "a"))]
+            e = lambda n: ("rd", ("+", V(t), K(last.next_addr + n)))
+            to = ("|", e(0), ("<<", e(1), K(8)))
+        elif last.mode == "ind" and 0x2000 <= last.operands[0] < 0x4000:
             to = ("ptr", last.operands[0])
         elif last.mode == "ind":
             to = ("|", ("rd", K(last.operands[0])), ("<<", ("rd", K(last.operands[0] + 1)), K(8)))
@@ -801,6 +816,11 @@ class Lift:
         defs = {}                                     # definition number -> variable
         OUT, IN = {}, {n: defaultdict(set) for n in self.blocks}
         entry = {}
+        if any(self.entry in self.succ(t) for st, t in self.blocks.values()):
+            self.blocks["start"] = [[], ["goto", self.entry]]      # it goes back to its first block
+            self.live["start"] = self.live[self.entry]
+            self.entry = "start"
+            IN["start"] = defaultdict(set)
         first = self.blocks[self.entry][0]
         for r in sorted(self.live[self.entry] - self.f.uses):
             first.insert(0, ("set", r, ("old", r) if r in self.f.hands else ("lost", r)))
@@ -1481,9 +1501,9 @@ class Printer:
                         break
                 out.append(pad + "}")
             elif k == "loop":
-                out += [pad + "for (;;) {", *self.tree(q[1], f, tab + 1), pad + "}"]
+                out += [pad + "for (;;) {", *(self.tree(q[1], f, tab + 1) or [pad + "    idle();"]), pad + "}"]
             elif k == "while":
-                out += [f"{pad}while ({self.e(q[1])}) {{", *self.tree(q[2], f, tab + 1), pad + "}"]
+                out += [f"{pad}while ({self.e(q[1])}) {{", *(self.tree(q[2], f, tab + 1) or [pad + "    idle();"]), pad + "}"]
             elif k == "do":
                 out += [pad + "do {", *self.tree(q[1], f, tab + 1), f"{pad}}} while ({self.e(q[2])});"]
             elif k == "goto":
@@ -1496,7 +1516,7 @@ class Printer:
 
     @staticmethod
     def label(n):
-        return f"L_{n:04X}" if isinstance(n, int) else f"L_{n[1]:04X}_{n[2]:04X}"
+        return "L_" + "_".join(f"{q:04X}" if isinstance(q, int) else q for q in ((n,) if isinstance(n, (int, str)) else n[1:]))
 
     def head(self, f):
         ret, ptrs, args = signature(f.uses, f.out, f.hands, f.twice)

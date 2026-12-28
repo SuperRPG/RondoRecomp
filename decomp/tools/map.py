@@ -18,6 +18,7 @@ import pickle
 import sys
 import time
 from collections import defaultdict
+from dataclasses import replace
 from multiprocessing import Pool
 from pathlib import Path
 
@@ -48,6 +49,16 @@ class Context:
         self.bank = {0x68 + i: sr[i * 0x2000:(i + 1) * 0x2000] for i in range(24)}
         self.bank.update({0x80 + i: cd[i * 0x2000:(i + 1) * 0x2000] for i in range(8)})
         self.bank[0xF8] = w
+        self.decoded = {}
+
+    def instr(self, rd, b, pc):
+        """decode(), once for each place"""
+        if pc & 0x1FFF > 0x1FF8:
+            return decode(rd, pc)
+        i = self.decoded.get((b, pc), 0)
+        if i == 0:
+            i = self.decoded[b, pc] = decode(rd, pc)
+        return i
 
     def reader(self, mpr):
         bank = self.bank
@@ -68,8 +79,16 @@ def pick_states(d, st):
     return sorted(set(seen.values()))
 
 
+def takes_table(rd, t):
+    """Is there a routine at t that jumps through the table right after its call, to the entry A tells?"""
+    b = [rd(t + k) for k in range(12)]
+    return b[:5] == [0x0A, 0x1A, 0xAA, 0x68, 0x8D] and b[7:9] == [0x68, 0x8D] and b[11] == 0x7C
+
+
 class Walk:
-    """Every instruction reached in one context: (bank, pc) -> (Instr, mpr tuples)."""
+    """Every instruction reached in one context: (bank, pc) -> (Instr, mpr tuples). An instruction that ran
+    did so under the mappings that were recorded, wherever the walk comes from; elsewhere they are followed
+    through TAM, and a call is taken to leave them alone."""
 
     def __init__(self, ctx, part, starts, reject=frozenset(), extra=()):
         self.ctx = ctx
@@ -91,6 +110,11 @@ class Walk:
             self.inside[b] -= self.first[b]
         self.tried = {}
         self.seen = set()
+        self.real = {}                    # (bank, pc) of an instruction that ran -> the mappings it ran under
+        for pc, b, by, image, called, n, mprs in part.insns:
+            im = ctx.bank.get(b)
+            if im is not None and im[pc & 0x1FFF:(pc & 0x1FFF) + len(by)] == by:
+                self.real.setdefault((b, pc), set()).update(part.mprs[m] for m in mprs)
         self.entries = {}                 # (bank, pc) -> kind
         self.targets = {}                 # indirect jump site -> targets
         self.calls = defaultdict(set)     # (bank, pc) of a call or jump -> (bank, pc) it reaches
@@ -123,10 +147,10 @@ class Walk:
         mpr = self.settle(pc, mpr)
         b = mpr[pc >> 13]
         if b not in self.ctx.bank or (b, pc) in self.reject or not self.sound(b, pc, mpr):
-            return False
+            return None
         self.entries.setdefault((b, pc), kind)
         self.work.append((pc, mpr, None, (), ()))
-        return True
+        return pc, mpr
 
     def run(self):
         while self.work:
@@ -168,7 +192,7 @@ class Walk:
                     break
                 starts.add(q)
                 mid |= body
-                if i.flow in (RET, INDIRECT):
+                if i.flow in (RET, INDIRECT) or i.flow == CALL and mpr and takes_table(self.ctx.reader(mpr), i.target):
                     break
                 if i.flow == BRANCH:
                     todo.append(i.target)
@@ -188,6 +212,15 @@ class Walk:
     def fits(self, mpr):
         return [m for m in self.part_mprs if all(x is None or x == y for x, y in zip(mpr, m))]
 
+    def called(self, b, pc, t, mprs, kind):
+        """a call or jump from b:pc to t, under these mappings. One that ran goes where it went, and only
+        there; if that isn't loaded in this context, another one has it"""
+        real = [m for m in mprs if (m[t >> 13], t) in self.real]
+        for m in {m[t >> 13]: m for m in real}.values() if real or kind != "table" and (b, pc) in self.real else mprs:
+            k = self.entry(t, m, kind)
+            if k:
+                self.calls[(b, pc)].add((k[1][t >> 13], t))
+
     def walk(self, pc, mpr, a, hist, stack):
         rd = self.ctx.reader(mpr)
         zp = self.ctx.zp
@@ -201,14 +234,18 @@ class Walk:
             if b is None:
                 self.unknown.add(pc)
                 return
-            if (pc, mpr) in self.seen:
+            mprs = self.real.get((b, pc))       # it ran: under these
+            if ((b, pc) if mprs else (pc, mpr)) in self.seen:
                 return
-            i = decode(rd, pc)
+            i = self.ctx.instr(rd, b, pc)
             if i is None or not i.defined or i.mnemonic == "BRK":
                 self.bad.append((b, pc))
                 return
-            self.seen.add((pc, mpr))
-            self.ins.setdefault((b, pc), (i, set()))[1].add(mpr)
+            self.seen.add((b, pc) if mprs else (pc, mpr))
+            after = i.flow == CALL and i.target < 0xE000 and takes_table(rd, i.target)
+            if after:
+                i = replace(i, flow=INDIRECT)
+            self.ins.setdefault((b, pc), (i, set()))[1].update(mprs or (mpr,))
             hist = (hist + (i,))[-14:]
             mn = i.mnemonic
             # the accumulator, for bank switches
@@ -231,6 +268,7 @@ class Walk:
                         m[k] = a
                 mpr = tuple(m)
                 rd = self.ctx.reader(mpr)
+                mprs = None                     # the next one knows better
             elif mn == "TMA":
                 v = {mpr[k] for k in range(8) if i.operands[0] >> k & 1}
                 a = v.pop() if len(v) == 1 else None
@@ -246,31 +284,41 @@ class Walk:
             if f == CALL:
                 t = i.target
                 if t < 0xE000 or mpr[7]:
-                    if self.entry(t, mpr, "call"):
-                        self.calls[(b, pc)].add((self.settle(t, mpr)[t >> 13], t))
+                    self.called(b, pc, t, mprs or (mpr,), "call")
                 a = None
             elif f == BRANCH:
-                self.work.append((i.target, mpr, a, hist, stack))
+                self.go_on(b, i.target, mprs or (mpr,), a, hist, stack)
             elif f == JUMP:
-                self.calls[(b, pc)].add((mpr[i.target >> 13], i.target))
                 if i.target >= 0xE000 and not mpr[7]:
+                    self.calls[(b, pc)].add((mpr[i.target >> 13], i.target))
                     return
                 if i.target >> 13 != pc >> 13:
-                    self.entry(i.target, mpr, "jump")
+                    self.called(b, pc, i.target, mprs or (mpr,), "jump")
                     return
-                pc = i.target
-                continue
+                self.calls[(b, pc)].add((b, i.target))
             elif f == INDIRECT:
-                self.table(b, pc, i, mpr, rd, hist)
+                self.table(b, pc, i, mprs or (mpr,), rd, hist, i.next_addr if after else None)
                 return
             elif f in (RET, HALT):
                 return
-            pc = i.next_addr
+            to = i.target if f == JUMP else i.next_addr
+            if mprs and (b, to) not in self.real:
+                self.go_on(b, to, mprs, a, hist, stack)
+                return
+            pc = to
 
-    def table(self, b, pc, i, mpr, rd, hist):
-        base = None
+    def go_on(self, b, pc, mprs, a, hist, stack):
+        if (b, pc) in self.real:
+            mprs = (next(iter(mprs)),)
+        for m in mprs:
+            self.work.append((pc, m, a, hist, stack))
+
+    def table(self, b, pc, i, mprs, rd, hist, base):
+        mpr = next(iter(mprs))
         lo = hi = None
-        if i.mode == "iax":
+        if base is not None:
+            pass
+        elif i.mode == "iax":
             base = i.operands[0]
         else:
             z = i.operands[0]
@@ -289,8 +337,9 @@ class Walk:
                 if lo is not None and hi == lo + 1:
                     base = lo
         out = self.targets.setdefault((b, pc), {"table": base, "split": (lo, hi) if base is None else None, "to": []})
-        if base is None or out["to"]:
+        if base is None:
             return
+        out["to"] = []
         stop = 0x10000
         for k in range(128):
             at = base + 2 * k
@@ -305,8 +354,7 @@ class Walk:
             if t > base:
                 stop = min(stop, t)
             out["to"].append(t)
-            self.entry(t, mpr, "table")
-            self.calls[(b, pc)].add((mpr[t >> 13], t))
+            self.called(b, pc, t, mprs, "table")
 
 
 _images = {}
@@ -346,12 +394,14 @@ def played(d):
     return [(int(b, 16), int(a, 16), int(h, 16)) for b, a, h in (x.split() for x in f.read_text().split("\n") if x.strip())] if f.exists() else []
 
 
-def clean_walk(c, part, starts, ran):
-    """The walk, again without the unproven entries whose code overlaps other code."""
-    reject = set()
+def clean_walk(c, part, starts, ran, refused):
+    """The walk, again without the unproven entries whose code overlaps other code. refused: those of the
+    part's other contexts, (bank, pc, first bytes)."""
+    reject = {(b, pc) for b, pc, by in refused if b in c.bank and c.bank[b][pc & 0x1FFF:(pc & 0x1FFF) + PREFIX] == by}
     extra = list(FIXED)
     here = [(b, pc) for b, pc, h in PLAYED if b in c.bank and block_hash(c.bank[b], pc & 0x1FFF) == h]
-    w = Walk(c, part, starts, extra=extra)
+    w = Walk(c, part, starts, frozenset(reject), extra)
+    had = len(extra)
     left = [n for n in here if n not in w.ins and w.sound(*n)]
     after = set()                         # reached from another of them without a call: inside its routine
     for b, pc in left:
@@ -369,8 +419,9 @@ def clean_walk(c, part, starts, ran):
                 todo.append(i.next_addr)
         after |= {(b, q) for q in got if q != pc}
     extra += [n for n in left if n not in after]
-    for _ in range(6):
-        w = Walk(c, part, starts, frozenset(reject), extra)
+    for n in range(6):
+        if n or len(extra) != had:
+            w = Walk(c, part, starts, frozenset(reject), extra)
         clash = set()
         for (b, pc), (i, m) in w.ins.items():
             for k in range(1, i.length):
@@ -384,6 +435,7 @@ def clean_walk(c, part, starts, ran):
         if not new:
             return w, len(reject)
         reject |= new
+        refused |= {(b, pc, bytes(c.bank[b][pc & 0x1FFF:(pc & 0x1FFF) + PREFIX])) for b, pc in new}
     return w, len(reject)
 
 
@@ -410,6 +462,7 @@ def walk_part(d):
     for k in range(st.count):
         at.setdefault(st.insn(k), k)
     entered = [i for i, x in enumerate(part.insns) if x[4] and 0x68 <= x[1] <= 0x87]
+    refused = set()
     done = set()                          # (bank, pc, bytes) reached in some context
     while True:
         if not picked:
@@ -422,7 +475,7 @@ def walk_part(d):
         k = picked.pop(0)
         seen_k.add(k)
         c = Context(part, st, k)
-        w, rejected = clean_walk(c, part, starts, ran_at)
+        w, rejected = clean_walk(c, part, starts, ran_at, refused)
         h = hash(frozenset((n, i.raw) for n, (i, m) in w.ins.items()))
         if h in seen:
             continue

@@ -60,6 +60,9 @@ void tia(u16 from, u16 to, u16 n);
 void tai(u16 from, u16 to, u16 n);
 
 /* the function that starts at an address with the banks as they are now */
+void idle(void);                     /* until an interrupt has run */
+Regs run_interrupt(u16 at, Regs r);
+extern long original_steps, original_limit;
 Regs call_regs(u16 at, Regs r);
 /* the original code there, on the interpreter */
 Regs run_original(u16 at, Regs r);

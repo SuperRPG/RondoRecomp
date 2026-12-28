@@ -46,7 +46,6 @@ u8 left(const char *function, const char *r)
     used_now[i] = true;
     return i == flip ? 0 : leftover;
 }
-extern long original_limit;
 extern void (*original_stuck)(void);
 static jmp_buf stuck;
 static void on_stuck(void) { longjmp(stuck, 1); }
@@ -112,6 +111,10 @@ static bool same(const Function *f, u8 s)
 #define SAME(what, name) if (memcmp(A.what, B.what, sizeof A.what)) { \
         int i = 0; while (((u8 *)A.what)[i] == ((u8 *)B.what)[i]) i++; \
         snprintf(why, sizeof why, name " differs at %X", i); return false; }
+    /* 6B:9DF4 keeps the address of the table after its call in its own code */
+    static const u8 table_jump[] = {0x0A, 0x1A, 0xAA, 0x68, 0x8D, 0x00, 0x9E, 0x68, 0x8D, 0x01, 0x9E, 0x7C};
+    enum { AT = (0x6B - 0x68) * 0x2000 + 0x1DF4 };
+    if (!memcmp(A.superram + AT, table_jump, sizeof table_jump)) memcpy(B.superram + AT + 12, A.superram + AT + 12, 2);
     SAME(mpr, "bank") SAME(superram, "super RAM") SAME(cdram, "CD RAM") SAME(vram, "video RAM") SAME(satb, "sprite table") SAME(reg, "video register")
     SAME(pal, "palette") SAME(small, "small state") SAME(adpcm, "sample RAM") SAME(bram, "backup RAM")
     for (size_t i = 0; i < sizeof A.snd; i++)
@@ -324,7 +327,9 @@ int main(int argc, char **argv)
         side = 0;
         original_step = on_original;
 #endif
-        Regs r = run_original(pc, in);
+        original_steps = 0;
+        Regs r = f->flags & 1 ? run_interrupt(pc, in) : run_original(pc, in);
+        original_steps = 0;
 #ifdef WHY
         original_step = NULL;
         side = 1;

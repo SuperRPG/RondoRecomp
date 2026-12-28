@@ -82,8 +82,9 @@ Regs call_regs(u16 at, Regs r)
 
 /* ---- the original code -------------------------------------------------------------------- */
 
-enum { DONE = 0xFF40, DONE_TWICE = 0xFF50 };      /* in the System Card's bank, never run */
+enum { DONE = 0xFF40, DONE_TWICE = 0xFF50, DONE_INTERRUPT = 0xFF60 };      /* in the System Card's bank, never run */
 long original_limit = 20000000;      /* instructions before giving up */
+long original_steps;                 /* since check.c set it to 0 */
 void (*original_stuck)(void);
 void (*original_step)(void);         /* for check.c: before each instruction */
 
@@ -93,7 +94,7 @@ static void put(const Regs *r)
     c->a = r->a;
     c->x = r->x;
     c->y = r->y;
-    c->p = (u8)((c->p & (HU_FI | HU_FB)) | (r->c ? HU_FC : 0) | (r->z ? HU_FZ : 0) | (r->n ? HU_FN : 0) | (r->v ? HU_FV : 0));
+    c->p = (u8)((c->p & (HU_FI | HU_FB | HU_FD)) | (r->c ? HU_FC : 0) | (r->z ? HU_FZ : 0) | (r->n ? HU_FN : 0) | (r->v ? HU_FV : 0));
 }
 
 static Regs get(void)
@@ -109,6 +110,62 @@ Regs card(int n, Regs r)
     return get();
 }
 
+static void run_until(u16 done)
+{
+    HuC6280 *c = &G->cpu;
+    while (!((c->pc == done || c->pc == DONE_TWICE) && c->mpr[7] == 0)) {
+        if (++original_steps > original_limit) {
+            if (original_stuck) original_stuck();
+            original_steps = 0;
+            return;
+        }
+        if (c->pc >= 0xE000 && c->pc < 0xE000 + 3 * PCE_BIOS_ENTRIES && c->mpr[7] == 0 && (c->pc - 0xE000) % 3 == 0) {
+            bios_hle_call(G, (c->pc - 0xE000) / 3);
+            c->pc = hu_rts(c);
+            continue;
+        }
+        c->irq_pending = 0;
+        if (original_step) original_step();
+        u16 was = c->pc;
+        hu_step(c);
+        if (c->pc == was) idle();
+    }
+}
+
+/* an interrupt's code at `at`, which ends in RTI */
+Regs run_interrupt(u16 at, Regs r)
+{
+    HuC6280 *c = &G->cpu;
+    u8 s = c->s, p = c->p;
+    u16 pc = c->pc;
+    put(&r);
+    ram[0x100 + c->s--] = DONE_INTERRUPT >> 8;
+    ram[0x100 + c->s--] = DONE_INTERRUPT & 255;
+    ram[0x100 + c->s--] = c->p;
+    c->pc = at;
+    c->p |= HU_FI;
+    run_until(DONE_INTERRUPT);
+    r = get();
+    c->pc = pc;
+    c->s = s;
+    c->p = p;
+    return r;
+}
+
+/* Where the game waits for an interrupt to change something. Here that is always the screen's end. */
+void idle(void)
+{
+    enum { VBLANK = 0x4177, AT_THE_END = 0x20 };
+    HuC6280 *c = &G->cpu;
+    Regs r = get();
+    if (++original_steps > original_limit && original_stuck) original_stuck();
+    G->vdc.status |= AT_THE_END;
+    u8 p = c->p;
+    r = run_interrupt(VBLANK, r);
+    put(&r);
+    c->p = p;
+}
+
 Regs run_original(u16 at, Regs r)
 {
     HuC6280 *c = &G->cpu;
@@ -118,21 +175,7 @@ Regs run_original(u16 at, Regs r)
     hu_push_return(c, DONE_TWICE - 1);
     hu_push_return(c, DONE - 1);
     c->pc = at;
-    for (long i = 0;; i++) {
-        if ((c->pc == DONE || c->pc == DONE_TWICE) && c->mpr[7] == 0) break;
-        if (i > original_limit) {
-            if (original_stuck) original_stuck();
-            break;
-        }
-        if (c->pc >= 0xE000 && c->pc < 0xE000 + 3 * PCE_BIOS_ENTRIES && c->mpr[7] == 0 && (c->pc - 0xE000) % 3 == 0) {
-            bios_hle_call(G, (c->pc - 0xE000) / 3);
-            c->pc = hu_rts(c);
-            continue;
-        }
-        c->irq_pending = 0;
-        if (original_step) original_step();
-        hu_step(c);
-    }
+    run_until(DONE);
     r = get();
     r.leave = c->pc == DONE_TWICE;
     c->pc = pc;
