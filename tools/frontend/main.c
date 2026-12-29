@@ -331,8 +331,8 @@ static void widen(void)
 /* A frame of the game. While rewinding (`live` false) the moves only draw: the frame shown is
  * one already played. */
 /* Run (game.h, game_apply_run): wanted in this frame, and by whom it is done: in the decompiled game, or after the frame */
-static bool running;
-static void hero_runs(void) { game_apply_run(&pce, running, &gw); }
+static bool he_runs;
+static void hero_runs(void) { game_apply_run(&pce, he_runs, &gw); }
 
 static void run_frame_as(bool live)
 {
@@ -1705,7 +1705,7 @@ int main(int argc, char **argv)
                 pad = pause_menu_pad(&pause_menu, &pce, pad, !test_mode && !features_dir);
                 pce.pad = pad;
                 bool tapped = set.run_double_tap && !test_mode && game_run_tapped(&gw, pad);
-                running = (run_held || tapped) && !hardcore && !symphony_plays(&pce);   /* (he runs by himself) */
+                he_runs = (run_held || tapped) && !hardcore && !symphony_plays(&pce);   /* (he runs by himself) */
                 run_frame();
                 pause_font_ok = pause_menu_draw(&pause_menu, &pce);
                 game_over_draw_name(&pce);
