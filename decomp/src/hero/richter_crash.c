@@ -28,7 +28,7 @@ void richter_crash(void)
     safe_for[HERO] = 0xFF;
     obj.side[HERO] = 0;
     hero_act_start(ACT_CRASH, RICHTER_ACTS);
-    play_sound(0x65);
+    richter_says(SAYS_CRASH);
     /* 0 richter_whip_crash, 1 and 2 richter_axe_crash, 3 richter_cross_crash, 4 richter_water_crash, 5
      * richter_dagger_crash, 6 richter_watch_crash, 7 richter_key_crash, 8 richter_bible_crash */
     call_at(nth(0xA621, game.subweapon));
@@ -110,7 +110,7 @@ void richter_dagger_crash(void)
 {
     hero_stops();
     hero_act_start(ACT_THROWS_DAGGERS, RICHTER_ACTS);
-    play_sound(0x65);
+    richter_says(SAYS_CRASH);
     obj.state[HERO] = STANDS;
     obj.step[HERO] = THROWS_DAGGERS;
     crash_time[HERO] = DAGGERS_FOR;

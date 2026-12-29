@@ -72,6 +72,7 @@ static void hit_does_more(u8 colors_slowed)
         hero_colors_change(COLORS_OF_STONE);
     } else if (hit & HIT_SLOWS) {
         play_sound(0x24);
+        guest_speaks(SAYS_CURSED);
         hero.slowed = 0xFF;
         hero.slowed_rounds = 1;
         hero_colors_change(colors_slowed);
@@ -116,7 +117,7 @@ void richter_is_hit(void)
     }
     hero_act_start(0x1F, RICHTER_ACTS);
     hero.on_stairs = 0;
-    play_sound(0x63);
+    richter_says(SAYS_THROWN);
     richter_hit_does_more();
 }
 
@@ -178,7 +179,7 @@ void richter_hit_on_stairs(void)
 
 void richter_cries_out(void)
 {
-    if (!(obj.hit_by[HERO] & (HIT_PETRIFIES | HIT_SLOWS))) play_sound(0x62);
+    if (!(obj.hit_by[HERO] & (HIT_PETRIFIES | HIT_SLOWS))) richter_says(SAYS_HURT);
     richter_hit_does_more();
 }
 

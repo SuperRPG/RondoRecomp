@@ -562,7 +562,7 @@ which equals Rondo's), and the walk animation's frame timer gets an extra step o
 of 6. The game's own movement code then handles walls, stairs and the camera.
 
 Heroes from Symphony of the Night (`symphony.c`, `symphony_disc.c`, `symphony_moves.c`, `symphony_richter.c`,
-`symphony_maria.c`, `symphony_alucard.c`, `symphony_page.c`; Gameplay page, each off by default, off in hardcore mode and
+`symphony_maria.c`, `symphony_alucard.c`, `symphony_voice.c`, `symphony_page.c`; Gameplay page, each off by default, off in hardcore mode and
 with the original code): Richter, Maria and Alucard as there, as more heroes to choose. In the code they are the guests.
 
 - The pictures: `symphony_read_disc` opens the player's image of that disc (the PlayStation's American version or the
@@ -594,6 +594,13 @@ with the original code): Richter, Maria and Alucard as there, as more heroes to 
   on stairs, get his colors the same way (`VDC_ATTR_RECOLORED`). The shadows are the same pictures again, dimmer and behind
   all sprites (`vdc_shade`).
   Pictures made of light are added to what is behind them.
+- Their voices: `symphony_read_disc` puts them behind the pictures in the hero's file, as 16-bit samples. On the Saturn
+  they are in the hero's tone bank (`SD/SD_LIH.CRT`, `SD_MARI.CRT`, `SD_ALK.CRT`) and, the longer ones, in a file of raw
+  bytes (`SDD1.PCM`, `SDE7.PCM`, `SDD0.PCM`), in Japanese; on the American PlayStation disc in `VAB/SD_RIH` and `SD_ALK`,
+  in English. A disc whose sound files are others still gives the pictures. Where the game's Richter speaks (hit, thrown,
+  killed, item crash, chosen on a file's page) `richter_says` (`guests.c`) asks `guest_says` first; the moves call
+  `sy_says` and `sy_grunts`. `symphony_voice_mix` lays them over the game's sound at the loudness of its own voices. The
+  game's RAM and its dice know nothing of it, and without voices in the file (2.0 wrote it so) its Richter is heard.
 - What the moves need to know goes with save states and rewinding (`pce_add_state_extra`); states from before still load.
   A state is from the middle of a frame, whose rest is played as it is loaded: `pce_state_tell` has the right hero in
   place before that.

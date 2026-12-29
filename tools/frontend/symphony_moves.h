@@ -102,6 +102,11 @@ void sy_forget_command(int n);
 bool sy_on_ground(int slope);
 bool sy_comes_down(void);
 bool sy_hits_ceiling(int free);
+/* symphony_voice.c: the hero says that (enum SymphonyVoice), or, with a blow, a grunt or nothing; and what a guest says
+ * where the game's Richter would speak (view.h) */
+void sy_says(int what);
+void sy_grunts(void);
+bool symphony_guest_says(int guest, u8 what);
 /* The game counts a jump two frames after it was pressed, they at once. */
 static inline bool sy_taps_jump(void) { return me.taps & I; }
 

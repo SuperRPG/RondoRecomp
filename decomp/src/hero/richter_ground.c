@@ -169,6 +169,7 @@ void richter_strike_starts(u8 act)
 {
     hero_act_start(act, RICHTER_ACTS);
     obj.step[HERO] = STRIKES;
+    guest_speaks(SAYS_NOTHING);
     if (hero.attack == 0) {
         richter_whip_clear();
         obj.kind[WHIP_SLOT] = 1;

@@ -68,15 +68,17 @@ bool symphony_load(int hero, const char *dir)
     if (ok && hero == SY_RICHTER && !memcmp(magic, SYMPHONY_MAGIC_2_0, sizeof magic)) ok = read_2_0(f, &k);
     else ok = ok && !memcmp(magic, SYMPHONY_MAGIC, sizeof magic) && fread(&k, sizeof k, 1, f) == 1 && k.hero == (uint32_t)hero;
     ok = ok && k.pixels > 0 && k.pixels <= SYMPHONY_ROOM && (px = malloc(k.pixels)) && fread(px, 1, k.pixels, f) == k.pixels;
-    fclose(f);
     for (int n = 0; ok && n < PICTURES; n++)
         ok = k.frame[n].w <= LONGEST && k.frame[n].h <= LONGEST && k.frame[n].set < SYMPHONY_SETS &&
              (uint64_t)k.frame[n].at + (uint32_t)k.frame[n].w * k.frame[n].h <= k.pixels;
     for (int a = 0; ok && a < SYMPHONY_ACTS; a++) ok = act_is_whole(k.act[a]);
     if (!ok) {
+        fclose(f);
         free(px);
         return false;
     }
+    symphony_voices_load(hero, f);
+    fclose(f);
     vdc_set_paint(NULL);
     free(heroes[hero].pixels);
     heroes[hero].kept = k;
@@ -177,6 +179,7 @@ static unsigned ready_last;          /* symphony_frame's */
 static bool run_last;
 static void state_is_back(Pce *p)
 {
+    symphony_quiet();
     symphony_state_loaded(p);
     symphony_frame(p, ready_last, run_last);
 }
