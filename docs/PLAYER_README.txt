@@ -9,7 +9,8 @@ What you need
 -------------
 Your disc image: the .cue file together with the track files it lists (.bin, .img, .iso
 and/or .wav), either zipped (the files may be inside a folder in the zip; a .7z works
-too) or unzipped in a folder of their own. A .chd (made with chdman) works as well, and
+too) or unzipped in a folder of their own. Audio tracks in MP3, Ogg Vorbis or FLAC work
+too: Setup turns them into CD audio. A .chd (made with chdman) works as well, and
 the game plays it as it is: it takes about half the space of the unpacked tracks.
 Either disc works: the original Japanese release (Akumajou Dracula X: Chi no Rondo) or
 the English fan translation. With both, you can switch languages in the game.

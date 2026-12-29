@@ -290,6 +290,16 @@ every data sector from `INDEX 01` on, except how the first 75 pregap sectors and
 sector of each data track are framed (zeros in the Redump image, empty Mode 1 sectors in
 trurip's), which the game never reads.
 
+### Audio tracks that aren't CD audio
+
+Some copies of the disc, the translated one's above all, come with MP3, Ogg Vorbis or FLAC tracks, WAVs of another
+rate, or samples with their bytes swapped (`MOTOROLA`, or cdrdao's `BINARY`). The game reads its audio tracks as CD
+audio, and as that they are loud noise (up to 1.6 it played them so). Setup turns them into CD audio in its own copy of the disc
+(`tools/setup/tracks.c`: `NAME.cd.bin` next to the file, and the cue sheet names it), as it imports a disc and on every
+rebuild, so an update mends an older install. What a file is goes by its first bytes; swapped samples show in how far apart
+neighboring ones are. A disc opened without Setup plays compressed tracks as silence and `MOTOROLA` ones as they should be
+(`disc_audio_kind`).
+
 ## Virtual Console
 
 Setup also imports Rondo of Blood from the Wii's and the Wii U's Virtual Console

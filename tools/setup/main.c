@@ -39,6 +39,7 @@
 #include "../frontend/child.h"
 #include "portable.h"
 #include "setup.h"
+#include "tracks.h"
 #include "vc.h"
 #include "zip.h"
 
@@ -949,6 +950,12 @@ int setup_main(int argc, char **argv)
         if (kind == DISC_INVALID) { snprintf(g_err, sizeof g_err, "%s is not a readable PC Engine CD image", game_cue); return fail("checking the disc"); }
         say("  %s (fingerprint %016llX)\n", kind == DISC_RONDO ? "Castlevania: Rondo of Blood" : "unknown release",
                (unsigned long long)fp);
+        /* (a disc installed by a Setup that took its audio tracks as they were) */
+        for (int i = 0; i < 2; i++) {
+            char installed[1200];
+            if (installed_cue(game, i ? "ja" : "en", installed, sizeof installed) && ends_with(installed, ".cue") && !tracks_to_cd_audio(installed))
+                say("  %s\n", g_err);
+        }
     } else {
         say("RondoRecomp Setup " SETUP_VERSION "\n\n[1/4] Importing %s\n", input);
         SDL_PathInfo info;
@@ -1035,6 +1042,7 @@ int setup_main(int argc, char **argv)
                        "use --allow-unknown to try it anyway", (unsigned long long)fp);
             return fail("checking the disc");
         }
+        if (ends_with(cue, ".cue") && !tracks_to_cd_audio(cue)) { remove_tree(stage); return fail("importing"); }
         DiscLanguage lang = discid_language(cue);
         if (lang == DISC_LANG_UNKNOWN) lang = DISC_LANG_EN;
         say("  %s, %s (fingerprint %016llX)\n", kind == DISC_RONDO ? "Castlevania: Rondo of Blood" : "unknown release",

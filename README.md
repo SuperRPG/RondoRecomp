@@ -125,7 +125,7 @@ Ideas and feature requests go on [Discussions > Feature Requests](https://github
 ## Game Versions Supported
 RondoRecomp works with four releases of *Rondo of Blood*:
 
-PC Engine disc images (a .cue file plus its track files: .bin, .img, .iso and/or .wav; zipped, 7z'd or in a folder), or a .chd made with chdman
+PC Engine disc images (a .cue file plus its track files: .bin, .img, .iso and/or .wav, audio tracks also .mp3, .ogg or .flac; zipped, 7z'd or in a folder), or a .chd made with chdman
 - The original Japanese release, Akumajou Dracula X: Chi no Rondo, for the PC Engine Super CD-ROM².
 - The English fan translation of that disc, which has English voices. Both the 2012 version and the 2024 redump-style version work. For the Japanese voices with English subtitles, play the Japanese disc.
 
