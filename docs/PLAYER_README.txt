@@ -1,9 +1,9 @@
 RondoRecomp
 ===========
 
-Turns your own copy of Castlevania: Rondo of Blood (PC Engine Super CD-ROM2) into a
-native Windows, Linux (the Steam Deck too) or macOS program. No game files are included:
-you provide your own disc image.
+A port of Castlevania: Rondo of Blood (PC Engine Super CD-ROM2) to Windows, Linux (the
+Steam Deck too) and macOS, built on a decompilation of the game. No graphics, sound or
+levels are included: you provide your own disc image.
 
 What you need
 -------------
@@ -19,14 +19,12 @@ Japanese game) and the Wii U's title (WUP, the English translation).
 
 How to use it
 -------------
-1. Unpack this folder anywhere you can write to (not Program Files). Unpack all of it: Setup
-   needs every file in the zig folder (about 21,000 of them) to build the game.
+1. Unpack this folder, all of it, anywhere you can write to (not Program Files).
 2. Run "RondoRecomp Setup.exe". For a zipped disc image click "Disc zip..." and pick the
    zip (or the .cue or .chd file); for an unzipped one click "Disc folder..." and pick the
    folder the .cue file is in (subfolders are searched too).
-3. Setup checks the disc, extracts it to the game folder, recompiles the game's code
-   into native code and builds rondo.exe in this folder. This takes about a minute
-   (the first build prepares the bundled C compiler's runtime once).
+3. Setup checks the disc and copies it to the game folder: a few seconds, up to a minute
+   for a zip.
 4. Click Play. From then on, start rondo.exe directly.
 To add the other language, run Setup again and choose that disc: it is installed
 next to the first (game\en and game\ja) instead of replacing it.
@@ -35,8 +33,8 @@ Linux and Steam Deck
 --------------------
 The Linux download is a single file, RondoRecomp-<version>-x86_64.AppImage. It needs a
 64-bit PC with glibc 2.35 or newer: SteamOS 3 on the Steam Deck, Ubuntu 22.04, Debian 12,
-Fedora 36, Arch, or later. Run it: the first time, Setup opens; once the game is built, the
-AppImage starts the game. Setup keeps the game it builds, and your disc's files, in
+Fedora 36, Arch, or later. Run it: the first time, Setup opens; once it has your disc, the
+AppImage starts the game. Setup keeps your disc's files, and the game next to them, in
 ~/.local/share/RondoRecomp/install (the folder RONDO_HOME names, if you set it). To open
 Setup again, run the AppImage with --setup.
 
@@ -61,7 +59,7 @@ zip..." (Setup then says so): add discs in Desktop Mode.
 macOS
 -----
 The Mac download is RondoRecomp-<version>-macos-arm64.zip, which holds RondoRecomp.app. It
-needs a Mac with Apple silicon (M1 or newer) and macOS 15 Sequoia or newer.
+needs a Mac with Apple silicon (M1 or newer) and macOS 11 Big Sur or newer.
 1. Unzip it (Safari does this for you) and move RondoRecomp.app to Applications.
 2. Open it. RondoRecomp is not notarized by Apple, so the first time macOS says it cannot
    check it: click Done, open System Settings, Privacy & Security, scroll down to
@@ -69,8 +67,8 @@ needs a Mac with Apple silicon (M1 or newer) and macOS 15 Sequoia or newer.
    You only do this once.
 3. Setup opens. Click "Disc zip..." and pick your zip (or the .cue or .chd file), or "Disc
    folder..." for an unzipped image, and wait until it says Done. Click Play.
-From then on, opening RondoRecomp starts the game. Setup keeps the game it builds, and
-your disc's files, in ~/Library/Application Support/RondoRecomp/install; your settings and
+From then on, opening RondoRecomp starts the game. Setup keeps your disc's files, and the
+game next to them, in ~/Library/Application Support/RondoRecomp/install; your settings and
 saves are in ~/Library/Application Support/RondoRecomp/RondoRecomp. To add the other disc
 later, choose Setup on the game's start screen. Updates replace RondoRecomp.app where it is,
 so keep it in Applications (an app opened straight from Downloads cannot be updated).
@@ -131,14 +129,11 @@ Updates
 When the game starts it asks GitHub (github.com/gminustwo/RondoRecomp) whether there is a
 newer version. If there is, the start screen says so under the title and beside Updates.
 The Updates page shows what is new; "Download and install" does the rest:
-1. Setup downloads the new version for your system. On Windows that is usually a few MB:
-   the compiler is only downloaded again when a new version needs a different one. On
-   Linux it is the new AppImage. The download is checked against the SHA-256 checksum
-   GitHub publishes for it.
+1. Setup downloads the new version for your system, a few MB. The download is checked
+   against the SHA-256 checksum GitHub publishes for it.
 2. On Windows, its files take the place of the old ones next to the game. Your disc
    images, saves, save states and options are not touched.
-3. Setup rebuilds the game from the new version (about a minute; a few on a Steam Deck),
-   and the game restarts as the new version. The Updates page shows how far it has got:
+3. The game restarts as the new version. The Updates page shows how far it has got:
    a bar for the whole update, the step it is on and the time so far. On Linux, the new AppImage then takes the
    old one's place, under the same name, so Steam keeps finding it.
 If anything goes wrong, the old version is put back and the page says what happened.
@@ -236,7 +231,7 @@ rondo.exe opens on a start screen; the game itself starts only when you choose P
 (START, Enter, A, or a click; it goes on to the game's title screen, past the logo and
 intro, unless Skip cinematics is Never). The menu also has the language, loading a save
 state, the option pages below, Updates (see Updates above), Setup (to add the other
-language's disc or rebuild; rondo.exe closes so Setup can rebuild it), Buy Me a Coffee
+language's disc; rondo.exe closes), Buy Me a Coffee
 (the developer's support page, buymeacoffee.com/rengar, in your web browser) and Quit. Controller, keyboard and mouse all
 work; the line at the bottom of the menu says what the selected item does. Menu, Start
 screen comes back to it. Gameplay, Start screen at launch: Off goes straight into the
@@ -332,10 +327,6 @@ Gameplay   Skip cinematics: Press START, Automatically, or Never. During the log
            from his hand; the d-pad swings it around (it still hurts what it touches) and
            letting go of Attack ends it. Ideas from Pizzano's Super Rondo of Blood hack,
            made anew for RondoRecomp (none of the hack is used)
-           Decompiled code (on by default): the game runs on the port's own source code,
-           a decompilation of it. Off, it runs on code recompiled from your disc;
-           widescreen then ends at 16:9, and most story scenes are 4:3. In
-           RetroAchievements hardcore mode it is always off
            Reduce slowdown (off by default): busy scenes (lots of enemies, Death's
            scythes) no longer slow down: the game gets extra CPU time each frame. Not in
            RetroAchievements hardcore mode
@@ -345,8 +336,7 @@ Gameplay   Skip cinematics: Press START, Automatically, or Never. During the log
            Not in RetroAchievements hardcore mode
            Symphony's Richter (off by default): a third hero at PLAYER SELECT and PLAYER
            CHANGE, Richter as he looks and moves in Symphony of the Night (see Symphony's
-           Richter above). Not in RetroAchievements hardcore
-           mode, and only with Decompiled code on
+           Richter above). Not in RetroAchievements hardcore mode
            Run (on by default): holding the Run control (LB / S) runs, as in Symphony of
            the Night (see Controls above); off, it does nothing
            Double tap to run (off by default): left or right tapped, then pressed again
@@ -376,7 +366,7 @@ on both sides, as much as your screen is wide (16:9, 21:9 or 32:9), nothing stre
 background, enemies, items and weather (Stage 2's rain falls across the whole picture), with
 the score display moved to the left edge. Enemies and scenery come to life beyond the wider
 picture's edges, so they come in from out of sight; enemies walking in from there reach you
-a moment later. With Gameplay > Decompiled code off, it ends at 16:9.
+a moment later.
 Rooms the camera does not scroll through sideways (vertical shafts, boss rooms) keep the
 4:3 picture, with the room mirrored at its sides (Video > Room sides). The logo, the opening,
 the story scenes and both endings fill the wide picture: patterns such as skies and walls go
@@ -405,7 +395,7 @@ Your own icon (Windows)
 -----------------------
 RondoRecomp includes no game artwork. To give rondo.exe an icon, put an image named
 icon.png (up to 256 x 256 pixels) or icon.ico next to "RondoRecomp Setup.exe" and run
-Setup (or Rebuild); it is built into rondo.exe and shows on its window and taskbar button.
+Setup (or Repair); it is put into rondo.exe and shows on its window and taskbar button.
 On Linux and the Steam Deck, Steam's Properties for the game set its pictures instead.
 
 Rewind plays the game backwards while held (faster after 3 seconds) and continues from
@@ -460,7 +450,7 @@ to %APPDATA%\RondoRecomp\RondoRecomp (replacing what is there) and keeps the fol
 renamed user.old. Making the user folder yourself does the same as ticking the box (copy
 settings.ini, bram.bin, bram-ja.bin and the states folder into it to bring yours along).
 Updates leave the user folder alone. On Linux the user folder is next to the AppImage; it
-holds your options, saves and states, while the game Setup builds stays in
+holds your options, saves and states, while the game and your disc's files stay in
 ~/.local/share/RondoRecomp/install. RONDORECOMP_PROFILE, if set, still comes first.
 
 4:3 screens (arcade cabinets)
@@ -485,20 +475,20 @@ with whichever disc Setup installed (the language chosen in the menu, if both ar
 Language switches and restarts the game; if that language's disc is not installed, it asks
 for its .cue (or .chd) file once and remembers it. The Japanese story text uses the System Card's
 kanji font, which RondoRecomp supplies (Shinonome, a public-domain bitmap font), so no
-System Card image is needed. Both discs run the same recompiled code.
+System Card image is needed.
 
-Rebuild
--------
-rondo.exe notes any game code it had to run without recompiled code in misses.txt.
-"Rebuild" in Setup recompiles again including that code. rondo.log shows how much ran
-natively in the last session.
+Repair
+------
+"Repair" in Setup's window checks the installed disc again, puts the game's program in
+place again, with your own icon, and removes what versions up to 1.6 left: they built the
+game on your PC and kept a compiler for it (the sdk and zig folders).
 
 Command line
 ------------
 rondo_setup.exe <disc.zip | disc.7z | disc.cue | disc.chd | folder | game.wad> [--keys <file>]
                                           the same steps without a window (--keys: the
                                           key file for a Virtual Console release)
-rondo_setup.exe --rebuild                 recompile again with misses.txt
+rondo_setup.exe --rebuild                 the same as Repair
 rondo_setup.exe --update                  install the latest version from GitHub (--check:
                                           only say whether there is one)
 rondo_setup.exe --portable on|off         portable mode on or off, as Setup's checkbox

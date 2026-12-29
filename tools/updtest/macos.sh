@@ -4,15 +4,18 @@
 # Setup's Play (one process throughout), then an update by the game itself (--autotest-update)
 # from a local server offering the same release zip as a newer release: the app is replaced
 # and the new game's --autotest runs. Work files in $T (default ~/apptest-mac).
+# FROM=<a zip>: the installation is that one's, an older release's. (open -g: in the background.)
 #   DISC=<.chd or .cue of your disc> tools/updtest/macos.sh
 set -u
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
 VER=$(sed -n 's/^#define RONDO_VERSION "\(.*\)"/\1/p' "$REPO/tools/frontend/programs.h")
 ZIP=RondoRecomp-$VER-macos-arm64.zip
 T=${T:-$HOME/apptest-mac}
+FROM=${FROM:-$REPO/dist/$ZIP}
+PORT=${PORT:-8767}
 DISC=${DISC:?DISC=<your disc .chd or .cue>}
 rm -rf "$T" && mkdir -p "$T/srv" "$T/shots" "$T/home/user" && cd "$T" || exit 1
-cp "$REPO/dist/$ZIP" srv/ && ditto -x -k "srv/$ZIP" . || exit 1
+cp "$REPO/dist/$ZIP" srv/ && ditto -x -k "$FROM" . || exit 1
 APP=$T/RondoRecomp.app
 export RONDO_HOME=$T/home/
 waitgone() { for _ in $(seq 1 450); do pgrep -f "$T/home/rondo|$APP/" >/dev/null || return 0; sleep 2; done; echo "STILL RUNNING"; }
@@ -24,7 +27,7 @@ tr '\r' '\n' < setup.log | grep -v '^\s*$' | tail -2
 echo "version stamp: $(cat home/build/version.txt 2>/dev/null)"
 
 rm -f home/setup_autotest.log home/rondo.log
-open --env RONDO_HOME="$RONDO_HOME" "$APP" --args --autotest-setup && sleep 3 && waitgone
+open -g --env RONDO_HOME="$RONDO_HOME" "$APP" --args --autotest-setup && sleep 3 && waitgone
 echo "== app -> game -> Setup -> game:"
 cat home/setup_autotest.log 2>/dev/null || echo "NO setup_autotest.log"
 grep -E "^process|^version|^frames:|^instructions|decompiled" home/rondo.log 2>/dev/null || echo "THE GAME DID NOT COME BACK"
@@ -39,15 +42,15 @@ cat > srv/latest.json <<EOF
  "draft": false, "prerelease": false,
  "body": "## New in $VER\n\n- **The macOS updater test.** Nothing else.\n",
  "assets": [{"name": "$ZIP", "size": $SIZE, "digest": "sha256:$SUM",
-             "browser_download_url": "http://127.0.0.1:8767/$ZIP"}]}
+             "browser_download_url": "http://127.0.0.1:$PORT/$ZIP"}]}
 EOF
-python3 -m http.server 8767 --bind 127.0.0.1 --directory srv > server.log 2>&1 &
+python3 -m http.server $PORT --bind 127.0.0.1 --directory srv > server.log 2>&1 &
 SERVER=$!
 sleep 1
 INODE=$(stat -f %i "$APP")
 rm -f home/rondo.log
 START=$(date +%s)
-open --env RONDO_HOME="$RONDO_HOME" --env RONDO_UPDATE_URL=http://127.0.0.1:8767/latest.json \
+open -g --env RONDO_HOME="$RONDO_HOME" --env RONDO_UPDATE_URL=http://127.0.0.1:$PORT/latest.json \
     --env RONDO_UPDATE_FROM=0.1 "$APP" --args --autotest-update "$T/shots" && sleep 3 && waitgone
 echo "== update through the game: after $(( $(date +%s) - START ))s"
 kill $SERVER
@@ -57,5 +60,6 @@ grep -E "^version|^frames:|^instructions|decompiled|autotest" home/rondo.log
 [ "$(stat -f %i "$APP")" != "$INODE" ] && echo "the app was replaced" || echo "THE APP WAS NOT REPLACED"
 codesign --verify --deep --strict "$APP" && echo "its signature checks out" || echo "ITS SIGNATURE DOES NOT CHECK OUT"
 ls -d "$APP.new" "$APP.old" 2>/dev/null && echo "LEFT BEHIND"
+ls -d home/sdk home/zig home/build/gen home/misses.txt 2>/dev/null && echo "THE OLD BUILDER LEFT"
 ls home/update 2>/dev/null && echo "home/update LEFT BEHIND"
 true

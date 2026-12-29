@@ -10,16 +10,15 @@ written again as C you can read, change and build ([decomp/](decomp/README.md)).
 **No copyrighted assets are included. You need your own copy of the game.** Setup reads everything else (graphics, sound,
 levels) from it.
 
-What runs: with the Japanese disc and with the English patch alike, the whole game runs on the decompiled code, from the
-logo to the credits. Code that Setup recompiles from your disc still runs a small part: the ends of interrupts, and functions
-that wait for the next screen in their middle (the game's outermost loops are such). With **Gameplay > Decompiled code** off,
-or in RetroAchievements' hardcore mode, all of the game is recompiled code.
+What runs: with the Japanese disc and with the English patch alike, the whole game is the decompiled code, from the logo to
+the credits. Nothing is recompiled from your disc any more: the release has the game ready, and Setup only checks your disc
+and copies it. The HuC6280 interpreter is still in it for one thing: a save state made by an older version may be in the
+middle of a frame of the original's code, and the interpreter ends that frame.
 
 ## Widescreen: 16:9, 21:9 and 32:9
 
 Video > Widescreen holds the widescreen options, each with a help line at the bottom of the menu. The decompiled game knows
-how wide the picture is: the camera, the enemies, the weapons and the backgrounds go by it, and nothing is stretched. On the
-recompiled code (above) it ends at 16:9.
+how wide the picture is: the camera, the enemies, the weapons and the backgrounds go by it, and nothing is stretched.
 
 - **Widescreen** (off by default): shows more of the level on each side, as much as your screen
   is wide: with the TV's 4:3 pixels, 42 game pixels a side at 16:9, 99 on a 21:9 screen
@@ -186,13 +185,9 @@ Findings so far: [docs/findings.md](docs/findings.md).
 
 - **Decompilation:** every function of the game that was found, 4,958 of them, is written in C and compared with the original
   in recorded play. See [decomp/README.md](decomp/README.md).
-- **Static recompiler:** Setup recompiles the game's code from the player's disc into C and
-  builds a native `rondo.exe` with a bundled Zig compiler. On a 20,000-frame run through
-  Stage 0, 99.3% of CPU cycles run natively; 402,593 native chunk executions were checked
-  against the interpreter with no differences. See [docs/recompiler.md](docs/recompiler.md).
-- **Runtime:** HuC6280 interpreter (253/256 opcodes pass every SingleStepTests case), PC Engine
-  video, sound (PSG effects, ADPCM voices, CD audio), backup RAM saves, save states, rewind,
-  and the System Card functions the game uses, reimplemented in C (no BIOS needed).
+- **Runtime:** PC Engine video, sound (PSG effects, ADPCM voices, CD audio), backup RAM saves, save states, rewind,
+  the System Card functions the game uses, reimplemented in C (no BIOS needed), and a HuC6280 interpreter (253/256
+  opcodes pass every SingleStepTests case) for older versions' save states and to compare the C with.
 - A gothic start screen (a candlelit town at night under a pale moon) and menus in arched
   gold-and-umber frames with blackletter titles, with controller, keyboard and mouse.
 - An in-game menu (F1 / Back): video modes for 4K, 16:9 and ultrawide screens (4:3 with
@@ -210,12 +205,12 @@ Findings so far: [docs/findings.md](docs/findings.md).
   from the Prologue on). See [docs/runtime.md](docs/runtime.md).
 - [RetroAchievements](https://retroachievements.org/game/4855): achievements, leaderboards and
   hardcore mode through RetroAchievements' own client library (rcheevos), for both discs.
-  RetroAchievements hasn't recognised Rondo Recomp for hardcore yet. Until it does, its server
+  RetroAchievements hasn't recognized Rondo Recomp for hardcore yet. Until it does, its server
   records unlocks as softcore, doesn't keep leaderboard entries, and shows a "Warning: Unknown
   Emulator" notice when the game starts. The game then says "softcore only".
 - Windows and Linux (x86-64, glibc 2.35 or newer: the Steam Deck, Ubuntu 22.04, Debian 12,
-  Fedora 36, Arch and later), and macOS (Apple silicon, macOS 15 Sequoia or newer: an app
-  that builds the game in `~/Library/Application Support/RondoRecomp`; see
+  Fedora 36, Arch and later), and macOS (Apple silicon, macOS 11 Big Sur or newer: an app
+  that keeps your disc in `~/Library/Application Support/RondoRecomp`; see
   [docs/distribution.md](docs/distribution.md#macos)).
 - Setup takes the disc image zipped, as a 7z, unzipped or as a `.chd` (MAME's compressed CD
   format, which the game reads as it is: about half the space; see
@@ -225,7 +220,7 @@ Findings so far: [docs/findings.md](docs/findings.md).
   [docs/distribution.md](docs/distribution.md#virtual-console).
 - Updates from the game itself: the start screen says when a new release is out, and its
   Updates page downloads it (a few MB on Windows, the new AppImage on Linux), checks it,
-  installs it, rebuilds the game and restarts it. See [docs/distribution.md](docs/distribution.md#updates).
+  installs it and restarts the game. See [docs/distribution.md](docs/distribution.md#updates).
 
 ## For players
 
@@ -242,14 +237,12 @@ and press Play: it runs Setup for you, and again after each update.
 ## Layout
 
 - `decomp/` the decompiled game (`src/`, `include/`), its bindings to the port (`port/`) and the tools that check it
-- `runtime/cpu/` HuC6280 interpreter and shared instruction semantics
+- `runtime/cpu/` HuC6280 interpreter
 - `runtime/pce/` PC Engine system, video, disc (cue sheets, and .chd images read in place), backup RAM, System Card replacement
-- `runtime/recomp/` native-code dispatch and verification
 - `tests/` conformance test runners
 - `tools/pce/` platform code: disc access, HuC6280 decoder, System Card table, banked code explorer
 - `tools/rondo/` game-specific formats (overlay loader)
-- `tools/setup/` Setup (command line and window): zip, 7z and .chd import, disc check, recompile, build with zig cc
-- `tools/recomp/` code generator and capture script
+- `tools/setup/` Setup (command line and window): zip, 7z and .chd import, disc check, the game put in place
 - `tools/frontend/` windowed frontend (SDL3)
 - `docs/` notes
 - `work/` local output and test data (ignored)

@@ -67,5 +67,5 @@ grep -E "^version|^frames:|^instructions|decompiled|autotest" home/rondo.log
 cmp -s $APP srv/$APP && echo "it is the release's AppImage" || echo "IT IS NOT THE RELEASE'S APPIMAGE"
 [ -x $APP ] && echo "executable" || echo "NOT EXECUTABLE"
 ls $APP.new 2>/dev/null && echo ".new LEFT BEHIND"
-ls -d home/sdk home/zig home/build/gen home/misses.txt 2>/dev/null && echo "THE OLD BUILDER LEFT" || echo "nothing of an old builder left"
+[ -n "$(ls -d home/sdk home/zig home/build/gen home/misses.txt 2>/dev/null)" ] && echo "THE OLD BUILDER LEFT" || echo "nothing of an old builder left"
 mount | grep -c "\.mount_Rondo" | sed 's/^/AppImage mounts left: /'

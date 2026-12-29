@@ -1,9 +1,9 @@
 # Runtime
 
-The native runtime is written in C11 and built with CMake. It will host recompiled game
-code next to an interpreter fallback and the PC Engine hardware (VDC, VCE, PSG, timer,
-interrupt controller, CD-ROM, ADPCM) plus high-level replacements for the System Card
-calls the game uses.
+The runtime is written in C11 and built with CMake. It is what the decompiled game (`decomp/`) runs on: the PC Engine
+hardware (VDC, VCE, PSG, timer, interrupt controller, CD-ROM, ADPCM) plus high-level replacements for the System Card
+calls the game uses. A HuC6280 interpreter ends the frames of older versions' save states, and runs the original to
+compare the C with.
 
 ## Building
 
@@ -28,7 +28,7 @@ Validated against [SingleStepTests/huc6280](https://github.com/SingleStepTests/h
 Result: **253/256 opcodes pass every test; 639,592/640,000 tests overall (99.94%).**
 Registers, flags, MPRs, all recorded RAM and total cycle counts are checked.
 
-Behaviours the tests pinned down:
+Behaviors the tests pinned down:
 
 - ST0/ST1/ST2 take 4 cycles
 - TSB/TRB set N and V from the operand before modification
@@ -115,8 +115,8 @@ Japanese disc draws its attract-mode story with it (12x12), the English translat
   up to that moment before applying them. CD audio is mixed in at output (`pce_audio_render`).
 - **Pitch.** A line of the emulation ends after the code that crosses its end and the next
   line starts from there, so a frame runs over the nominal 263 x 1365 master cycles
-  (`rondo_headless` prints the average): 0.5% on the interpreter, 0.7-4.5% with recompiled
-  code, whose regions run on further, most in busy scenes. Sound made for all of it was
+  (`rondo_headless` prints the average): 0.5% on the interpreter, 0.7-4.5% with the recompiled
+  code of versions up to 1.6, whose regions ran on further, most in busy scenes. Sound made for all of it was
   squeezed into the frame's output (0.11.1 to 1.5.1), so the chip music, the sound effects
   and the voices came out 13-77 cents sharp, by a different amount from scene to scene
   (issues #8 and #20). `pce_run_frame` now holds the sound clock for each line's overrun
@@ -172,8 +172,7 @@ Nyquist). `rondo_headless --music DIR` plays them in a `--wav` recording.
 
 - A snapshot is the whole emulated machine (`Pce`) with host-side fields zeroed: disc handles,
   memory-map pointers, framebuffer, audio output queue, diagnostics, input. Restoring keeps the
-  live host fields and invalidates the recompiler's cached code checks (they are keyed by the
-  per-bank write counters a restore rolls back).
+  live host fields.
 - Save-state files: header (format, state size, disc fingerprint) + the snapshot, delta-coded
   against zeros (about 380 KB). States from another disc or another build are refused.
 - Rewind: after each frame, the XOR difference to the previous snapshot is stored as zero-run /
@@ -280,16 +279,16 @@ on the screen's refresh, so it never tears; the timer still sets the pace, so on
 screen about one frame in 350 is shown twice. Test runs turn it off to run uncapped.
 `rondo.log` records the renderer and whether VSync is on.
 
-The decompiled game (`decomp/`; Gameplay > Decompiled code, on by default, off in hardcore
-mode). `pce_set_native` hands every point the recompiled code would be entered at to
-`decomp_call` (`decomp/src/port.c`), which runs the function that begins there in C, if the
-memory holds the code that function stands for (`decomp/port/bindings.c`: address, length and
-sum), and says how many cycles the original took for it (`decomp/config/time.tsv`: a number a
-call and one for each access to memory, measured), so busy scenes slow down where they did;
-Reduce slowdown leaves that out. That goes for all of the game. What stays recompiled are the
-functions that may wait for the next screen in their middle (`FN_WAITS`) and the ends of
-interrupts (`FN_RTI`); what C has done is in the same memory, so save states and rewinding work
-across both.
+The decompiled game (`decomp/`, `decomp/src/runtime.c`) is a program with a stack of its own (`runtime/util/coroutine.c`).
+`pce_run_frame` lets it go on until it has used the time of a line or waits for the next screen; the interrupts are
+functions that run in between. The game finds much of what it calls in tables on the disc, by address;
+`decomp/port/bindings.c` says which function an address is, by what code is loaded there (address, length and a sum).
+Each function takes the time the original took (`decomp/config/time.tsv`: a number a call and one for each access to
+memory, measured), so busy scenes slow down where they did; Reduce slowdown leaves that out.
+
+A save state is made where the program rests, between frames, and is the same memory as ever. Older versions' states may be
+in the middle of a frame: the interpreter runs the original's code to that frame's end, and the C goes on from there.
+`rondo.log` has the number of instructions it ran, and code it met that isn't decompiled (none so far).
 
 Widescreen on the decompiled game (`widescreen.c`, `level.c`, `decomp/include/view.h`). Each
 time the game has moved its camera, `widescreen.c` works out which part of the room the
@@ -355,7 +354,7 @@ disc as it goes):
   across the wider picture and the original 256 pixels show what they did (but for a drop
   crossing the left edge). The host marks objects fixed to the screen, not the HUD, on it
   and moving (a banner or a generator does not). Checked over 600 frames of the rain:
-  game RAM unchanged, interpreter and recompiled pictures identical.
+  game RAM unchanged.
 - The HUD (slots $57, $56) is moved to the left edge of the widened picture (from anywhere
   widescreen could have put it, so a save state from another session is put right). Its
   sprites are built during a frame and shown with the next, whose picture is shifted for the
@@ -422,7 +421,7 @@ disc as it goes):
   176 px left), so with square pixels the 140 px on the open side are there from the first
   frame. Off, everything is as before (frames identical). `rondo_headless --wide-edges`
   turns it on and prints each change of the shift. The stage title letters (slots $54-$55)
-  stay centred on the game's 256 pixels, so they sit left of centre while the picture is
+  stay centered on the game's 256 pixels, so they sit left of center while the picture is
   shifted at a level's start.
 - Wide menus (Video > Wide menus, on by default; `Wide.menus`), states $03 / $04 (title,
   file select): the menus' map holds nothing of theirs past the 256 pixels (filler tile
@@ -450,7 +449,7 @@ disc as it goes):
   there (up to 8 in all). They hold no picture of the game's: each side
   pixel (columns 0-69, 326-395 of rows 0-224) is a palette entry (R = low 8 bits, G bit 0 =
   bit 8; alpha 0 = none), drawn with what that entry held when the line beside it was drawn
-  (`vdc_line_palette`, taken every 16 lines: the lightning changes colours while the picture is
+  (`vdc_line_palette`, taken every 16 lines: the lightning changes colors while the picture is
   drawn), so the art follows the fades, the clouds' shimmer and the lightning as
   the game's pixels do; rows 225-227 hold 'R' 'S' '1' and the screen's 28 x 32 map entries
   (`titleart_layout`: each tile row's middle line's map row and first column). A frame is the
@@ -460,10 +459,9 @@ disc as it goes):
   The screen's first column, a shade darker, is drawn as the next. The files are made by a
   converter from art generated around a template: `rondo_headless --dump-layout FRAME:FILE`
   writes the screen's map entries and each background pixel's palette entry for it, and
-  each side colour (snapped to the screen's own) becomes the entry the screen's own edge uses
-  it for, nearest row first (the same colour can be in two palettes, only one of which flashes).
-  `rondo_headless --title-art FILE` (the file's pixels, raw ARGB) writes shots with it. The
-  Setup SDK's source list (`tools/make_sdk.cmake`) has `titleart.c`. Past the art's 70 columns
+  each side color (snapped to the screen's own) becomes the entry the screen's own edge uses
+  it for, nearest row first (the same color can be in two palettes, only one of which flashes).
+  `rondo_headless --title-art FILE` (the file's pixels, raw ARGB) writes shots with it. Past the art's 70 columns
   (wider than 16:9) it is mirrored, and fades out beyond 110 px a side.
 - Pictures of the story (`pictures.c`): the logo, the opening, the title without art, the
   prologue, the rescues, Maria's scene and both endings. What is shown is read from the scene's
@@ -484,10 +482,9 @@ picture grows out to the sides over about half a second. Save states hold the pa
 (the four `Vdc` widescreen ints are cleared in the file, so states keep the 1.2 layout).
 `rondo_headless --wide N` runs with N px a side, `--wide-skip LIST` leaves patches out,
 `--wide-report FRAME` lists which are in. Checked on the USA disc (Prologue, Stage 1) with
-the interpreter and the recompiled build. On the interpreter, with the drawing changes alone,
+the interpreter, where, with the drawing changes alone,
 game RAM matches a 4:3 run frame for frame (only the sprite builder's zero-page and stack
-scratch differ). On the recompiled build, drawing more sprite pieces in the CPU-heavy
-carriage chase moves one of its slowdown frames. The features test runs with widescreen on
+scratch differ). The features test runs with widescreen on
 in its 16:9 window.
 
 Screen effects (`video.c`, `draw_effect`; Off by default): passes of the ordinary renderer,
@@ -616,7 +613,7 @@ controller if one is connected and nothing has been pressed yet). Before each fr
 (`vdc_set_sprite_hide`, host side: they still count as drawn for the line limit and sprite
 0's collision, so nothing the game can see changes); after it the new line is drawn into the
 picture in the game's own letters, cut from those sprites' patterns in VRAM, with A, E, K
-and Y drawn in the same style in `prompt.c`. Its colours come from the palette as it is, so
+and Y drawn in the same style in `prompt.c`. Its colors come from the palette as it is, so
 it fades with the title. No game graphics are kept in the source.
 
 The Discord status (`discord.c`, Gameplay page "Discord status", on by default): a thread
@@ -798,7 +795,7 @@ The interpreter runs at about 2,600 frames per second (~43× real time).
 Progress so far: boot, publisher logo, the full intro, attract mode, title, and the save-file
 menu all render and run; menu input works. `--wav FILE` records the audio output.
 
-### Hardware behaviour this depends on
+### Hardware behavior this depends on
 
 - **VDC status flags are only latched when their interrupt is enabled.** Rondo's vblank
   handler checks the raster flag first and takes a raster-only path when it is set. If a raster

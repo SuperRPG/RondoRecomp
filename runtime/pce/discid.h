@@ -6,7 +6,7 @@
 typedef enum {
     DISC_INVALID,       /* unreadable, or not a PC Engine CD */
     DISC_PCE_UNKNOWN,   /* a PC Engine CD, but not a known Rondo of Blood release */
-    DISC_RONDO,         /* recognised Rondo of Blood */
+    DISC_RONDO,         /* recognized Rondo of Blood */
 } DiscKind;
 
 /* Checks the PC Engine CD signature, then fingerprints the boot program sector (a .cue or a

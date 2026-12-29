@@ -1,7 +1,6 @@
-/* HuC6280 instruction semantics, shared by the interpreter and recompiled code.
+/* HuC6280 instruction semantics, for the interpreter.
  *
- * Operands are passed in already decoded, so the interpreter fetches them from
- * memory and the recompiler emits them as constants. Functions returning int
+ * Operands are passed in already decoded. Functions returning int
  * return extra cycles beyond hu_base_cycles[] (decimal mode, T mode, taken
  * branches, block transfers).
  */

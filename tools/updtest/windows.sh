@@ -59,4 +59,4 @@ echo "-- the restarted game's --autotest:"
 grep -E "^version|^frames:|^instructions|decompiled|autotest" $R/rondo.log
 [ -f $R/update_marker.txt ] && echo "marker: $(cat $R/update_marker.txt)" || echo "MARKER MISSING"
 ls $R/update 2>/dev/null && echo "UPDATE FOLDER LEFT" || echo "update/ cleaned up"
-ls -d $R/sdk $R/zig $R/build/gen $R/misses.txt 2>/dev/null && echo "THE OLD BUILDER LEFT" || echo "nothing of an old builder left"
+[ -n "$(ls -d $R/sdk $R/zig $R/build/gen $R/misses.txt 2>/dev/null)" ] && echo "THE OLD BUILDER LEFT" || echo "nothing of an old builder left"

@@ -1,8 +1,11 @@
-# Distribution: player-supplied game, recompiled on the player's PC
+# Distribution: the player supplies the game
 
-Goal: the release contains no game code or data. The player provides their own copy of the
-game as a zip, and a setup program turns it into a native `rondo.exe` on their machine.
-This is the same model as LASRecomp: tools are shipped, the game-specific code is generated locally.
+The release has the port, ready to run: the game's code as C of ours (`decomp/`), and nothing from the disc: no graphics,
+sound, text or levels. The player provides their own copy of the game, and Setup checks it and puts it where the port
+finds it.
+
+Up to 1.6 Setup also recompiled the game's code from the player's disc and built `rondo.exe` with a C compiler that came
+with the release. The decompiled game needs none of that.
 
 ## What the player does
 
@@ -12,96 +15,47 @@ This is the same model as LASRecomp: tools are shipped, the game-specific code i
    folder...": every .cue under it is checked where it is, and the first Rondo of Blood disc is
    copied in). A .7z of the image works too, as does a `.chd` (see CHD below), and so do the
    Virtual Console releases (see Virtual Console below).
-3. Setup checks the disc, extracts what it needs, recompiles the game code and produces `rondo.exe`.
+3. Setup checks the disc and copies it.
 4. From then on: double-click `rondo.exe`.
 
-## Release contents (no game material)
-
-| Item | Purpose | License |
-|---|---|---|
-| `RondoRecomp Setup.exe` | import, check, extract, recompile, build | MIT (`LICENSE.txt`) |
-| `sdk/` | prebuilt runtime static library + headers (CPU fallback, video, audio, System Card replacement, frontend) | MIT (`LICENSE.txt`) |
-| `SDL3.dll` (+ deps) | window, input, audio | zlib |
-| `zig/` | C compiler and linker used during setup (`zig cc`), Zig 0.17.0, trimmed | MIT; LLVM/Clang/LLD: Apache 2.0 with LLVM exceptions |
-
-## Setup pipeline
-
-1. **Import**: read the zip (CUE with BIN, IMG, ISO and/or WAV tracks), or check a `.chd` (kept as it is). Nothing is written until the disc checks out.
-2. **Identify**: PC Engine CD signature on the first data track, then a fingerprint of the boot
-   program sector to recognise the release (unknown releases are refused or need explicit confirmation).
-   The original Japanese disc and the English translation share the boot sector; the language
-   comes from sectors 5-10 of the data track, which the translation changes (`discid_language`).
-3. **Extract** to `game/en/` or `game/ja/` by language, keeping a disc already installed in the
-   other language (a single disc from Setup up to 0.6, straight in `game/`, is moved into its
-   language's folder first).
-4. **Recompile**: the generator (built into Setup, no Python needed) walks the boot loader and the
-   95 overlay groups from the main loader table, discovers code in every overlay, and emits C into
-   `build/gen/`. Code that cannot be proven statically keeps an interpreter fallback.
-5. **Build**: `zig cc -c` compiles each source (the SDK's and `build/gen/*.c`) into an object of
-   its own in `build/obj/`, as many at once as the PC has threads (up to 16; the generator
-   closes a file of generated code past 256 KB, so they spread), then one `zig cc -O2` links
-   them with SDL3 into `rondo.exe`. Progress ("Building") is the share of the sources' bytes
-   compiled, to 90%; linking is the rest (on a first build it also prepares the C library).
-   Builds are resumable: zig's cache keeps every object, so what has not changed is not
-   compiled again. Recompiling reports its progress too ("Recompiling": the capture run's
-   frames, then the rest; `rondo_gen --progress` times the parts, `P_*` in gen.c).
-   Setup first checks that zig's own files are there (`zig/lib/std/std.zig`) and names the
-   folder for it (`ZIG_LIB_DIR`): zig.exe without them, as in a release unzipped only in part,
-   otherwise fails with just "unable to find zig installation directory ...: FileNotFound"
-   (issue #4). The compiler gets Setup's environment (its cache in `build/zig-cache`, the lib
-   folder) through `child.c`, which on Windows passes SDL's environment to `CreateProcessW`.
-6. **Done**: `rondo.exe` next to `game/`; Setup offers to launch it.
-
-An `icon.ico` or `icon.png` (up to 256 x 256) the player puts next to Setup is built into
-`rondo.exe` as its icon (resource 1, compiled by `zig cc` from `build/rondo.rc`; a PNG goes
-into an .ico as it is). None is shipped: no game artwork is included.
-
-The generated C and the extracted data stay on the player's PC and are never redistributed.
-
-## Current state
-
-All five steps are done.
+## The release for Windows
 
 ```sh
-cmake -S . -B build -G Ninja -DCMAKE_C_COMPILER=clang && cmake --build build   # also assembles build/sdk
-tools/fetch_zig.sh                                                             # pinned Zig 0.17.0 -> build/zig
-tools/package_release.sh 0.2       # dist/RondoRecomp + dist/RondoRecomp-0.2-windows-x64.zip
+cmake -S . -B build -G Ninja -DCMAKE_C_COMPILER=clang && cmake --build build
+tools/package_release.sh           # dist/RondoRecomp + dist/RondoRecomp-<version>-windows-x64.zip
 ```
-
-Release folder (412 MB unpacked, 103 MB zipped; Zig is most of it):
 
 | File | |
 |---|---|
-| `RondoRecomp Setup.exe` | Setup with a window: choose the zip, watch progress, Play / Rebuild |
-| `rondo_setup.exe` | the same steps from the command line (`--rebuild` too) |
-| `sdk/` | runtime and frontend sources, SDL3 headers and import library, DLLs for rondo.exe |
-| `zig/` | C compiler used by Setup |
-| `README.txt`, `LICENSE.txt`, `THIRD_PARTY.txt` | player instructions, RondoRecomp's license (MIT), third-party licenses |
+| `rondo.exe` | the game |
+| `RondoRecomp Setup.exe` | Setup with a window: choose the disc, watch progress, Play / Repair |
+| `rondo_setup.exe` | the same steps from the command line (`--rebuild` is Repair) |
+| `SDL3.dll`, `libiconv-2.dll` | window, input, audio |
+| `sdk/sources.txt` | for the updaters of versions up to 1.6 (see Updates) |
+| `README.txt`, `LICENSE.txt`, `THIRD_PARTY.txt`, `recomplauncher.json` | player instructions, RondoRecomp's license (MIT), third-party licenses, RecompLauncher's manifest |
 
-`tools/package_release.sh` also writes the update package (the same without `zig/`), see
-Updates below.
+The C++ library is linked in, so the programs need nothing else. The script stops if one asks for another DLL, or has a
+path of the PC it was built on in it.
 
-What Setup does (about 40 s; the first build also prepares Zig's C library):
+What Setup does (a second or two, or as long as a zip takes to unpack):
 
-1. import the zip (CUE + tracks, subfolders allowed, CRC-checked, Zip64 aware)
-2. check the disc (PC Engine signature, boot-sector fingerprint, language); stage in `game.tmp/`,
-   then `game/en/` or `game/ja/`
-3. recompile: run the game headless to find its code, emit C into `build/gen/` (docs/recompiler.md);
-   from the English disc when it is installed (its capture run sees the most code), else the
-   Japanese one. The other disc runs the same code, checked as it goes (99% native)
-4. build: `zig cc` compiles the runtime + generated C, a file at a time on every thread, and links `rondo.exe` (GUI subsystem), copies DLLs
+1. **Import**: read the zip (CUE with BIN, IMG, ISO and/or WAV tracks; subfolders allowed, CRC-checked, Zip64 aware), or
+   check a `.chd` (kept as it is). Nothing is written until the disc checks out.
+2. **Check**: PC Engine CD signature on the first data track, then a fingerprint of the boot
+   program sector to recognize the release (unknown releases are refused or need explicit confirmation).
+   The original Japanese disc and the English translation share the boot sector; the language
+   comes from sectors 5-10 of the data track, which the translation changes (`discid_language`).
+   The disc is staged in `game.tmp/`, then goes to `game/en/` or `game/ja/` by language, keeping a disc already
+   installed in the other language (a single disc from Setup up to 0.6, straight in `game/`, is
+   moved into its language's folder first).
+3. **The game**: `rondo.exe` and its libraries go next to `game/` where that is another folder than Setup's own (the
+   AppImage, the macOS app). An `icon.ico` or `icon.png` (up to 256 x 256) the player put there goes into `rondo.exe` as
+   its icon (`put_icon` in `tools/setup/main.c`; none is shipped: no game artwork is included). What versions up to 1.6
+   left is removed (`remove_the_builder`), and `build/version.txt` says whose game it is.
 
 `rondo.exe` uses `game/en/` and `game/ja/` next to itself (the menu's Language switches), keeps
 saves in `%APPDATA%\RondoRecomp` (`-ja` files for Japanese; in a `user` folder next to
-itself if there is one: portable mode, which Setup's Portable checkbox turns on and off), records code it
-had to interpret in `misses.txt`, and writes `rondo.log` (share of CPU cycles run natively).
-`Rebuild` / `--rebuild` recompiles with those misses.
-
-Tested from the packaged zip unpacked into an empty folder: Setup built rondo.exe from the
-zipped disc with no options, and the game ran at 99.9% native CPU cycles.
-
-Possible follow-ups: trim the Zig toolchain like LASRecomp's `tools/zig_slim.sh` does (most of
-the download), and an icon and version resource for the executables.
+itself if there is one: portable mode, which Setup's Portable checkbox turns on and off), and writes `rondo.log`.
 
 ## Linux (and the Steam Deck)
 
@@ -116,8 +70,7 @@ container builds:
 - SDL3 3.4.18, the version the Windows release uses. It is a shared library whose X11,
   Wayland, PipeWire, PulseAudio, ALSA, D-Bus and udev backends load at run time, so it needs
   only libc.
-- The Setup programs, linked against SDL3 with zlib static.
-- The SDK, with Zig 0.17.0 for Linux.
+- The game and the Setup programs, linked against SDL3, with zlib and the C++ library static.
 
 The release is an AppImage: one file, which is what a Steam Deck player adds to Steam. Its
 folder is put together inside the container, so the image keeps exact permissions: the
@@ -132,18 +85,18 @@ Inside the AppImage:
 | File | |
 |---|---|
 | `AppRun` | what the AppImage starts (`tools/linux/AppRun`), see below |
+| `rondo` | the game |
 | `RondoRecomp Setup`, `rondo_setup` | Setup with a window, and from the command line |
 | `libSDL3.so.0` | used by Setup and the game; both find it next to themselves (`$ORIGIN`) |
-| `sdk/`, `zig/` | as on Windows (`sdk/lib/libSDL3.so.0` to link against) |
 | `version.txt`, `RondoRecomp.desktop`, `rondorecomp.png` | the version; the desktop entry and its icon (`tools/linux/make_icon.py`, drawn from shapes) |
 
-The AppImage is read-only, so Setup builds the game outside it, in a folder of its own:
+The AppImage is read-only, so Setup puts the disc and a copy of the game outside it, in a folder of their own:
 `~/.local/share/RondoRecomp/install` (`RONDO_HOME` sets another). `AppRun` passes three
 folders on (`tools/frontend/programs.h`): `RONDO_APPDIR`, where the image is mounted (Setup's
-tools); `RONDO_HOME`, where the game is built; and `RONDO_APPIMAGE`, the AppImage file.
-Started without options, it starts the built game. If there is no game yet, it opens Setup's
-window. If the game was built by another version (`build/version.txt`, which Setup writes),
-it opens Setup's window, which rebuilds and then plays. `--setup` opens Setup's window, and
+programs); `RONDO_HOME`, where the game is; and `RONDO_APPIMAGE`, the AppImage file.
+Started without options, it starts the game there. If there is no disc yet, it opens Setup's
+window. If the game there is another version's (`build/version.txt`, which Setup writes),
+it first runs `rondo_setup --rebuild`, which puts this one's in its place. `--setup` opens Setup's window, and
 `--setup-cli` runs `rondo_setup`.
 
 On Linux the game and Setup's window hand over in one process: the start screen's Setup
@@ -156,25 +109,12 @@ child loses that hold. `rondo --autotest-setup` checks this: the game opens Setu
 `setup_autotest.log`, and `tools/updtest/appimage.sh` checks they are the same. On Windows
 Setup starts as a process of its own, and the same test runs there too.
 
-Setup builds `rondo` with `zig cc -target x86_64-linux-gnu.2.35`. It links against glibc
-2.35's symbols whatever the machine has, plus `-D_DEFAULT_SOURCE`, because rcheevos uses
-`strdup` and `strcasecmp` and glibc hides them under `-std=c11`. The tests run the same on
-Linux (in WSL):
+The tests run the same on Linux (in WSL):
 - the package unpacked into an empty folder
 - Setup from a zip and from unzipped folders (both discs)
 - `--test-achievements` through the system's libcurl
 - `--autotest`, `--autotest-start` and `--autotest-features`
   (`tools/updtest/linux_regression.sh`, on the install `tools/updtest/linux.sh` makes)
-
-RetroAchievements: the SDK carries rcheevos (`sdk/src/rcheevos`). `sdk/sources.txt` lists its
-sources, plus `-I` (relative to the SDK) and `-D` lines, which Setup passes to the compiler.
-On Windows the game also links `winhttp`.
-
-Save sync (`tools/frontend/savesync.h`): the SDK carries the shared engine
-(`sdk/src/recomp_saves`, from `third_party/recomp_saves`), which is C++17. Setup compiles the
-list's `.cpp` sources with `zig c++ -std=c++17` (the same options otherwise) and then links with
-`zig c++`, which puts zig's own C++ library in statically; on a first build preparing it adds a
-few seconds to preparing the C library. On Windows the game also links `ws2_32`.
 
 ## macOS
 
@@ -183,11 +123,10 @@ tools/package_release_mac.sh       # on a Mac with Xcode's command line tools, C
                                    # -> dist/RondoRecomp-<version>-macos-arm64.zip
 ```
 
-Apple silicon only, macOS 15 or newer: that is the minimum of Zig 0.17's own macOS build,
-which Setup runs. SDL3 and the game are built for macOS 11, and the script works the app's
-minimum (`LSMinimumSystemVersion`) out from the programs inside. The script builds:
+Apple silicon only, macOS 11 or newer: the script works the app's minimum
+(`LSMinimumSystemVersion`) out from the programs inside. The script builds:
 - SDL3 3.4.18, shared and for macOS 11, since Homebrew's is only for the Mac that built it;
-- Setup and the SDK against it (zlib is macOS's own).
+- the game and Setup against it (zlib is macOS's own).
 
 It then puts `RondoRecomp.app` together and zips it with `ditto`:
 
@@ -195,27 +134,26 @@ It then puts `RondoRecomp.app` together and zips it with `ditto`:
 |---|---|
 | `Contents/MacOS/RondoRecomp Setup` | Setup's window, and what the app starts (`tools/mac/Info.plist`) |
 | `Contents/MacOS/rondo_setup` | Setup from the command line |
-| `Contents/Frameworks/libSDL3.0.dylib` | for the two Setup programs (`@executable_path/../Frameworks`) |
-| `Contents/Resources/sdk/`, `zig/` | as on Linux (`sdk/lib/libSDL3.0.dylib` to link against), Zig for `aarch64-macos` |
+| `Contents/MacOS/rondo` | the game |
+| `Contents/Frameworks/libSDL3.0.dylib` | for the programs (`@executable_path/../Frameworks`; the game also looks next to itself) |
+| `Contents/Resources/sdk/sources.txt` | for the updaters of versions up to 1.6 (see Updates) |
 | `Contents/Resources/version.txt`, `AppIcon.icns`, `README.txt`, `THIRD_PARTY.txt` | as in the AppImage; the icon is `tools/linux/rondorecomp.png` |
 
 It is ad-hoc signed, not notarized: the first time, the player allows it in System Settings,
 Privacy & Security, Open Anyway. The app is signed, so nothing is written into it. As with
-the AppImage, Setup builds the game in a folder of the player's instead,
-`~/Library/Application Support/RondoRecomp/install` (`RONDO_HOME` sets another). The game is
-`rondo` with `libSDL3.0.dylib` next to it (`-Wl,-rpath,@executable_path`), linked by
-`zig cc -target aarch64-macos.11.0`. Zig carries macOS's headers and `libSystem` stubs, so the
-player needs no Xcode. Zig's linker signs the game ad hoc, which Apple silicon requires.
+the AppImage, Setup puts the disc and a copy of the game in a folder of the player's instead,
+`~/Library/Application Support/RondoRecomp/install` (`RONDO_HOME` sets another): `rondo` with
+`libSDL3.0.dylib` next to it.
 
 Setup's programs call `rondo_mac_app()` (`tools/frontend/programs.h`) first. In the app, it
 sets `RONDO_APP` (the app), `RONDO_APPDIR` (its `Contents/Resources`, which is also
 `SDL_GetBasePath()` in an app) and `RONDO_HOME`, for them and for the game they start.
 Opened from the Finder, the Setup window does what `AppRun` does
 (`tools/setup/gui.c: mac_app_start`):
-- it `exec`s the game when this version built it (`build/version.txt` against the app's
+- it `exec`s the game when it is this version's (`build/version.txt` against the app's
   `version.txt`);
-- it rebuilds first when another version built it;
-- it opens Setup's window when there is no game yet, or with `--setup`.
+- it puts this version's in place first when it is another's;
+- it opens Setup's window when there is no disc yet, or with `--setup`.
 
 The game and Setup hand over with `exec`, as on Linux. LaunchServices keeps the process as
 the app (its bundle id, name and Dock icon) through each `exec`. `RONDO_APP` being set tells
@@ -223,10 +161,9 @@ Setup that the game started it.
 
 **Quarantine.** A browser marks what it downloads, and unzipping marks every file in the app.
 macOS runs a marked program only once the player has allowed it. The player allows the app
-they open, not the `zig` inside it: macOS would stop zig with a "Not Opened" dialog, and
-Setup would wait for it. So Setup runs its own copy of zig, `build/zig/zig` in the game's
-folder, made with `copyfile(COPYFILE_CLONE)`. On APFS that is a clone and takes no space.
-The copy's quarantine is removed, and zig's files stay in the app (`ZIG_LIB_DIR`).
+they open, not a copy of a program from inside it: macOS would stop that with a "Not Opened"
+dialog. So Setup takes the mark off the copy of the game it puts in the player's folder
+(`put_file` in `tools/setup/main.c`).
 
 **Updates** (`update_mac_app` in `tools/setup/install.c`):
 1. Download `RondoRecomp-<v>-macos-arm64.zip` into `update/`, its size and SHA-256 checked.
@@ -260,7 +197,7 @@ tracks. Setup up to 1.1 unpacked a `.chd` to a cue sheet and tracks; those insta
 working, and running Setup again with the `.chd` replaces them with it.
 
 The reader handles CHD version 5 with chdman's CD codecs: `cdlz` (LZMA, the LZMA SDK's
-decoder, `third_party/lzma/LzmaDec.c`, in the SDK as `src/lzma`), `cdzl` (Deflate: a small
+decoder, `third_party/lzma/LzmaDec.c`), `cdzl` (Deflate: a small
 decoder of its own, so the game needs no zlib) and `cdfl` (FLAC: a small decoder of its own
 for the 16-bit stereo frames chdman writes). Plain `lzma` / `zlib` hunks and uncompressed ones
 work too. It refuses, saying why, an older version (chdman copy updates it), another codec
@@ -283,8 +220,7 @@ Tested with the Redump-sourced Japanese disc (`Akumajou Dracula X - Chi no Rondo
 (FABT, FACT).chd`, 22 tracks, `cdlz,cdzl,cdfl`): `build/chd_test <disc.chd> <disc.cue>` reads
 all 220,662 sectors the same as the cue sheet and tracks Setup 1.1 unpacked it to (Windows and
 Linux), with the same fingerprint, language and RetroAchievements hash. Setup's check and copy
-take about 3 s. The capture run finds the same 4312 entry points and the recompiled C is the
-same to the byte; `--autotest` and `--autotest-features` (into Stage 1) pass. Setup 1.1's
+take about 3 s. `--autotest` and `--autotest-features` (into Stage 1) pass. Setup 1.1's
 unpacked tracks matched a trurip dump of the disc to the byte in all 20 audio tracks and in
 every data sector from `INDEX 01` on, except how the first 75 pregap sectors and the last
 sector of each data track are framed (zeros in the Redump image, empty Mode 1 sectors in
@@ -296,7 +232,7 @@ Some copies of the disc, the translated one's above all, come with MP3, Ogg Vorb
 rate, or samples with their bytes swapped (`MOTOROLA`, or cdrdao's `BINARY`). The game reads its audio tracks as CD
 audio, and as that they are loud noise (up to 1.6 it played them so). Setup turns them into CD audio in its own copy of the disc
 (`tools/setup/tracks.c`: `NAME.cd.bin` next to the file, and the cue sheet names it), as it imports a disc and on every
-rebuild, so an update mends an older install. What a file is goes by its first bytes; swapped samples show in how far apart
+repair and update, so an update mends an older install. What a file is goes by its first bytes; swapped samples show in how far apart
 neighboring ones are. A disc opened without Setup plays compressed tracks as silence and `MOTOROLA` ones as they should be
 (`disc_audio_kind`).
 
@@ -377,8 +313,8 @@ warning a CD player plays, which the game never plays.
 What the releases hold (checked against the discs):
 - **Wii U:** the English translation. Its track 2 is the English disc's to the sector: the
   "English translation" disc image is Konami's Virtual Console translation, and the import
-  matches that disc in all its data. So the disc fingerprint, the recompiled code and
-  RetroAchievements' hash (game 4855) are the English disc's.
+  matches that disc in all its data. So the disc fingerprint and RetroAchievements' hash
+  (game 4855) are the English disc's.
 - **Wii (the USA and the European `.wad`):** the original Japanese game, untranslated. No
   translation is anywhere in the title, not in the emulator either. Track 2 is the
   Japanese disc's to the sector, and the import matches that disc in all its data. The two
@@ -408,11 +344,8 @@ From 1.0, an installation updates itself from the GitHub releases
 2. **Download.** "Download and install" starts `rondo_setup --update` with its output
    piped back to the game, which shows one bar for the whole update, the step's name and
    the time so far. Setup turns each step's progress into a share of the whole
-   (`whole_progress` in install.c): downloading a quarter of a percent a megabyte (3-30%),
-   unpacking and installing a few percent, the rebuild the rest, its recompiling 45% of it
-   and its building 55% (as long as they take). An update from 1.2 or older shows the
-   steps' own bars instead: the whole is worked out by the Setup already installed. On Windows it runs
-   without a console window (`tools/frontend/child.c`), and so does the compiler under it.
+   (`whole_progress` in install.c), nearly all of it the download. On Windows it runs
+   without a console window (`tools/frontend/child.c`).
    Setup asks GitHub again and downloads the package into `update/`. Its size and SHA-256
    are checked against the asset's `digest` in GitHub's answer.
 3. **Unpack** into `update/new/`: zip on Windows; tar.gz on Linux, with the file modes
@@ -421,10 +354,9 @@ From 1.0, an installation updates itself from the GitHub releases
    was there is first renamed into `update/old/`. A rename works even for a program or DLL
    that is running, like the game and Setup itself. If anything fails, everything is put
    back.
-5. **Rebuild.** The new `rondo_setup --rebuild` builds the game from the new SDK. If that
-   fails, the old files are put back.
-   - Setup always links the game into `build/` first, then swaps it in the same way, so a
-     rebuild works while the game is running and a failed one leaves the old game.
+5. **Ready.** The new `rondo_setup --rebuild` checks the installed disc, puts the player's
+   icon in the game and removes what older versions left. If that fails, the old files are
+   put back.
 6. **Restart.**
    - The game restarts as the new version: `execv` on Linux, keeping the same process, so
      Steam keeps track of it; a new process on Windows.
@@ -432,19 +364,21 @@ From 1.0, an installation updates itself from the GitHub releases
 
 From the Linux AppImage, steps 3 to 5 are different:
 1. The new AppImage is downloaded next to the old one (`<name>.new`) and checked.
-2. It rebuilds the game (`--setup-cli --rebuild`). If that fails, it is deleted, and the
+2. It puts its game in place (`--setup-cli --rebuild`). If that fails, it is deleted, and the
    game is left as it was.
 3. Only then is it renamed over the old AppImage, so the name Steam starts stays the same.
    The running game keeps its old, now unnamed, image until it exits.
 4. The game restarts through the new AppImage, with `execv` again.
 
-Each release has, for Windows, the full package and an update package without `zig/`:
-`RondoRecomp-<v>-windows-x64-update-zig<zig>.zip` (about 7 MB against 104 MB). The Zig
-version in the name is `RONDO_ZIG_VERSION`. An installation downloads the update package
-only when that name matches its own Zig; otherwise it downloads the full package, so a Zig
-upgrade needs nothing special. For Linux it has the AppImage,
-`RondoRecomp-<v>-x86_64.AppImage`, which updates whole. (A Linux installation from a folder
-looks for `-linux-x86_64.tar.gz` packages, which releases no longer have.)
+Each release has one package for each system: `RondoRecomp-<v>-windows-x64.zip`,
+`RondoRecomp-<v>-x86_64.AppImage` and `RondoRecomp-<v>-macos-arm64.zip`. (A Linux installation
+from a folder looks for `-linux-x86_64.tar.gz` packages, which releases no longer have.)
+
+Versions up to 1.6, which built the game on the player's PC, update to them too:
+- They look for a Windows package without their compiler first (`-update-zig<version>.zip`) and take the full one when
+  there is none.
+- They want `sdk/sources.txt` in a package. The packages have one, which says why it is there.
+- They then run the new `rondo_setup --rebuild`, which removes the compiler, the sources and the generated code.
 
 To test without publishing:
 - `RONDO_UPDATE_URL` points the check at another release JSON, for example one served from
@@ -455,15 +389,17 @@ To test without publishing:
 
 `tools/updtest/windows.sh` and `tools/updtest/linux.sh` run this against a local server for
 each case:
-- a normal update
-- the full package
-- a wrong SHA-256, which is refused
-- a package that cannot build, which is put back
-- the real latest release on GitHub
+- `good`: a normal update
+- `badsum`: a wrong SHA-256, which is refused
+- `broken`: a package without the game, which is refused
+- `fails`: a package whose Setup cannot run: the old version is put back
+- `github`: the real latest release on GitHub
+
+`FROM=<an older release's package>` starts from an installation of that release.
 
 `tools/updtest/linux.sh` tests a Linux folder installation, from the tar.gz packages releases had
 before the AppImage. `tools/updtest/appimage.sh` tests the AppImage, in WSL too:
-- Setup builds the game through it.
+- Setup imports a disc through it.
 - The game starts through it.
 - The game updates itself from a local server offering the same AppImage, and restarts
   through the new one.
@@ -472,27 +408,19 @@ before the AppImage. `tools/updtest/appimage.sh` tests the AppImage, in WSL too:
 
 RecompLauncher (recomplauncher.com) installs the releases and starts the game. Up to 1.5.1 the
 Windows release told it nothing: before Setup has run the only program in it that is not a
-setup is `zig/zig.exe`, which then got started instead of a game (issue #29: zig's help text
-and "closed with code 1 after 0 s"). `recomplauncher.json`, at the top of the Windows zip, in
+setup was the compiler those versions came with, which then got started instead of a game (issue #29:
+its help text and "closed with code 1 after 0 s"). `recomplauncher.json`, at the top of the Windows zip, in
 the AppImage and next to the app in the macOS zip, now says how to set the game up and what to
 start (the format: github.com/elripalda/RecompLauncher-SDK, `docs/guide.md`):
 
 - It asks for the disc (`.cue`, `.chd` or `.zip`) and runs `rondo_setup --prepare --game=DISC
   --done=FILE` (`prepare` in `tools/setup/main.c`; AppRun and the macOS app pass `--prepare` on
-  to it). That prints `progress 0.42 Building` lines, says `wrong-input game <why>` for a disc
+  to it). That prints `progress 0.42 Copying your disc` lines, says `wrong-input game <why>` for a disc
   it refuses, and leaves FILE in the launcher's data folder when the game is ready.
 - The launcher runs the step again after each new release. A disc installed already is not read
-  again (`build/disc.txt`: which file it came from), so the step rebuilds from `game/`, without
-  the player's copy too (`keeps_copy`); a game this version built is left as it is.
+  again (`build/disc.txt`: which file it came from), so the step goes by `game/`, without
+  the player's copy too (`keeps_copy`); a game this version got ready is left as it is.
 - It starts `rondo.exe --play` (on Linux and macOS the AppImage or the app with `--play`).
 - Started by it (`RECOMPLAUNCHER` set), the game and Setup do not look for updates: it installs
   them (`rondo_launcher`, `tools/frontend/programs.h`).
 - `saves` and `folders` name the profile folder's places on each system.
-
-## Work plan
-
-1. ~~Setup core: zip import, identification, extraction.~~ Done.
-2. ~~Build orchestration: runtime SDK, `zig cc`, `rondo.exe`.~~ Done.
-3. ~~Recompiler~~ Done (see docs/recompiler.md).
-4. ~~Setup GUI.~~ Done (`RondoRecomp Setup.exe`).
-5. ~~Release packaging.~~ Done (`tools/package_release.sh`).

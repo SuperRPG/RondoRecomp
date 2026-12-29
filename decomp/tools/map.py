@@ -397,7 +397,7 @@ def block_hash(im, off):
 
 
 def played(d):
-    """entry points rondo.exe wrote while the game was played (misses.txt: bank, address, block hash)"""
+    """entry points that rondo.exe up to 1.6 wrote while the game was played (misses.txt: bank, address, block hash)"""
     f = WORK / "misses.txt"
     return [(int(b, 16), int(a, 16), int(h, 16)) for b, a, h in (x.split() for x in f.read_text().split("\n") if x.strip())] if f.exists() else []
 
