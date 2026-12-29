@@ -9,7 +9,8 @@ What you need
 -------------
 Your disc image: the .cue file together with the track files it lists (.bin, .img, .iso
 and/or .wav), either zipped (the files may be inside a folder in the zip; a .7z works
-too) or unzipped in a folder of their own. A .chd (made with chdman) works as well, and
+too) or unzipped in a folder of their own. Audio tracks in MP3, Ogg Vorbis or FLAC work
+too: Setup turns them into CD audio. A .chd (made with chdman) works as well, and
 the game plays it as it is: it takes about half the space of the unpacked tracks.
 Either disc works: the original Japanese release (Akumajou Dracula X: Chi no Rondo) or
 the English fan translation. With both, you can switch languages in the game.
@@ -202,7 +203,9 @@ BUTTON! / KEY! if you gave Pause another control.
 Run is Richter's run from Symphony of the Night: hold LB while walking to go about 1.8
 times as fast (his run there is 2.3 pixels a frame against a 1.25 walk; Rondo's walk is the
 same 1.25). Jumps started while running keep the speed. Maria runs too. It is on by
-default; Menu, Gameplay, Run turns it off for the game as it was made.
+default; Menu, Gameplay, Run turns it off for the game as it was made. With Gameplay,
+Double tap to run (off by default) you can also tap left or right, then press it again and
+hold it.
 
 Symphony's Richter
 ------------------
@@ -342,6 +345,8 @@ Gameplay   Skip cinematics: Press START, Automatically, or Never. During the log
            mode, and only with Decompiled code on
            Run (on by default): holding the Run control (LB / S) runs, as in Symphony of
            the Night (see Controls above); off, it does nothing
+           Double tap to run (off by default): left or right tapped, then pressed again
+           and held, runs too. Neither runs in RetroAchievements hardcore mode
            Discord status (on by default): while the Discord app runs on the same
            computer, your Discord profile shows the stage you're in (or the title screen,
            the start screen...), who you play as, and for how long. Off clears it at once

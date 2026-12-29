@@ -78,6 +78,31 @@ static long wav_data(const char *path, long *size)
     }
 }
 
+static bool same_word(const char *a, const char *b)
+{
+    while (*a && toupper((unsigned char)*a) == toupper((unsigned char)*b)) a++, b++;
+    return toupper((unsigned char)*a) == toupper((unsigned char)*b);
+}
+
+DiscAudio disc_audio_kind(const uint8_t *d, size_t n, const char *name, const char *type)
+{
+    size_t len = strlen(name);
+    if (n >= 12 && !memcmp(d, "RIFF", 4) && !memcmp(d + 8, "WAVE", 4)) return DISC_AUDIO_WAV;
+    if (n >= 4 && !memcmp(d, "OggS", 4)) return DISC_AUDIO_OGG;
+    if (n >= 4 && !memcmp(d, "fLaC", 4)) return DISC_AUDIO_FLAC;
+    if ((n >= 3 && !memcmp(d, "ID3", 3)) || same_word(type, "MP3") || (len > 4 && same_word(name + len - 4, ".mp3"))) return DISC_AUDIO_MP3;
+    return same_word(type, "MOTOROLA") ? DISC_AUDIO_SWAPPED : DISC_AUDIO_PLAIN;
+}
+
+static DiscAudio audio_file_kind(const char *path, const char *type)
+{
+    uint8_t start[12];
+    FILE *f = disc_fopen(path, "rb");
+    size_t n = f ? fread(start, 1, sizeof start, f) : 0;
+    if (f) fclose(f);
+    return disc_audio_kind(start, n, path, type);
+}
+
 /* Next token from *p: a quoted string or a run of non-space characters. */
 static int token(const char **p, char *out, int max)
 {
@@ -219,6 +244,7 @@ bool disc_open(Disc *disc, const char *cue_path, char *err, int err_len)
         for (int i = first; i < end; i++) {
             DiscTrack *tr = &disc->tracks[i];
             tr->data_offset = off;
+            if (!tr->data && strcmp(types[fi], "WAVE")) tr->chd_frames = audio_file_kind(files[fi], types[fi]);
             file_sectors = (int)(size / tr->sector_size);
             gaps += pregap[i];
             tr->lba = cursor + gaps + tr->file_index;
@@ -289,5 +315,17 @@ bool disc_read_audio(const Disc *disc, int lba, int count, uint8_t *out)
 {
     const DiscTrack *t = disc_track_at(disc, lba);
     if (!t || t->data || lba + count > t->lba + t->sectors) return false;
-    return read_sectors(t, lba, count, 2352, 0, out);
+    bool cue = !(t->chd[0] | t->chd[1]);
+    if (cue && t->chd_frames > DISC_AUDIO_WAV) {             /* (a file of another kind) */
+        memset(out, 0, (size_t)count * DISC_AUDIO_SECTOR);
+        return true;
+    }
+    if (!read_sectors(t, lba, count, DISC_AUDIO_SECTOR, 0, out)) return false;
+    if (cue && t->chd_frames == DISC_AUDIO_SWAPPED)
+        for (size_t i = 0; i < (size_t)count * DISC_AUDIO_SECTOR; i += 2) {
+            uint8_t b = out[i];
+            out[i] = out[i + 1];
+            out[i + 1] = b;
+        }
+    return true;
 }

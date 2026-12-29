@@ -125,7 +125,7 @@ Ideas and feature requests go on [Discussions > Feature Requests](https://github
 ## Game Versions Supported
 RondoRecomp works with four releases of *Rondo of Blood*:
 
-PC Engine disc images (a .cue file plus its track files: .bin, .img, .iso and/or .wav; zipped, 7z'd or in a folder), or a .chd made with chdman
+PC Engine disc images (a .cue file plus its track files: .bin, .img, .iso and/or .wav, audio tracks also .mp3, .ogg or .flac; zipped, 7z'd or in a folder), or a .chd made with chdman
 - The original Japanese release, Akumajou Dracula X: Chi no Rondo, for the PC Engine Super CD-ROM².
 - The English fan translation of that disc, which has English voices. Both the 2012 version and the 2024 redump-style version work. For the Japanese voices with English subtitles, play the Japanese disc.
 
@@ -205,7 +205,7 @@ Findings so far: [docs/findings.md](docs/findings.md).
   as WASD, alongside the arrows), and a Japanese option (with your Japanese disc).
 - The original Japanese disc and the English translation, installed side by side (the
   Japanese story text uses a bundled public-domain kanji font in place of the System Card's).
-- Richter's run from Symphony of the Night (hold LB; on by default, Gameplay page turns it off), all of his moves and looks
+- Richter's run from Symphony of the Night (hold LB; on by default, Gameplay page turns it off; Double tap to run there adds tapping left or right twice), all of his moves and looks
   from there with your own disc of it (Symphony's Richter, Gameplay page), and Maria cheats (unlocked; play as her
   from the Prologue on). See [docs/runtime.md](docs/runtime.md).
 - [RetroAchievements](https://retroachievements.org/game/4855): achievements, leaderboards and

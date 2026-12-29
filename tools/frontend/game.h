@@ -69,6 +69,8 @@ typedef struct GameWatch {
     GameTally health_tally, hearts_tally;
     bool maria_forced;         /* play_maria set the character; undo it when turned off */
     int run_from;              /* run: the walking/jumping speed the run replaced (0 = none) */
+    uint8_t tap_way, tap_held, tap_wait;   /* run by double tap: the way pressed last, for how long, frames left to press it again */
+    bool tap_runs;
 } GameWatch;
 
 static inline uint8_t game_state(const Pce *p) { return p->wram[RONDO_STATE]; }
@@ -127,5 +129,8 @@ void game_apply_cheats(Pce *p, const GameCheats *c, GameWatch *w);
  * walking speed) go 2.3 / 1.25 times as fast, as Richter's run does there; Maria's walk is
  * sped up the same way. Only the exact walking / jumping speeds in the facing direction are
  * changed (not backflips or knockback), so the game's own movement code still handles
- * walls, stairs and the camera. Call after every emulated frame. */
+ * walls, stairs and the camera. Call after every emulated frame; the decompiled game sets his speed and moves him
+ * within one: from its hero_did (decomp/include/view.h), then. */
 void game_apply_run(Pce *p, bool held, GameWatch *w);
+/* The other way to ask for that run: left or right tapped and then held. Call for every frame, with its pad. */
+bool game_run_tapped(GameWatch *w, uint8_t pad);

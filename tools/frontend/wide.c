@@ -743,6 +743,7 @@ static uint8_t fade_t[0x58];
 #define HUD_SLOT 0x57        /* the HUD (health, hearts, score): type 5, screen X 8 */
 #define SUBWEAPON_SLOT 0x56  /* the sub-weapon icon hanging from the HUD: type 3, screen X 28 */
 #define OBJ_FRAME 0x0A68     /* sprite frame drawn; 0 = none */
+#define OBJ_WAIT 0x0F90      /* frames until it does anything */
 
 /* Some objects are generators fixed to the screen at the spawn edge (e.g. Stage 1's
  * skeleton generator sits at screen X 320 and drops skeletons there). While objects spawn
@@ -857,21 +858,24 @@ static void room_walls(const uint8_t *r, int cam, int *left, int *right)
  * level beside it that the 4:3 fight never brings in because its camera never moves */
 /* left: opened to the left only, by twice the side (the level's floor ends at the arena's
  * right edge); flat: no parallax while walkable (flat_layers) */
-static const struct { uint8_t area, room; uint16_t cam; uint8_t quiet[4]; bool left, flat; } ARENAS[] = {
-    /* Stage 3: the giant three-eyed skull, before the bridge. A bat generator ($35, 250 px
-     * left of the arena, with its launchers $36) sends its bats ($34) in at the game's
-     * screen edge once the camera has gone left. */
-    {0x14, 0x00, 0x0300, {0x34, 0x35, 0x36}, false, false},
+/* asleep: a kind that does nothing while the arena is walkable, and is needed after it */
+/* goes_on: the way goes on past the arena, so what stands there is made as it comes near, as
+ * anywhere (else the spawn line is held still, wide_frame) */
+static const struct { uint8_t area, room; uint16_t cam; uint8_t quiet[4]; bool left, flat; uint8_t asleep; bool goes_on; } ARENAS[] = {
+    /* Stage 3': the giant three-eyed skull. Bats ($34) and mudmen ($36) go; $35, which sends
+     * the mudmen into each mud pit, sleeps. The next pit's mud is $4A0 away: with the spawn
+     * line held still through the fight it was passed over, and the pit was a hole (#35). */
+    {0x14, 0x00, 0x0300, {0x34, 0x36}, false, false, 0x35, true},
     /* Stage 1: the wyvern, at the castle gate. Its floor ends at the 4:3 picture's right edge
      * (opened both ways, Richter walked off it and fell, at X 777), and walking in, Level
      * ends already shows the level up to there: opened to the left only, the picture stays
      * as it stood as the camera locks (opened both ways, it jumped 71 px). */
-    {0x0E, 0x00, 0x0200, {0}, true, true},
+    {0x0E, 0x00, 0x0200, {0}, true, true, 0, false},
     /* an arena of the host's own (secret.c), its camera held at page 3 while it is fought */
-    {0x10, 0x01, 0x0300, {0}, false, false},
+    {0x10, 0x01, 0x0300, {0}, false, false, 0, false},
     /* Dracula, both parts: the throne room at the level's left end (the sides past it are
      * ours: throne_side) */
-    {0x2E, 0x05, 0x0100, {0}, false, false},
+    {0x2E, 0x05, 0x0100, {0}, false, false, 0, false},
 };
 
 static bool open_arena(const uint8_t *r)
@@ -1012,6 +1016,7 @@ static bool walk_patch(Pce *p, bool on)
 
 static int walk_cam0;   /* the arena's own camera X (its limits as the game has them) */
 static bool walk_flat;  /* its parallax turned off (ARENAS flat) */
+static bool walk_goes_on;   /* (ARENAS goes_on) */
 /* In a walkable arena the scenery layers (1-3: the camera / 2, / 4, / 8; the wyvern's gate
  * wall, railing and castle) moving at their own speeds put the backdrop's sprite pieces out
  * of line with it as Richter walked, where the 4:3 fight never moves at all: the parallax is
@@ -1079,6 +1084,7 @@ static bool arena_walk(Wide *w, Pce *p, uint8_t s)
     uint8_t *r = p->wram;
     int cam0 = -1;
     const uint8_t *quiet = NULL;
+    uint8_t asleep = 0;
     bool left = false;
     for (size_t i = 0; i < sizeof ARENAS / sizeof ARENAS[0]; i++)
         if ((r[AREA] & 0xFE) == ARENAS[i].area && r[ROOM] == ARENAS[i].room && r[LIMIT_LEFT] == ARENAS[i].cam >> 8) {
@@ -1086,6 +1092,8 @@ static bool arena_walk(Wide *w, Pce *p, uint8_t s)
             quiet = ARENAS[i].quiet;
             left = ARENAS[i].left;
             walk_flat = ARENAS[i].flat;
+            walk_goes_on = ARENAS[i].goes_on;
+            asleep = ARENAS[i].asleep;
         }
     int hi = r[LIMIT_RIGHT] * 256 + r[LIMIT_RIGHT + 1];
     bool own = cam0 >= 0 && hi == cam0 && (cam0 & 0xFF) == 0;   /* (the limits as the game has them) */
@@ -1111,6 +1119,8 @@ static bool arena_walk(Wide *w, Pce *p, uint8_t s)
         z[WALK_LEFT + 1] = (uint8_t)(walk_lo >> 8);
         /* the arena's quiet kinds removed (no sprite left behind: kind 0 with a frame is
          * drawn, as the HUD is) */
+        for (int i = 0x10; i < OBJ_SLOTS; i++)
+            if (asleep && r[OBJ_KIND + i] == asleep) r[OBJ_WAIT + i] = 2;
         for (int i = 0x10; i < OBJ_SLOTS; i++)
             for (int k = 0; k < 4 && quiet[k]; k++)
                 if (r[OBJ_KIND + i] == quiet[k]) {
@@ -3120,26 +3130,47 @@ static void menu_slides(Wide *w, bool menu)
     vdc_set_side_slide(slides && known ? ground : NULL);
 }
 
+/* A slow frame can end with the CPU still in code of ours (in bank $00 at $FA00-$FFFF, mapped at $E000: the
+ * sprite builder, 72:8000, runs on through it), or in the game's own that ours has called or that has
+ * interrupted it. Taking the changes out then (as a part of a stage ends: leaving play) puts the RTS filler back
+ * under it, and the game runs off: into the I/O page (after area $1A's orb), or to the System Card's start (from
+ * Stage 1's street into the wyvern's, a sprite's drawing called at $FC02 still under way). */
+enum { OURS = 0xFA00, VECTORS = 0xFFF0, OP_JSR = 0x20, OP_RTS = 0x60, COLUMN_DRAWN = 0xFE1E };
+static bool in_our_code(const Pce *p, bool taken_out)
+{
+    static int waited;
+    const uint8_t *code = p->page[0x00], *stack = p->wram + 0x100;
+    uint16_t pc = p->cpu.pc;
+    if (p->cpu.mpr[7] == 0x00 && pc >= OURS) return true;
+    for (int i = 0; i < N_PATCHES && taken_out; i++) {   /* halfway through what a change replaced */
+        int in = (pc & 0x1FFF) - patches[i].off;
+        if (p->cpu.mpr[pc >> 13] == patches[i].bank && in > 0 && in < patches[i].len) return true;
+    }
+    bool interrupted = false;
+    for (int sp = p->cpu.s + 1; sp < 0xFF; sp++) {
+        uint16_t back = (uint16_t)(stack[sp] | stack[sp + 1] << 8);
+        if (back == COLUMN_DRAWN) return true;      /* (in play too: the table it switches is as it is halfway) */
+        if (!taken_out || !code || back < OURS + 2 || back >= VECTORS) continue;
+        if (code[(back - 2) & 0x1FFF] == OP_JSR) return true;       /* called: the JSR's last byte */
+        if (sp > p->cpu.s + 1 && !(stack[sp - 1] & 0x3C) && code[back & 0x1FFF] != OP_RTS) interrupted = true;
+    }
+    /* (interrupted: the flags are under the address. Other bytes can look the same, and stay there: not for long) */
+    if (!interrupted) waited = 0;
+    else if (waited < 3) {
+        waited++;
+        return true;
+    }
+    return false;
+}
+
 void wide_frame(Wide *w, Pce *p)
 {
     if (p->frame != moon_frame + 1) moon_jumped = true;   /* (a save state or rewind: moon_at_build) */
     moon_frame = p->frame;
-    /* A frame can end with the CPU still in code of ours (a slow frame: the sprite builder,
-     * 72:8000, running on through our pieces in bank $00 at $FA00-$FFFF, mapped at $E000).
-     * Taking the changes out then (as a stage ends: leaving play) put the RTS filler back
-     * under it and the game ran off into the I/O page (after area $1A's orb). Nothing is
-     * changed until it is out of our code; the picture stays as it was for that frame. */
-    if (p->cpu.mpr[7] == 0x00 && p->cpu.pc >= 0xFA00) {
+    if (in_our_code(p, w->patched && (game_state(p) != RONDO_PLAYING || w->want <= 0))) {   /* (nothing is changed until it is out of it; the picture stays as it was for that frame) */
         shift_only(w, p);
         return;
     }
-    /* ... nor while the game is inside a column drawing called from our code at $FE1C (its
-     * return to $FE1F on the stack: the frame can end before it comes back) */
-    for (int sp = p->cpu.s + 1; sp < 0xFF; sp++)
-        if (p->wram[0x100 + sp] == 0x1E && p->wram[0x100 + sp + 1] == 0xFE) {
-            shift_only(w, p);
-            return;
-        }
     /* Demos (state $03: the title's attract mode and the save menu's Tactics runs) are shown
      * 4:3, widescreen off while they play; it comes back by itself after (they played wide
      * as levels do, and went wrong: their rooms start in this state, which is not play) */
@@ -3691,10 +3722,9 @@ void wide_frame(Wide *w, Pce *p)
     if (w->near_spawns) dr = dl = OBJECT_REACH;
     /* A walkable arena (arena_walk): objects are made only as far out as from the arena's
      * own camera (64 px past its 256 pixels), the spawn line kept still while the camera
-     * moves: past the arena's right the level goes on with a bat generator ($35 at $4A0 in
-     * Stage 3's), which sent bats in once the camera had gone right. (At least 1: 0 is
-     * var_value's "the patch's own byte".) */
-    if (walk) {
+     * moves, but where the way goes on past the arena (ARENAS goes_on: what the line is held
+     * back from would never be made). (At least 1: 0 is var_value's "the patch's own byte".) */
+    if (walk && !walk_goes_on) {
         int off = wrap(cam - walk_cam0);
         dr = 0x40 - (off > 0 ? off : 0);
         dl = 0x40 - (off < 0 ? -off : 0);

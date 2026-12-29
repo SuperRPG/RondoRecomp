@@ -39,6 +39,9 @@ typedef struct { u16 picture; int x, y; } HeroLook;
 extern bool (*hero_looks)(u8 x, HeroLook *look);
 /* what he does in this frame in place of his state's routine (hero/hero.c). False: that, then. */
 extern bool (*hero_does)(void);
+/* And the port's for the Run control (tools/frontend/game.h, game_apply_run): the hero has done his part of the frame, and
+ * is moved next. */
+extern void (*hero_did)(void);
 
 /* What the wide picture has to remember goes with the save states: work RAM the game leaves alone. */
 #define VIEW_RAM (&ram[0x0600])

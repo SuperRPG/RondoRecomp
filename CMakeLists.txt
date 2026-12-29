@@ -170,19 +170,18 @@ if(SDL3_INCLUDE_DIR AND SDL3_LIBRARY)
     target_link_libraries(lzmadec PUBLIC lzmacore)
     if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
       target_compile_options(lzmadec PRIVATE -w)
-      set_source_files_properties(tools/setup/vorbis.c PROPERTIES COMPILE_OPTIONS "-w")
     endif()
     # updates (tools/setup/install.c): GitHub's releases, downloaded as the game's own requests are
     set(SETUP_SOURCES tools/setup/main.c tools/setup/zip.c tools/setup/install.c tools/setup/chd.c tools/setup/portable.c
-      tools/setup/vc.c tools/setup/vc_crypto.c tools/setup/sevenzip.c tools/setup/vorbis.c
+      tools/setup/vc.c tools/setup/vc_crypto.c tools/setup/sevenzip.c tools/setup/tracks.c tools/frontend/music_codecs.c
       tools/frontend/http.c tools/frontend/update.c tools/frontend/child.c runtime/recomp/recomp_none.c)
     add_executable(rondo_setup ${SETUP_SOURCES})
-    target_include_directories(rondo_setup PRIVATE runtime ${SDL3_INCLUDE_DIR} third_party/stb_vorbis)
+    target_include_directories(rondo_setup PRIVATE runtime ${SDL3_INCLUDE_DIR} ${MUSIC_INCLUDES})
     target_link_libraries(rondo_setup PRIVATE recompgen lzmadec ${SDL3_LIBRARY} ${ZLIB_STATIC})
     # the same Setup with a window (what players double-click)
     add_executable(rondo_setup_gui WIN32 tools/setup/gui.c ${SETUP_SOURCES})
     target_compile_definitions(rondo_setup_gui PRIVATE SETUP_GUI=1)
-    target_include_directories(rondo_setup_gui PRIVATE runtime ${SDL3_INCLUDE_DIR} third_party/stb_vorbis)
+    target_include_directories(rondo_setup_gui PRIVATE runtime ${SDL3_INCLUDE_DIR} ${MUSIC_INCLUDES})
     target_link_libraries(rondo_setup_gui PRIVATE recompgen lzmadec ${SDL3_LIBRARY} ${ZLIB_STATIC})
     if(NOT WIN32)
       target_link_libraries(rondo_setup PRIVATE m)

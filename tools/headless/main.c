@@ -176,6 +176,9 @@ static uint8_t parse_buttons(const char *s)
 }
 
 static Pce pce;
+static GameWatch gw;
+static bool running;      /* --run, --run-taps: as in rondo.exe */
+static void hero_runs(void) { game_apply_run(&pce, running, &gw); }
 
 static void building_sprites(int slot) { subpix_sprites_come(&pce, slot); }
 
@@ -211,7 +214,6 @@ int main(int argc, char **argv)
     unsigned long long state_disc = 0;   /* --state-disc HEX: the disc id a state was saved with (rondo.exe's) */
     const char *bram_file = NULL;        /* --bram FILE: backup RAM to start with (a player's bram.bin), not written */
     GameCheats cheats = {0};
-    GameWatch gw;
     MoveOptions move_opts = {0};   /* --moves eight,limp: moves.h, Attack being the pad's II */
     static Moves moves;
     bool skip_cine = false;
@@ -228,6 +230,7 @@ int main(int argc, char **argv)
     static char vram_dump_path[32][256];
     long run_at[16][2]; /* --run FRAME:LEN: hold the run button */
     int n_run = 0;
+    bool run_taps = false;   /* --run-taps: Gameplay > Double tap to run */
     long rows_from = -1, rows_to = -1;   /* --row-scroll A:B: each frame's bands of rows by X scroll */
     long sat_at[8]; /* --dump-sat FRAME: print the sprite table after that frame */
     bool secret_on = false;   /* --secret: the Konami code door (secret.h) */
@@ -344,6 +347,7 @@ int main(int argc, char **argv)
             if (sscanf(argv[++i], "%ld:%255s", &vram_dump_at[n_vram_dump], vram_dump_path[n_vram_dump]) == 2) n_vram_dump++;
         }
         else if (!strcmp(argv[i], "--dump-adpcm") && i + 1 < argc) sscanf(argv[++i], "%ld:%255s", &adpcm_dump_at, adpcm_dump_path);
+        else if (!strcmp(argv[i], "--run-taps")) run_taps = true;
         else if (!strcmp(argv[i], "--run") && i + 1 < argc && n_run < 16) {
             if (sscanf(argv[++i], "%ld:%ld", &run_at[n_run][0], &run_at[n_run][1]) == 2) n_run++;
         }
@@ -552,6 +556,9 @@ int main(int argc, char **argv)
         }
         moves_before_frame(&moves, &pce, &move_opts, true);
         symphony_frame(&pce, symphony != NULL && pce_native() == decomp_call, run_held);
+        running = run_taps && game_run_tapped(&gw, pce.pad);
+        for (int i = 0; i < n_run; i++) running |= f >= run_at[i][0] && f < run_at[i][0] + run_at[i][1];
+        view_tell_hero(hero_runs);
         pce_run_frame(&pce);
         pictures_after_frame(&pce);
         subpix_after_frame(&pce);
@@ -579,11 +586,7 @@ int main(int argc, char **argv)
         moves_after_frame(&moves, &pce, &move_opts, true);
         if (secret_on) secret_after_frame(&pce);
         game_apply_cheats(&pce, &cheats, &gw);
-        {
-            bool run = false;
-            for (int i = 0; i < n_run; i++) run |= f >= run_at[i][0] && f < run_at[i][0] + run_at[i][1];
-            game_apply_run(&pce, run, &gw);
-        }
+        if (pce_native() != decomp_call) hero_runs();
         if (tell_pictures) {
             static int last = -1;
             int now = pictures_now(&pce);

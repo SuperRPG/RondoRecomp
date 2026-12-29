@@ -88,6 +88,27 @@ void game_apply_cheats(Pce *p, const GameCheats *c, GameWatch *w)
     w->last_hearts = ram[RONDO_HEARTS];
 }
 
+bool game_run_tapped(GameWatch *w, uint8_t pad)
+{
+    enum { TAP = 12, AGAIN = 12 };             /* frames: the longest tap, and the longest pause after it */
+    uint8_t way = pad & (PAD_LEFT | PAD_RIGHT);
+    if (way == (PAD_LEFT | PAD_RIGHT)) way = 0;
+    if (way == 0) {
+        if (w->tap_held != 0) w->tap_wait = w->tap_held <= TAP ? AGAIN : 0;
+        else if (w->tap_wait != 0) w->tap_wait--;
+        w->tap_held = 0;
+        w->tap_runs = false;
+    } else if (w->tap_held == 0 || way != w->tap_way) {
+        w->tap_runs = w->tap_wait != 0 && way == w->tap_way;
+        w->tap_way = way;
+        w->tap_held = 1;
+        w->tap_wait = 0;
+    } else if (w->tap_held <= TAP) {
+        w->tap_held++;
+    }
+    return w->tap_runs;
+}
+
 /* SotN: Richter walks at 1.25 and runs at 2.3 pixels a frame. */
 static int run_speed(int walk) { return walk * 46 / 25; }
 

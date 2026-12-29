@@ -344,9 +344,13 @@ void pce_patch(Pce *p, int bank, int off, const uint8_t *bytes, int len)
 /* Raster interrupts change the picture at their line: what runs in them takes the time it always
  * took, so none of it is given to native_call. The stack pointer before the one under way, or -1. */
 static int raster_s = -1;
+static void raster_may_end(const HuC6280 *c)
+{
+    if (c->s >= raster_s) raster_s = -1;
+}
 static bool in_raster(const Pce *p)
 {
-    if (raster_s >= 0 && p->cpu.s >= raster_s) raster_s = -1;
+    raster_may_end(&p->cpu);
     return raster_s >= 0;
 }
 void pce_set_native(int (*call)(Pce *p)) { native_call = call; }
@@ -418,6 +422,7 @@ static void run_until(Pce *p, uint64_t end)
         const uint8_t *pg = c->page_ptr[c->mpr[c->pc >> 13]];
         uint8_t op = pg ? pg[c->pc & 0x1FFF] : 0xEA;
         int n = hu_step(c);
+        raster_may_end(c);          /* (now: the game's next call goes deeper, and would look like the interrupt's) */
         recomp_note_interp(n);
         p->at_entry = irq || creates_entry(op);
         advance(p, n * (c->high_speed ? 3 : 12));
@@ -529,6 +534,7 @@ static void run_free(Pce *p, int master)
         const uint8_t *pg = c->page_ptr[c->mpr[c->pc >> 13]];
         uint8_t op = pg ? pg[c->pc & 0x1FFF] : 0xEA;
         int n = hu_step(c);
+        raster_may_end(c);          /* (now: the game's next call goes deeper, and would look like the interrupt's) */
         p->at_entry = irq || creates_entry(op);
         master -= n * (c->high_speed ? 3 : 12);
     }

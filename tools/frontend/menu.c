@@ -143,6 +143,7 @@ static const Item GAMEPLAY_ITEMS[] = {
     TOGGLE("Sticky stairs", sticky_stairs, MENU_SETTINGS_CHANGED),
     TOGGLE("Symphony's Richter", symphony, MENU_SETTINGS_CHANGED),
     TOGGLE("Run", run, MENU_SETTINGS_CHANGED),
+    TOGGLE("Double tap to run", run_double_tap, MENU_SETTINGS_CHANGED),
     TOGGLE("Discord status", discord, MENU_SETTINGS_CHANGED),
     {IT_BACK, "Back", 0, 0, NULL, 0, 0, 0},
 };
@@ -295,6 +296,7 @@ static const struct { const char *label, *help; } HELP[] = {
     {"Sticky stairs", "Jumping onto stairs lands on them without holding Up."},
     {"Symphony's Richter", "Richter with his looks and moves from Symphony of the Night. It asks for your disc image of it once."},
     {"Run", "Hold the Run control (LB / S unless changed) to run, as in Symphony of the Night."},
+    {"Double tap to run", "Tap left or right, then press it again and hold it: Richter and Maria run until you let go."},
     {"Discord status", "Your Discord profile shows the stage you're in (the Discord app must be running)."},
     {"Infinite health", "Health never goes down."},
     {"Infinite hearts", "Hearts stay at 99."},

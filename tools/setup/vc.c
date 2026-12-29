@@ -38,7 +38,7 @@
 #include "zip.h"
 
 #define STB_VORBIS_HEADER_ONLY
-#include "stb_vorbis.c"   /* third_party/stb_vorbis; its code is in vorbis.c */
+#include "stb_vorbis.c"   /* third_party/stb_vorbis; its code is in tools/frontend/music_codecs.c */
 
 const char *vc_keys_file;
 

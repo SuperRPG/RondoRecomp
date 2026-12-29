@@ -51,10 +51,10 @@ cp recomplauncher.json "$OUT/"   # how RecompLauncher sets the game up and start
     echo "LZMA SDK 26.05 (7z and LZMA decoder: built into the Setup programs for .7z files, and its LZMA"
     echo "    decoder, sdk/src/lzma, into the game for .chd files): public domain, Igor Pavlov -"
     echo "    https://www.7-zip.org/sdk.html"
-    echo "stb_vorbis 1.22 (built into the Setup programs for Virtual Console audio, and, sdk/src/audio,"
+    echo "stb_vorbis 1.22 (built into the Setup programs for discs' audio tracks, and, sdk/src/audio,"
     echo "    into the game for custom music in Ogg Vorbis): public domain (or MIT), Sean Barrett -"
     echo "    https://github.com/nothings/stb"
-    echo "dr_mp3, dr_flac and dr_wav (sdk/src/audio, built into the game for custom music in MP3, FLAC"
+    echo "dr_mp3, dr_flac and dr_wav (built into the same, for discs' tracks and custom music in MP3, FLAC"
     echo "    and WAV; dr_mp3 is based on minimp3, CC0, lieff): public domain (or MIT-0), David Reid -"
     echo "    https://github.com/mackron/dr_libs"
     echo

@@ -56,6 +56,7 @@ typedef struct Settings {
     bool sticky_stairs;    /* jumps land on stairs without Up held (moves.h; off by default) */
     bool symphony;         /* Richter as in Symphony of the Night, from the player's disc of it (symphony.h) */
     bool run;              /* the Run control (hold LB) runs, as in Symphony of the Night (game.h) */
+    bool run_double_tap;   /* so does left or right tapped and then held (off by default) */
     bool discord;          /* the Discord app on this computer shows the stage on the player's profile (discord.h) */
     int slot;              /* save-state slot 1-9 */
     /* cheats */
