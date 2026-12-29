@@ -10,5 +10,5 @@ for t in --test-achievements --autotest --autotest-start --autotest-features; do
     rm -f rondo.log
     timeout 900 ./rondo "${args[@]}" > /dev/null 2>&1
     echo "== $t: exit $?"
-    grep -E "achievements:|autotest|features: start|features: menu|features: Stage|features: Retro|features: controls:|^build|native" rondo.log | cut -c1-200
+    grep -E "achievements:|autotest|features: start|features: menu|features: Stage|features: Retro|features: controls:|^version|^frames" rondo.log | cut -c1-200
 done

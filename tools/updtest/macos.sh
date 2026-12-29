@@ -27,7 +27,7 @@ rm -f home/setup_autotest.log home/rondo.log
 open --env RONDO_HOME="$RONDO_HOME" "$APP" --args --autotest-setup && sleep 3 && waitgone
 echo "== app -> game -> Setup -> game:"
 cat home/setup_autotest.log 2>/dev/null || echo "NO setup_autotest.log"
-grep -E "^process|^build|native" home/rondo.log 2>/dev/null || echo "THE GAME DID NOT COME BACK"
+grep -E "^process|^version|^frames" home/rondo.log 2>/dev/null || echo "THE GAME DID NOT COME BACK"
 pids=$( (grep -o "process [0-9]*" home/setup_autotest.log; grep -o "^process: [0-9]*" home/rondo.log) 2>/dev/null | grep -o "[0-9]*" | sort -u | wc -l | tr -d ' ')
 [ "$pids" = 1 ] && echo "one process throughout" || echo "PROCESSES DIFFER ($pids)"
 
@@ -53,7 +53,7 @@ echo "== update through the game: after $(( $(date +%s) - START ))s"
 kill $SERVER
 grep autotest-update home/rondo_update.log
 echo "-- the restarted game's --autotest:"
-grep -E "^build|native|autotest" home/rondo.log
+grep -E "^version|^frames|autotest" home/rondo.log
 [ "$(stat -f %i "$APP")" != "$INODE" ] && echo "the app was replaced" || echo "THE APP WAS NOT REPLACED"
 codesign --verify --deep --strict "$APP" && echo "its signature checks out" || echo "ITS SIGNATURE DOES NOT CHECK OUT"
 ls -d "$APP.new" "$APP.old" 2>/dev/null && echo "LEFT BEHIND"

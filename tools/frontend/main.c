@@ -167,7 +167,9 @@ static bool pick_file(SDL_Window *win, SDL_Renderer *ren, const char *kind, char
     return true;
 }
 
-/* Command line, then the remembered path, then a search near the executable, then ask. */
+static bool open_setup(char *status, size_t n);
+
+/* Command line, then the remembered path, then a search near the executable, then Setup; without that, ask. */
 #define RONDO_IMAGE "PC Engine CD image (*.cue, *.chd)"
 static bool choose_disc(SDL_Window *win, SDL_Renderer *ren, const char *arg, char *out, size_t n)
 {
@@ -177,6 +179,9 @@ static bool choose_disc(SDL_Window *win, SDL_Renderer *ren, const char *arg, cha
     } else if (locate_disc(out, n)) {
         locate_remember(out);
         return true;
+    } else {                                     /* none yet: that is what Setup is for */
+        char why[160];
+        if (open_setup(why, sizeof why)) return false;
     }
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "Rondo Recomp",
                              "Select the .cue (or .chd) file of your Castlevania: Rondo of Blood disc image.\n"
@@ -193,7 +198,7 @@ static bool choose_disc(SDL_Window *win, SDL_Renderer *ren, const char *arg, cha
             const SDL_MessageBoxData box = {
                 SDL_MESSAGEBOX_WARNING, win, "Rondo Recomp",
                 "This is a PC Engine CD image, but not a release of Rondo of Blood this build "
-                "recognises. Use it anyway?", 2, buttons, NULL};
+                "recognizes. Use it anyway?", 2, buttons, NULL};
             int id = 0;
             SDL_ShowMessageBox(&box, &id);
             if (id == 1) { locate_remember(out); return true; }
@@ -478,8 +483,8 @@ static void start_screen_info(Menu *m, const Session *ss, const Settings *set, c
     snprintf(m->info[1], sizeof m->info[1], "Version " RONDO_VERSION);
 }
 
-/* Start screen: RondoRecomp Setup (next to rondo.exe) adds a disc or rebuilds. On Windows it
- * starts and the game quits (so it can be rebuilt). On Linux the game becomes Setup once it
+/* Start screen: RondoRecomp Setup (next to rondo.exe) adds a disc. On Windows it
+ * starts and the game quits. On Linux the game becomes Setup once it
  * has quit (setup_after, exec): the same process, so Steam keeps track of it (it closes what a
  * game leaves running), and the AppImage stays mounted (a new process would not keep it:
  * SDL_CreateProcess closes the files it would inherit). */
@@ -503,11 +508,26 @@ static bool open_setup(char *status, size_t n)
         snprintf(status, n, "Cannot start Setup: %.80s", SDL_GetError());
         return false;
     }
-    SDL_DestroyProcess(proc);      /* it keeps running; rondo.exe quits so it can be rebuilt */
+    SDL_DestroyProcess(proc);      /* it keeps running; rondo.exe quits */
 #else
     snprintf(setup_after, sizeof setup_after, "%s", exe);
 #endif
     return true;
+}
+
+/* The last thing the game does: becomes Setup, if open_setup said so (it returns only if that can't start). */
+static bool become_setup(void)
+{
+#ifndef _WIN32
+    if (setup_after[0]) {
+        SDL_Quit();
+        const char *argv[] = {setup_after, setup_arg, NULL};
+        execv(setup_after, (char *const *)argv);
+        fprintf(stderr, "cannot start %s\n", setup_after);
+        return true;
+    }
+#endif
+    return false;
 }
 
 /* ---- save sync (savesync.h) ---------------------------------------------------------- */
@@ -631,15 +651,10 @@ static bool update_tick(Menu *m)
         snprintf(m->upd[0], sizeof m->upd[0], "Updating to Rondo Recomp %s", info ? info->version : "");
         if (pct >= 0) snprintf(m->upd[1], sizeof m->upd[1], "%.120s  %d%%", line, pct);
         else snprintf(m->upd[1], sizeof m->upd[1], "%s", line);
-        snprintf(m->upd[3], sizeof m->upd[3], "Setup downloads it, puts it in place and rebuilds the game.");
+        snprintf(m->upd[3], sizeof m->upd[3], "Setup downloads it and puts it in place.");
         Uint64 secs = (SDL_GetTicks() - update_started) / 1000;
-#ifdef __APPLE__
         snprintf(m->upd[4], sizeof m->upd[4], "The game restarts when it is done: %d:%02d so far.",
                  (int)(secs / 60), (int)(secs % 60));
-#else
-        snprintf(m->upd[4], sizeof m->upd[4], "The game restarts when it is done (a few minutes on a Steam Deck): %d:%02d so far.",
-                 (int)(secs / 60), (int)(secs % 60));
-#endif
         if (r == RUN_INSTALLED) {
             snprintf(m->upd[1], sizeof m->upd[1], "Installed: restarting...");
             return true;
@@ -947,7 +962,7 @@ int main(int argc, char **argv)
     char disc_path[1024];
     if (!choose_disc(win, ren, disc_arg, disc_path, sizeof disc_path)) {
         SDL_Quit();
-        return 0;
+        return become_setup();
     }
     ach_init(&pce, &set);
     /* features test: an achievement of its own on the game's state (work RAM $30 = 05 playing,
@@ -1132,9 +1147,9 @@ int main(int argc, char **argv)
             const char *click_on = pending;
             pending = NULL;
             if (t_upd_phase == 0 && ust == UPD_AVAILABLE && t_upd_loops > 30) {
-                TLOG("autotest-update: this is %s; GitHub (%s) has %s: %s, %lld bytes, sha256 %s%s\n",
+                TLOG("autotest-update: this is %s; GitHub (%s) has %s: %s, %lld bytes, sha256 %s\n",
                      update_current_version(), update_api_url(), ui->version, ui->asset, ui->size,
-                     ui->sha256[0] ? ui->sha256 : "(none)", ui->slim ? " (without the compiler)" : "");
+                     ui->sha256[0] ? ui->sha256 : "(none)");
                 for (int i = 0; i < 4; i++) if (ui->notes[i][0]) TLOG("autotest-update: new: %s\n", ui->notes[i]);
                 TLOG("autotest-update: start screen notice: \"%s\", Updates row: \"%s\"\n", menu.notice, menu.upd_badge);
                 snprintf(t_upd_shot_path, sizeof t_upd_shot_path, "%s/update_start_screen.bmp", update_dir);
@@ -2184,15 +2199,7 @@ int main(int argc, char **argv)
         const char *none[] = {NULL}, *autotest_args[] = {"--autotest", NULL};
         relaunch(update_dir ? autotest_args : none);   /* returns on Windows (and if it fails) */
     }
-#ifndef _WIN32
-    if (setup_after[0]) {   /* open_setup: the game becomes Setup */
-        SDL_Quit();
-        const char *argv[] = {setup_after, setup_arg, NULL};
-        execv(setup_after, (char *const *)argv);
-        fprintf(stderr, "cannot start %s\n", setup_after);
-        return 1;
-    }
-#endif
+    if (become_setup()) return 1;
     SDL_Quit();
     return 0;
 }

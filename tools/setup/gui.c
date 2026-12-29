@@ -1,5 +1,5 @@
-/* RondoRecomp Setup, windowed: choose your zipped disc image, watch it being turned into
- * rondo.exe (rondo on Linux and macOS), then play. On macOS it is what RondoRecomp.app
+/* RondoRecomp Setup, windowed: choose your zipped disc image, watch it being checked and
+ * copied, then play. On macOS it is what RondoRecomp.app
  * starts (mac_app_start). Runs the same steps as rondo_setup
  * (tools/setup/main.c) in a worker thread; text is drawn with SDL3's built-in debug font, so
  * no font files are needed. It also asks GitHub for a newer version (../frontend/update.h)
@@ -26,6 +26,12 @@
 #include "vc.h"
 
 int setup_main(int argc, char **argv);
+
+#ifdef _WIN32
+#define REPAIR_ICON "(rondo.exe gets your own icon from an icon.png or icon.ico here)."
+#else
+#define REPAIR_ICON "again."
+#endif
 
 enum { IDLE, RUNNING, DONE, FAILED };
 enum { MODE_IMPORT, MODE_REBUILD, MODE_UPDATE };
@@ -329,11 +335,11 @@ static bool play(void)
 
 #ifdef __APPLE__
 /* RondoRecomp.app starts here (tools/mac/Info.plist), and this does what tools/linux/AppRun
- * does for the AppImage: opened from the Finder, the app starts the game when this version
- * built it (build/version.txt, as the app's version.txt), else Setup's window, which rebuilds
- * at once when another version built it (*rebuild). --setup: Setup's window. When the game
+ * does for the AppImage: opened from the Finder, the app starts the game once a disc is
+ * installed, after putting this version's in place where another's is (build/version.txt,
+ * the app's version.txt); else Setup's window. --setup: Setup's window. When the game
  * starts Setup (programs.h: RONDO_APP is set then), it is Setup's window. */
-static void mac_app_start(int argc, char **argv, bool *rebuild)
+static void mac_app_start(int argc, char **argv)
 {
     bool from_ours = rondo_app() != NULL;
     if (!rondo_mac_app() || from_ours) return;
@@ -348,15 +354,12 @@ static void mac_app_start(int argc, char **argv, bool *rebuild)
     bool same = built && ours && !strcmp(built, ours);
     SDL_free(built);
     SDL_free(ours);
-    if (same) {
+    char *again[] = {argv[0], "--rebuild", NULL};
+    if (same || setup_main(2, again) == 0) {
         argv[0] = game;   /* the game, with the app's arguments */
         execv(game, argv);
         fprintf(stderr, "cannot start %s\n", game);
-        return;
     }
-    char dir[1100];
-    snprintf(dir, sizeof dir, "%sgame", rondo_home_dir());
-    if (SDL_GetPathInfo(dir, NULL)) *rebuild = true;
 }
 #endif
 
@@ -369,7 +372,7 @@ int main(int argc, char **argv)
 #endif
         return setup_main(argc, argv);
     }
-    /* --rebuild: start rebuilding at once (the AppImage, when it is newer than the game) */
+    /* --rebuild: get the game ready again at once, and play (the AppImage, when it is newer than the game) */
     bool auto_rebuild = false;
     /* --autotest-play (the game's --autotest-setup): note this process next to the game, then
      * Play, which runs the game's --autotest */
@@ -382,10 +385,10 @@ int main(int argc, char **argv)
         if (!strcmp(argv[i], "--wide")) screen_arg = 0;
     }
 #ifdef __APPLE__
-    mac_app_start(argc, argv, &auto_rebuild);
+    mac_app_start(argc, argv);
 #endif
     if (!SDL_Init(SDL_INIT_VIDEO)) return 1;
-    /* where the game is built: this folder, or the AppImage's or the macOS app's own (programs.h) */
+    /* where the game is: this folder, or the AppImage's or the macOS app's own (programs.h) */
     snprintf(base_dir, sizeof base_dir, "%s", rondo_home_dir());
     SDL_CreateDirectory(base_dir);
     mtx = SDL_CreateMutex();
@@ -410,7 +413,7 @@ int main(int argc, char **argv)
     if (auto_rebuild && exists("game")) start(MODE_REBUILD);
     while (running) {
         int st = SDL_GetAtomicInt(&state);
-        /* the rebuild the AppImage asked for is done: on to the game */
+        /* what the AppImage asked for is done: on to the game */
         if (auto_rebuild && st == DONE && run_mode == MODE_REBUILD && play()) break;
         static int frames;
         if (autotest_play && ++frames == 30) {   /* the window has been up for half a second */
@@ -452,8 +455,8 @@ int main(int argc, char **argv)
             /* the disc: a zip (or a .7z, .cue or .chd file), or the folder it was unzipped to */
             buttons[nb++] = (Button){24, 340 + off, 140, 32, "Disc zip...", B_CHOOSE};
             buttons[nb++] = (Button){172, 340 + off, 140, 32, "Disc folder...", B_FOLDER};
-            if (have_exe && st != FAILED) buttons[nb++] = (Button){320, 340 + off, 90, 32, "Play", B_PLAY};
-            if (have_game && st != DONE) buttons[nb++] = (Button){418, 340 + off, 100, 32, "Rebuild", B_REBUILD};
+            if (have_exe && have_game && st != FAILED) buttons[nb++] = (Button){320, 340 + off, 90, 32, "Play", B_PLAY};
+            if (have_game && st != DONE) buttons[nb++] = (Button){418, 340 + off, 100, 32, "Repair", B_REBUILD};
             buttons[nb++] = (Button){526, 340 + off, 90, 32, "Quit", B_QUIT};
             /* the checkboxes' rows: their boxes and labels */
             buttons[nb++] = (Button){24, 378 + off, 20 + 8.0f * (float)strlen(portable_label), 16, NULL, B_PORTABLE};
@@ -503,7 +506,7 @@ int main(int argc, char **argv)
         SDL_SetRenderDrawColor(ren, 230, 200, 140, 255);
         SDL_RenderDebugText(ren, 24, 16, "RondoRecomp Setup");
         SDL_SetRenderDrawColor(ren, 170, 160, 180, 255);
-        SDL_RenderDebugText(ren, 24, 30, "Turns your own copy of Castlevania: Rondo of Blood into a native PC game.");
+        SDL_RenderDebugText(ren, 24, 30, "Gets the PC port of Castlevania: Rondo of Blood ready from your own copy.");
         if (can_update && st == IDLE) {
             char line[120];
             snprintf(line, sizeof line, "RondoRecomp %s is available (this is " RONDO_VERSION "): click Update.", news->version);
@@ -518,21 +521,20 @@ int main(int argc, char **argv)
             SDL_RenderDebugText(ren, 24, line_y(72), "   Zipped: click \"Disc zip...\" and pick the zip (or the .cue or .chd).");
             SDL_RenderDebugText(ren, 24, line_y(84), "   Unzipped: click \"Disc folder...\" and pick the folder it is in.");
             SDL_RenderDebugText(ren, 24, line_y(96), "   The original Japanese disc or the English translation: either works.");
-            SDL_RenderDebugText(ren, 24, line_y(112), "2. Setup checks the disc, extracts it, recompiles the game code");
+            SDL_RenderDebugText(ren, 24, line_y(112), "2. Setup checks the disc and copies it: a few seconds to a minute.");
             if (rondo_appimage() || rondo_app()) {
                 char where[100];
                 snprintf(where, sizeof where, "   in %.70s", base_dir);
-                SDL_RenderDebugText(ren, 24, line_y(124), rondo_app() ? "   and builds the game (about a minute)"
-                                                                      : "   and builds the game (about a minute; longer on a Steam Deck)");
+                SDL_RenderDebugText(ren, 24, line_y(124), "   The game is then");
                 SDL_RenderDebugText(ren, 24, line_y(136), where);
             } else {
-                SDL_RenderDebugText(ren, 24, line_y(124), "   and builds " GAME_PROGRAM " in this folder. This takes about a minute.");
+                SDL_RenderDebugText(ren, 24, line_y(124), "   The game is then in this folder.");
             }
             SDL_RenderDebugText(ren, 24, line_y(152), "3. Click Play.");
             SDL_RenderDebugText(ren, 24, line_y(164), "Both languages: choose the other disc afterwards; it is added next");
             SDL_RenderDebugText(ren, 24, line_y(176), "to the first, and the game's menu switches (Language).");
-            SDL_RenderDebugText(ren, 24, line_y(200), "Rebuild: recompile again, including code " GAME_PROGRAM " recorded");
-            SDL_RenderDebugText(ren, 24, line_y(212), "while you played (misses.txt).");
+            SDL_RenderDebugText(ren, 24, line_y(200), "Repair: checks the disc again and puts the game's program in place");
+            SDL_RenderDebugText(ren, 24, line_y(212), REPAIR_ICON);
             SDL_RenderDebugText(ren, 24, line_y(236), "No game files are included with RondoRecomp.");
             SDL_RenderDebugText(ren, 24, line_y(260), "Virtual Console: a Wii .wad (Japanese) or a Wii U title (English: its");
             SDL_RenderDebugText(ren, 24, line_y(272), "folder, a zip or a 7z). Encrypted: Setup needs your console's key file");
@@ -564,7 +566,7 @@ int main(int argc, char **argv)
         SDL_UnlockMutex(mtx);
         if (st == DONE) {
             SDL_SetRenderDrawColor(ren, 140, 220, 140, 255);
-            SDL_RenderDebugText(ren, 24, 324 + off, run_mode != MODE_UPDATE ? "Done. " GAME_PROGRAM " is ready."
+            SDL_RenderDebugText(ren, 24, 324 + off, run_mode != MODE_UPDATE ? "Done. The game is ready."
                                               : run_result == 3        ? "This is the latest version."
                                                                        : "Updated. Click Play.");
         }

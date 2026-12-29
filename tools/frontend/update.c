@@ -214,8 +214,8 @@ typedef struct Release {
     char *body;
     size_t body_cap;
     bool draft, prerelease;
-    Asset cur, full, slim, appimage;
-    bool have_full, have_slim, have_appimage;
+    Asset cur, full, appimage;
+    bool have_full, have_appimage;
 } Release;
 
 static bool asset_field(Js *j, const char *key, void *ctx)
@@ -257,10 +257,7 @@ static bool release_field(Js *j, const char *key, void *ctx)
             memset(&r->cur, 0, sizeof r->cur);
             if (!js_object(j, asset_field, &r->cur)) return false;
             if (!strncmp(r->cur.name, "RondoRecomp-", 12)) {
-                if (ends_with(r->cur.name, "-" UPDATE_SYSTEM "-update-zig" RONDO_ZIG_VERSION UPDATE_EXT)) {
-                    r->slim = r->cur;
-                    r->have_slim = true;
-                } else if (ends_with(r->cur.name, "-" UPDATE_SYSTEM UPDATE_EXT)) {
+                if (ends_with(r->cur.name, "-" UPDATE_SYSTEM UPDATE_EXT)) {
                     r->full = r->cur;
                     r->have_full = true;
                 } else if (ends_with(r->cur.name, UPDATE_APPIMAGE)) {
@@ -357,19 +354,17 @@ bool update_parse(const char *json, size_t len, UpdateInfo *info, char *err, siz
     free(r.body);
     if (r.draft || r.prerelease) return true;          /* not one to install */
 #ifdef __APPLE__
-    /* the macOS app: the new app, the whole of it (zipped; it has the compiler inside) */
+    /* the macOS app: the new app, zipped */
     const Asset *a = r.have_full ? &r.full : NULL;
 #else
-    /* from the AppImage: the new AppImage, the whole of it (it has the compiler inside) */
-    const Asset *a = rondo_appimage() ? (r.have_appimage ? &r.appimage : NULL)
-                   : r.have_slim ? &r.slim : r.have_full ? &r.full : NULL;
+    /* from the AppImage: the new AppImage */
+    const Asset *a = rondo_appimage() ? (r.have_appimage ? &r.appimage : NULL) : r.have_full ? &r.full : NULL;
 #endif
     /* https only, unless the release itself came over plain http (a local test server) */
     if (a && (!strncmp(a->url, "https://", 8) || !strncmp(update_api_url(), "http://", 7))) {
         snprintf(info->asset, sizeof info->asset, "%s", a->name);
         snprintf(info->url, sizeof info->url, "%s", a->url);
         info->size = a->size;
-        info->slim = a == &r.slim;
         if (!strncmp(a->digest, "sha256:", 7) && strlen(a->digest) == 7 + 64) {
             for (int i = 0; i < 64; i++) info->sha256[i] = (char)tolower((unsigned char)a->digest[7 + i]);
             info->sha256[64] = 0;

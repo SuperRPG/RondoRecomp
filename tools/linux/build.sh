@@ -1,16 +1,15 @@
 #!/bin/bash
 # Builds the Linux release inside the Ubuntu 22.04 container (tools/package_release_linux.sh
-# runs it there): SDL3 from pinned sources, Setup and the SDK against it, the pinned Zig for
-# Linux, then dist/RondoRecomp-<version>-x86_64.AppImage: one file to run (and to add to Steam
+# runs it there): SDL3 from pinned sources, the game and Setup against it, then
+# dist/RondoRecomp-<version>-x86_64.AppImage: one file to run (and to add to Steam
 # on a Steam Deck), which also updates itself (tools/linux/AppRun, tools/frontend/update.h).
-# No game material: players provide their own disc image to Setup, which builds `rondo` on
-# their machine, in a folder outside the AppImage.
+# No game material: players provide their own disc image to Setup, which keeps it in a folder
+# outside the AppImage.
 #
-# Work files in build/linux (SDL3 and Zig are kept between runs; delete them to redo).
+# Work files in build/linux (SDL3 is kept between runs; delete it to redo).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 VER=$(sed -n 's/^#define RONDO_VERSION "\(.*\)"/\1/p' tools/frontend/programs.h)
-ZIGV=$(sed -n 's/^#define RONDO_ZIG_VERSION "\(.*\)"/\1/p' tools/frontend/programs.h)
 L=$PWD/build/linux
 S=$L/src
 DEPS=$L/deps
@@ -22,13 +21,10 @@ fetch() {  # url sha256 file
     echo "$2  $S/$3" | sha256sum -c --quiet
 }
 
-# the same SDL3 and Zig versions as the Windows release (MSYS2's SDL3, tools/fetch_zig.sh)
+# the same SDL3 version as the Windows release (MSYS2's SDL3)
 SDL=SDL3-3.4.18
-ZIG=zig-x86_64-linux-0.17.0
 fetch https://github.com/libsdl-org/SDL/releases/download/release-3.4.18/$SDL.tar.gz \
       9c75cf16330322c217dedd2e0609f1124f1b54b8633e763467b4684d0f4334a3 $SDL.tar.gz
-fetch https://ziglang.org/download/0.17.0/$ZIG.tar.xz \
-      1cbe9df9f27e6b78d14ccbca43b6703a404ef79ef1c463de901d7f088d4e2026 $ZIG.tar.xz
 # the AppImage's runtime: mounts the image (FUSE, linked in: no libfuse needed) and starts AppRun
 fetch https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64 \
       2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d appimage-runtime-20251108-x86_64
@@ -47,10 +43,10 @@ if [ ! -f "$DEPS/lib/libSDL3.so.0" ]; then
     rm -rf "$W"
 fi
 
-# Setup, the SDK (and the developer tools, unused here)
+# the game and Setup (and the developer tools, unused here)
 cmake -S . -B "$L/cmake" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$DEPS"
 cmake --build "$L/cmake" -j"$JOBS"
-for t in rondo_setup "RondoRecomp Setup" sdk/lib/libSDL3.so.0; do
+for t in rondo rondo_setup "RondoRecomp Setup" libSDL3.so.0; do
     [ -f "$L/cmake/$t" ] || { echo "linux: $t was not built"; exit 1; }
 done
 
@@ -59,43 +55,37 @@ done
 P=$(mktemp -d)
 OUT=$P/RondoRecomp.AppDir
 mkdir -p "$OUT"
-install -m 755 "$L/cmake/rondo_setup" "$L/cmake/RondoRecomp Setup" tools/linux/AppRun "$OUT/"
+install -m 755 "$L/cmake/rondo" "$L/cmake/rondo_setup" "$L/cmake/RondoRecomp Setup" tools/linux/AppRun "$OUT/"
 install -m 644 tools/linux/RondoRecomp.desktop tools/linux/rondorecomp.png "$OUT/"
 ln -s rondorecomp.png "$OUT/.DirIcon"
-install -m 644 "$L/cmake/sdk/lib/libSDL3.so.0" "$OUT/"
-cp -r "$L/cmake/sdk" "$OUT/sdk"
-find "$OUT/sdk" -type d -exec chmod 755 {} + && find "$OUT/sdk" -type f -exec chmod 644 {} +
-tar -xf "$S/$ZIG.tar.xz" -C "$P" && mv "$P/$ZIG" "$OUT/zig"
-[ "$("$OUT/zig/zig" version)" = "$ZIGV" ] || { echo "zig/ is not $ZIGV (RONDO_ZIG_VERSION in programs.h)"; exit 1; }
+install -m 644 "$L/cmake/libSDL3.so.0" "$OUT/"
 install -m 644 docs/PLAYER_README.txt "$OUT/README.txt"
 install -m 644 LICENSE "$OUT/LICENSE.txt"
 install -m 644 recomplauncher.json "$OUT/"    # RecompLauncher reads it from the image
-strip "$OUT/rondo_setup" "$OUT/RondoRecomp Setup"
+strip "$OUT/rondo" "$OUT/rondo_setup" "$OUT/RondoRecomp Setup"
 
 {
     echo "Third-party software included with RondoRecomp"
     echo "==============================================="
     echo
-    echo "SDL 3 (libSDL3.so.0, sdk/include/SDL3, sdk/lib): zlib license"
+    echo "SDL 3 (libSDL3.so.0): zlib license"
     echo "    https://libsdl.org"
-    echo "Zig $("$OUT/zig/zig" version) (zig/): MIT; its LLVM, Clang and LLD: Apache 2.0 with LLVM exceptions"
-    echo "    https://ziglang.org - see zig/LICENSE"
     echo "zlib (statically linked into the Setup programs): zlib license"
     echo "    https://zlib.net"
-    echo "stb_truetype (sdk/src/frontend/stb_truetype.h, draws the menus' text): public domain"
+    echo "stb_truetype (built into the game, draws the menus' text): public domain"
     echo "    (or MIT), Sean Barrett - https://github.com/nothings/stb"
-    echo "Cinzel, Cinzel Decorative, UnifrakturMaguntia and Alegreya fonts (sdk/src/frontend/ui_fonts.c, built"
-    echo "into rondo for the menus and subtitles): SIL Open Font License 1.1 - the Cinzel and Alegreya Project Authors,"
+    echo "Cinzel, Cinzel Decorative, UnifrakturMaguntia and Alegreya fonts (built into"
+    echo "the game for the menus and subtitles): SIL Open Font License 1.1 - the Cinzel and Alegreya Project Authors,"
     echo "Natanael Gama; j. 'mach' wust, Peter Wiegel. https://github.com/google/fonts"
-    echo "Shinonome Gothic 12 and 16 dot bitmap fonts (sdk/src/runtime/pce/kanji_font.c, the"
-    echo "Japanese text of the original disc): public domain, The Electronic Font Open Laboratory"
+    echo "Shinonome Gothic 12 and 16 dot bitmap fonts (built into the game, the Japanese text of"
+    echo "the original disc): public domain, The Electronic Font Open Laboratory"
     echo "    http://openlab.jp/efont/shinonome/"
-    echo "rcheevos 12.5.0 (sdk/src/rcheevos, built into rondo for RetroAchievements): MIT,"
+    echo "rcheevos 12.5.0 (built into the game for RetroAchievements): MIT,"
     echo "    RetroAchievements - https://github.com/RetroAchievements/rcheevos"
     echo "LZMA SDK 26.05 (7z and LZMA decoder: built into the Setup programs for .7z files, and its LZMA"
-    echo "    decoder, sdk/src/lzma, into the game for .chd files): public domain, Igor Pavlov -"
+    echo "    decoder into the game for .chd files): public domain, Igor Pavlov -"
     echo "    https://www.7-zip.org/sdk.html"
-    echo "stb_vorbis 1.22 (built into the Setup programs for discs' audio tracks, and, sdk/src/audio,"
+    echo "stb_vorbis 1.22 (built into the Setup programs for discs' audio tracks, and"
     echo "    into the game for custom music in Ogg Vorbis): public domain (or MIT), Sean Barrett -"
     echo "    https://github.com/nothings/stb"
     echo "dr_mp3, dr_flac and dr_wav (built into the same, for discs' tracks and custom music in MP3, FLAC"
@@ -125,8 +115,8 @@ chmod 644 "$OUT/THIRD_PARTY.txt"
 # the AppImage's folder as a tar, which keeps those permissions on the way out of the
 # container; tools/package_release_linux.sh makes the AppImage from it
 # version.txt: the version and a fingerprint of everything else in the image. Setup copies it
-# into the game it builds (build/version.txt), and AppRun rebuilds the game when they differ:
-# a new build of the same version too.
+# next to the game it puts in the player's folder (build/version.txt), and AppRun has it put
+# there again when they differ: a new build of the same version too.
 ID=$(cd "$OUT" && find . -type f ! -name version.txt -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -c1-12)
 echo "$VER $ID" > "$OUT/version.txt" && chmod 644 "$OUT/version.txt"
 tar -cf "$L/appdir.tar" -C "$OUT" --owner=0 --group=0 --numeric-owner .

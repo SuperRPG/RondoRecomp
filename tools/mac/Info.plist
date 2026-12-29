@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- RondoRecomp.app (tools/package_release_mac.sh fills in @VERSION@, and @MINOS@: the newest
-     macOS that the programs inside need, Zig's). It starts Setup's
-     window, which starts the game once it is built (tools/setup/gui.c: mac_app_start). -->
+     macOS that the programs inside need). It starts Setup's
+     window, which starts the game once there is a disc (tools/setup/gui.c: mac_app_start). -->
 <plist version="1.0">
 <dict>
     <key>CFBundleDevelopmentRegion</key><string>en</string>

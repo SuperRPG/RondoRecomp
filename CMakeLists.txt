@@ -11,8 +11,7 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
   add_compile_options(-Wall -Wextra -Wno-unused-parameter)
 endif()
 
-# Save sync's engine (third_party/recomp_saves) is C++17: the developer build of the game needs a
-# C++ compiler (the players' Setup uses zig c++); without one, rondo is not built here
+# Save sync's engine (third_party/recomp_saves) is C++17: the game needs a C++ compiler; without one, rondo is not built
 include(CheckLanguage)
 check_language(CXX)
 if(CMAKE_CXX_COMPILER)
@@ -90,11 +89,11 @@ if(SDL3_INCLUDE_DIR AND SDL3_LIBRARY)
 
   get_filename_component(SDL3_LIBDIR "${SDL3_LIBRARY}" DIRECTORY)
   if(WIN32)
-    set(SDL3_SDK_LIB "${SDL3_LIBDIR}/libSDL3.dll.a")
+    set(SDL3_FILE "${SDL3_LIBDIR}/libSDL3.dll.a")
   elseif(APPLE)
-    set(SDL3_SDK_LIB "${SDL3_LIBDIR}/libSDL3.0.dylib")
+    set(SDL3_FILE "${SDL3_LIBDIR}/libSDL3.0.dylib")
   else()
-    set(SDL3_SDK_LIB "${SDL3_LIBDIR}/libSDL3.so.0")
+    set(SDL3_FILE "${SDL3_LIBDIR}/libSDL3.so.0")
   endif()
 
   if(CMAKE_CXX_COMPILER)
@@ -117,9 +116,10 @@ if(SDL3_INCLUDE_DIR AND SDL3_LIBRARY)
     target_link_libraries(rondo PRIVATE decomp pce rcheevos recomp_saves ${SDL3_LIBRARY})
     if(WIN32)
       target_link_libraries(rondo PRIVATE winhttp)
-      # copy SDL3.dll and its non-system dependency (and the C++ library's) so rondo.exe runs
+      # the C++ library in it; SDL3.dll and its non-system dependency next to it, so rondo.exe runs
       # outside the toolchain shell
-      foreach(_dll SDL3.dll libiconv-2.dll libstdc++-6.dll libgcc_s_seh-1.dll libwinpthread-1.dll)
+      target_link_options(rondo PRIVATE -static)
+      foreach(_dll SDL3.dll libiconv-2.dll)
         find_file(_dll_path_${_dll} ${_dll} HINTS "${SDL3_LIBDIR}/../bin" NO_DEFAULT_PATH)
         if(_dll_path_${_dll})
           add_custom_command(TARGET rondo POST_BUILD
@@ -130,20 +130,21 @@ if(SDL3_INCLUDE_DIR AND SDL3_LIBRARY)
       # macOS: as on Linux, libSDL3.0.dylib next to the programs (@executable_path; in the app,
       # Contents/Frameworks too: tools/mac/build.sh)
       add_custom_command(TARGET rondo POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${SDL3_SDK_LIB}" "$<TARGET_FILE_DIR:rondo>")
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${SDL3_FILE}" "$<TARGET_FILE_DIR:rondo>")
       set_target_properties(rondo PROPERTIES BUILD_WITH_INSTALL_RPATH ON INSTALL_RPATH "@executable_path")
     else()
       # Linux: the programs find libSDL3.so.0 next to themselves ($ORIGIN), as in the release
       # folder, so it is copied there (the file itself, not the symlink)
       add_custom_command(TARGET rondo POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${SDL3_SDK_LIB}" "$<TARGET_FILE_DIR:rondo>")
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${SDL3_FILE}" "$<TARGET_FILE_DIR:rondo>")
       set_target_properties(rondo PROPERTIES BUILD_WITH_INSTALL_RPATH ON INSTALL_RPATH "$ORIGIN")
+      target_link_options(rondo PRIVATE -static-libgcc -static-libstdc++)
     endif()
   else()
-    message(STATUS "No C++ compiler: the developer build of the game (rondo) is not built; Setup and its SDK are")
+    message(STATUS "No C++ compiler: the game (rondo) is not built")
   endif()
 
-  # Setup: imports the player's disc image and builds rondo.exe with zig cc
+  # Setup: imports the player's disc image
   find_library(ZLIB_STATIC NAMES libz.a z HINTS "${_cc_prefix}/lib")
   if(ZLIB_STATIC)
     # Virtual Console releases (tools/setup/vc.c) and .7z archives: the LZMA SDK's 7z decoder
@@ -187,13 +188,6 @@ if(SDL3_INCLUDE_DIR AND SDL3_LIBRARY)
   else()
     message(STATUS "zlib not found: rondo_setup is not built")
   endif()
-
-  # SDK that Setup compiles from: build/sdk
-  add_custom_target(sdk ALL
-    COMMAND ${CMAKE_COMMAND} -DSRC=${CMAKE_SOURCE_DIR} -DOUT=${CMAKE_BINARY_DIR}/sdk
-            -DSDL_INC=${SDL3_INCLUDE_DIR} -DSDL_LIB=${SDL3_SDK_LIB}
-            -DSDL_BIN=${SDL3_LIBDIR}/../bin -P ${CMAKE_SOURCE_DIR}/tools/make_sdk.cmake
-    COMMENT "Assembling the Setup SDK")
 else()
   message(STATUS "SDL3 not found: the windowed frontend (rondo) and Setup are not built")
 endif()

@@ -1,27 +1,34 @@
 #!/bin/bash
-# Assembles the release folder dist/RondoRecomp and dist/RondoRecomp-<version>-windows-x64.zip,
-# and the update package (the same without zig/, which installations already have):
-# dist/RondoRecomp-<version>-windows-x64-update-zig<zig version>.zip (tools/frontend/update.h).
+# Assembles the release folder dist/RondoRecomp and dist/RondoRecomp-<version>-windows-x64.zip.
 # The release contains no game material: players provide their own disc image to Setup.
 #
 # usage: tools/package_release.sh [version]   (default: RONDO_VERSION, tools/frontend/programs.h)
+#   DIST=<folder> (default dist), BUILD=<CMake's folder> (default build)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 VER=${1:-$(sed -n 's/^#define RONDO_VERSION "\(.*\)"/\1/p' tools/frontend/programs.h)}
-ZIGV=$(sed -n 's/^#define RONDO_ZIG_VERSION "\(.*\)"/\1/p' tools/frontend/programs.h)
-B=build
+B=${BUILD:-build}
+DIST=${DIST:-dist}
 LIC=/c/msys64/ucrt64/share/licenses
 
-[ -x build/zig/zig.exe ] || tools/fetch_zig.sh
-cmake --build $B
+cmake --build "$B"
 
-OUT=dist/RondoRecomp
-rm -rf "$OUT" dist/RondoRecomp-*-windows-x64*.zip   # (the Linux release, also in dist/, is kept)
-mkdir -p "$OUT"
-cp "$B/RondoRecomp Setup.exe" "$B/rondo_setup.exe" "$B/SDL3.dll" "$B/libiconv-2.dll" "$OUT/"
-cp -r "$B/sdk" "$OUT/sdk"
-cp -r build/zig "$OUT/zig"
-[ "$("$OUT/zig/zig.exe" version)" = "$ZIGV" ] || { echo "zig/ is not $ZIGV (RONDO_ZIG_VERSION in programs.h)"; exit 1; }
+OUT=$DIST/RondoRecomp
+ZIP=$DIST/RondoRecomp-$VER-windows-x64.zip
+rm -rf "$OUT" "$ZIP"
+mkdir -p "$OUT/sdk"
+cp "$B/rondo.exe" "$B/RondoRecomp Setup.exe" "$B/rondo_setup.exe" "$B/SDL3.dll" "$B/libiconv-2.dll" "$OUT/"
+strip "$OUT/rondo.exe" "$OUT/RondoRecomp Setup.exe" "$OUT/rondo_setup.exe"
+# nothing from the toolchain but SDL3 and what it needs, and no path of this PC's in the programs
+for f in rondo.exe "RondoRecomp Setup.exe" rondo_setup.exe; do
+    if objdump -p "$OUT/$f" | sed -n 's/.*DLL Name: //p' | grep -viE '^(kernel32|user32|gdi32|advapi32|shell32|ole32|winhttp|ws2_32|bcrypt|SDL3|api-ms-win-.*)\.dll$'; then
+        echo "$f needs the DLL above"; exit 1
+    fi
+    if strings -a "$OUT/$f" | grep -iE '[A-Z]:[/\\\\](Users|Games)[/\\\\]'; then echo "$f has the path above in it"; exit 1; fi
+done
+# what versions up to 1.6, which built the game on the player's PC, want to see in an update
+# (tools/frontend/update.h); the new Setup removes it
+echo "Up to 1.6 RondoRecomp built the game on your PC from the files in this folder. It no longer does; this is for updating from those versions, and can be deleted." > "$OUT/sdk/sources.txt"
 cp docs/PLAYER_README.txt "$OUT/README.txt"
 cp LICENSE "$OUT/LICENSE.txt"
 cp recomplauncher.json "$OUT/"   # how RecompLauncher sets the game up and starts it
@@ -30,28 +37,26 @@ cp recomplauncher.json "$OUT/"   # how RecompLauncher sets the game up and start
     echo "Third-party software included with RondoRecomp"
     echo "==============================================="
     echo
-    echo "SDL 3 (SDL3.dll, sdk/include/SDL3, sdk/lib): zlib license"
+    echo "SDL 3 (SDL3.dll): zlib license"
     echo "    https://libsdl.org"
-    echo "Zig $("$OUT/zig/zig.exe" version) (zig/): MIT; its LLVM, Clang and LLD: Apache 2.0 with LLVM exceptions"
-    echo "    https://ziglang.org - see zig/LICENSE"
     echo "zlib (statically linked into the Setup programs): zlib license"
     echo "    https://zlib.net"
     echo "GNU libiconv (libiconv-2.dll, used by SDL3.dll): LGPL 2.1 or later"
     echo "    https://www.gnu.org/software/libiconv - source: https://packages.msys2.org"
-    echo "stb_truetype (sdk/src/frontend/stb_truetype.h, draws the menus' text): public domain"
+    echo "stb_truetype (built into the game, draws the menus' text): public domain"
     echo "    (or MIT), Sean Barrett - https://github.com/nothings/stb"
-    echo "Cinzel, Cinzel Decorative, UnifrakturMaguntia and Alegreya fonts (sdk/src/frontend/ui_fonts.c, built"
-    echo "into rondo.exe for the menus and subtitles): SIL Open Font License 1.1 - the Cinzel and Alegreya Project Authors,"
+    echo "Cinzel, Cinzel Decorative, UnifrakturMaguntia and Alegreya fonts (built into"
+    echo "the game for the menus and subtitles): SIL Open Font License 1.1 - the Cinzel and Alegreya Project Authors,"
     echo "Natanael Gama; j. 'mach' wust, Peter Wiegel. https://github.com/google/fonts"
-    echo "Shinonome Gothic 12 and 16 dot bitmap fonts (sdk/src/runtime/pce/kanji_font.c, the"
-    echo "Japanese text of the original disc): public domain, The Electronic Font Open Laboratory"
+    echo "Shinonome Gothic 12 and 16 dot bitmap fonts (built into the game, the Japanese text of"
+    echo "the original disc): public domain, The Electronic Font Open Laboratory"
     echo "    http://openlab.jp/efont/shinonome/"
-    echo "rcheevos 12.5.0 (sdk/src/rcheevos, built into rondo.exe for RetroAchievements): MIT,"
+    echo "rcheevos 12.5.0 (built into the game for RetroAchievements): MIT,"
     echo "    RetroAchievements - https://github.com/RetroAchievements/rcheevos"
     echo "LZMA SDK 26.05 (7z and LZMA decoder: built into the Setup programs for .7z files, and its LZMA"
-    echo "    decoder, sdk/src/lzma, into the game for .chd files): public domain, Igor Pavlov -"
+    echo "    decoder into the game for .chd files): public domain, Igor Pavlov -"
     echo "    https://www.7-zip.org/sdk.html"
-    echo "stb_vorbis 1.22 (built into the Setup programs for discs' audio tracks, and, sdk/src/audio,"
+    echo "stb_vorbis 1.22 (built into the Setup programs for discs' audio tracks, and"
     echo "    into the game for custom music in Ogg Vorbis): public domain (or MIT), Sean Barrett -"
     echo "    https://github.com/nothings/stb"
     echo "dr_mp3, dr_flac and dr_wav (built into the same, for discs' tracks and custom music in MP3, FLAC"
@@ -69,17 +74,14 @@ cp recomplauncher.json "$OUT/"   # how RecompLauncher sets the game up and start
     done
 } > "$OUT/THIRD_PARTY.txt"
 
-(cd dist && python -m zipfile -c "RondoRecomp-$VER-windows-x64.zip" RondoRecomp)
-UPD=RondoRecomp-$VER-windows-x64-update-zig$ZIGV.zip
-(cd dist && python -c '
+python -c '
 import os, sys, zipfile
-with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
-    for root, dirs, files in os.walk("RondoRecomp"):
-        if root == "RondoRecomp":
-            dirs.remove("zig")
+top, name = sys.argv[1:]
+with zipfile.ZipFile(name, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+    for root, dirs, files in os.walk(top):
         dirs.sort()
         for f in sorted(files):
             p = os.path.join(root, f)
-            z.write(p, p.replace(os.sep, "/"))
-' "$UPD")
-echo "release: $OUT ($(du -sh "$OUT" | cut -f1)), dist/RondoRecomp-$VER-windows-x64.zip ($(du -sh "dist/RondoRecomp-$VER-windows-x64.zip" | cut -f1)), dist/$UPD ($(du -sh "dist/$UPD" | cut -f1))"
+            z.write(p, "RondoRecomp/" + os.path.relpath(p, top).replace(os.sep, "/"))
+' "$OUT" "$ZIP"
+echo "release: $OUT ($(du -sh "$OUT" | cut -f1)), $ZIP ($(du -sh "$ZIP" | cut -f1))"
