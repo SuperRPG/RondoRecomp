@@ -4,8 +4,8 @@
 #include <string.h>
 
 /* ---- what the game is drawing -----------------------------------------------------------
- * The sprite builder (72:8000, a frame's last step) draws the objects one by one: 72:8066
- * with X = the object's slot writes its sprites into the sprite table in VRAM, one entry
+ * The sprite builder (a frame's last step) draws the objects one by one: for the object in each
+ * slot it writes its sprites into the sprite table in VRAM, one entry
  * after another, zero page $17 counting the entries left from $3F down (so the next entry is
  * $3F - $17). The table goes to the VDC at the vertical blank and is shown with the next
  * picture, as are the scroll layers' places the game copies for the raster splits at that
@@ -13,11 +13,6 @@
  * starts, the layers' places are noted, and as each object is drawn, its sprites' entries
  * get the object's class; the renderer carries the notes along with the table
  * (vdc_sprite_tags_building / _shown). */
-#define BUILD_PC 0x8000
-#define OBJECT_PC 0x8066
-#define BUILD_BANK 0x72
-static const uint8_t BUILD_CODE[] = {0x20, 0x2A, 0x40, 0x23, 0x00};               /* JSR $402A; ST2 #0 */
-static const uint8_t OBJECT_CODE[] = {0xBD, 0xD0, 0x2C, 0x18, 0x69, 0x40};        /* LDA $2CD0,X; CLC; ADC #$40 */
 #define ENTRIES_LEFT 0x17      /* zero page */
 #define LAYER_SUB 0x1E00       /* scroll layers 0-7 (0 the camera): X fraction, low byte, high byte */
 #define LAYER_LO 0x1E08
@@ -40,72 +35,38 @@ static const uint8_t OBJECT_CODE[] = {0xBD, 0xD0, 0x2C, 0x18, 0x69, 0x40};      
 #define T_VALID 90             /* 1 once a build has been seen */
 #define STALE_FRAMES 4         /* a table built longer ago than this is not trusted */
 
-static bool with_camera[0x58];   /* (subpix_with_camera) */
-void subpix_with_camera(int slot, bool on)
-{
-    if (slot >= 0 && slot < (int)sizeof with_camera) with_camera[slot] = on;
-}
-
-static void (*chain)(Pce *, void *);   /* the dispatch hook that was there (widescreen's) */
-static void *chain_ctx;
 static bool watching;
-
-static bool code_is(const Pce *p, uint16_t pc, const uint8_t *code, size_t n)
-{
-    const uint8_t *g = p->page[BUILD_BANK];
-    return g && (size_t)(pc & 0x1FFF) + n <= 0x2000 && !memcmp(g + (pc & 0x1FFF), code, n);
-}
 
 void subpix_sprites_come(const Pce *p, int slot)
 {
     if (!watching) return;
-    {
-        uint8_t *t = vdc_sprite_tags_building();
-        const uint8_t *r = p->wram;
-        if (slot < 0) {
-            /* (each entry keeps its class until an object's sprites are written there: in a
-             * slow frame the table can go to the VDC half rebuilt, the rest last frame's) */
-            if (!t[T_VALID]) memset(t + T_CLASS, HUD, 64);
-            memcpy(t + T_SUB, r + LAYER_SUB, 8);
-            memcpy(t + T_LO, r + LAYER_LO, 8);
-            memcpy(t + T_HI, r + LAYER_HI, 8);
-            t[T_STAMP] = (uint8_t)p->frame;
-            t[T_STAMP + 1] = (uint8_t)(p->frame >> 8);
-            t[T_VALID] = 1;
-        } else {
-            int next = 0x3F - r[ENTRIES_LEFT];
-            uint8_t c;
-            if (slot >= HUD_FIRST) c = HUD;
-            else if (slot < (int)sizeof with_camera && with_camera[slot]) c = 0;
-            else if (slot <= PLAYER_LAST || (r[OBJ_FLAGS + slot] & 1)) c = SCREEN;
-            else c = r[OBJ_LAYER + slot] & 7;
-            /* (from here on: the next object's own overwrite theirs) */
-            if (next >= 0 && next < 64) memset(t + T_CLASS + next, c, (size_t)(64 - next));
-        }
+    uint8_t *t = vdc_sprite_tags_building();
+    const uint8_t *r = p->wram;
+    if (slot < 0) {
+        /* (each entry keeps its class until an object's sprites are written there: in a
+         * slow frame the table can go to the VDC half rebuilt, the rest last frame's) */
+        if (!t[T_VALID]) memset(t + T_CLASS, HUD, 64);
+        memcpy(t + T_SUB, r + LAYER_SUB, 8);
+        memcpy(t + T_LO, r + LAYER_LO, 8);
+        memcpy(t + T_HI, r + LAYER_HI, 8);
+        t[T_STAMP] = (uint8_t)p->frame;
+        t[T_STAMP + 1] = (uint8_t)(p->frame >> 8);
+        t[T_VALID] = 1;
+        return;
     }
+    int next = 0x3F - r[ENTRIES_LEFT];
+    uint8_t c;
+    if (slot >= HUD_FIRST) c = HUD;
+    else if (slot <= PLAYER_LAST || (r[OBJ_FLAGS + slot] & 1)) c = SCREEN;
+    else c = r[OBJ_LAYER + slot] & 7;
+    /* (from here on: the next object's own overwrite theirs) */
+    if (next >= 0 && next < 64) memset(t + T_CLASS + next, c, (size_t)(64 - next));
 }
 
-static void on_entry(Pce *p, void *ctx)
-{
-    (void)ctx;
-    uint16_t pc = p->cpu.pc;
-    if (watching && (pc == BUILD_PC || pc == OBJECT_PC) && p->cpu.mpr[4] == BUILD_BANK) {
-        if (pc == BUILD_PC && code_is(p, pc, BUILD_CODE, sizeof BUILD_CODE)) subpix_sprites_come(p, -1);
-        else if (pc == OBJECT_PC && code_is(p, pc, OBJECT_CODE, sizeof OBJECT_CODE)) subpix_sprites_come(p, p->cpu.x);
-    }
-    if (chain) chain(p, chain_ctx);
-}
-
-void subpix_frame(Pce *p, bool on)
+void subpix_frame(bool on)
 {
     watching = on;
     vdc_set_pixel_notes(on);
-    if (p->on_entry != on_entry) {   /* (after widescreen's, which it calls on) */
-        chain = p->on_entry;
-        chain_ctx = p->on_entry_ctx;
-        p->on_entry = on_entry;
-        p->on_entry_ctx = NULL;
-    }
 }
 
 /* Widescreen's Level ends moves the picture over at a level's ends (vdc_fb_shift), and while
