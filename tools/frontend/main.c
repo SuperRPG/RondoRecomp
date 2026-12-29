@@ -1076,7 +1076,7 @@ int main(int argc, char **argv)
         if (autotest_start) {          /* phases wait for the skips to finish, at any speed */
             t_start_loops++;
             int since = t_start_loops - t_phase_at;
-            bool title = pce.wram[RONDO_STATE] == RONDO_OPENING && pce.wram[RONDO_SUB] >= 2;
+            bool at_title = pce.wram[RONDO_STATE] == RONDO_OPENING && pce.wram[RONDO_SUB] >= 2;
             static bool t_ran_fast;        /* the game's own skip: nothing is run fast */
             if (skipping) t_ran_fast = true;
             if (t_phase == 0 && t_start_loops == 600) {
@@ -1098,11 +1098,11 @@ int main(int argc, char **argv)
                 SDL_PushEvent(&click);
                 t_phase = 1;
                 t_phase_at = t_start_loops;
-            } else if (t_phase == 1 && ((!menu.open && title) || since > 3000)) {
+            } else if (t_phase == 1 && ((!menu.open && at_title) || since > 3000)) {
                 TLOG("autotest-start: after clicking Play: %s, %d screen frames later game frame %llu, state %02X/%02X (%s%s)\n",
                      menu.open ? "STILL ON THE START SCREEN" : "playing", since, (unsigned long long)pce.frame,
                      pce.wram[RONDO_STATE], pce.wram[RONDO_SUB],
-                     title ? "the title screen: logo and intro skipped" : "NOT AT THE TITLE SCREEN",
+                     at_title ? "the title screen: logo and intro skipped" : "NOT AT THE TITLE SCREEN",
                      t_ran_fast ? ", BUT RUN FAST" : ", the game's own skip");
                 start_game(&ss, ss.disc, err, sizeof err);      /* power-on, no Play */
                 skip_to_title = skip_power_on = skipping = false;
@@ -1120,20 +1120,20 @@ int main(int argc, char **argv)
                 SDL_PushEvent(&key);
                 t_phase = 3;
                 t_phase_at = t_start_loops;
-            } else if (t_phase == 3 && (title || since > 3000)) {
+            } else if (t_phase == 3 && (at_title || since > 3000)) {
                 TLOG("autotest-start: %d screen frames after Jump: game frame %llu, state %02X/%02X (%s%s)\n", since,
                      (unsigned long long)pce.frame, pce.wram[RONDO_STATE], pce.wram[RONDO_SUB],
-                     title ? "the title screen: intro skipped" : "INTRO NOT SKIPPED",
+                     at_title ? "the title screen: intro skipped" : "INTRO NOT SKIPPED",
                      t_ran_fast ? ", BUT RUN FAST" : ", the game's own skip");
                 set.skip = SKIP_AUTO;                           /* power-on with "automatically" */
                 start_game(&ss, ss.disc, err, sizeof err);
                 skip_to_title = skip_power_on = skipping = false;
                 t_phase = 4;
                 t_phase_at = t_start_loops;
-            } else if (t_phase == 4 && (title || since > 3000)) {
+            } else if (t_phase == 4 && (at_title || since > 3000)) {
                 TLOG("autotest-start: skip automatically: %d screen frames after power-on: game frame %llu, state %02X/%02X (%s%s)\n",
                      since, (unsigned long long)pce.frame, pce.wram[RONDO_STATE], pce.wram[RONDO_SUB],
-                     title ? "the title screen: logo and intro skipped" : "NOT AT THE TITLE SCREEN",
+                     at_title ? "the title screen: logo and intro skipped" : "NOT AT THE TITLE SCREEN",
                      t_ran_fast ? ", BUT RUN FAST" : ", the game's own skip");
                 running = false;
             }
