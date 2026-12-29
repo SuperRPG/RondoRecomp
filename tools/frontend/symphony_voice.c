@@ -4,11 +4,11 @@
  * Who says what when is as in their own game: a grunt with every other blow or throw, by chance; a shout for the leaps
  * and kicks that have one; a cry when hit, by how it hits them. They are mixed over the game's sound, as loud as its own
  * voices are, and nothing of the game knows of them: it only doesn't play its Richter's. */
-#include "symphony_kept.h"           /* (before the game's names for its RAM, which are common words) */
-#include "symphony_moves.h"
-
-#include <stdlib.h>
+#include <stdlib.h>                  /* (these first: the game's names for its RAM are common words) */
 #include <string.h>
+
+#include "symphony_kept.h"
+#include "symphony_moves.h"
 
 static struct {
     SymphonyKeptVoices kept;
