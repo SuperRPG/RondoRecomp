@@ -8,7 +8,7 @@
 #include <string.h>
 
 /* The release's version (Setup, the game's User-Agent for RetroAchievements, the packages) */
-#define RONDO_VERSION "2.0"
+#define RONDO_VERSION "2.1"
 
 /* (macOS: RondoRecomp.app's programs, see rondo_mac_app; the game runs outside it) */
 #ifdef _WIN32
