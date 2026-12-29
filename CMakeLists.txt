@@ -111,9 +111,14 @@ if(SDL3_INCLUDE_DIR AND SDL3_LIBRARY)
     add_executable(rondo WIN32 tools/frontend/main.c tools/frontend/locate.c tools/frontend/game.c tools/frontend/pausemenu.c tools/frontend/prompt.c tools/frontend/moves.c
       tools/frontend/secret.c tools/frontend/torchglow.c tools/frontend/wide.c tools/frontend/wide_undo.c tools/frontend/pictures.c tools/frontend/titleart.c tools/frontend/subpix.c tools/frontend/input.c tools/frontend/binds.c tools/frontend/menu.c tools/frontend/settings.c tools/frontend/video.c tools/frontend/theme.c tools/frontend/ui_fonts.c
       tools/frontend/http.c tools/frontend/achievements.c tools/frontend/update.c tools/frontend/child.c
-      tools/frontend/showcase.c tools/frontend/discord.c tools/frontend/subtitles.c tools/frontend/subdraw.c ${MUSIC_SOURCES})
+      tools/frontend/showcase.c tools/frontend/discord.c tools/frontend/subtitles.c tools/frontend/subdraw.c tools/frontend/log.c ${MUSIC_SOURCES})
     target_include_directories(rondo PRIVATE ${SDL3_INCLUDE_DIR} tools/headless ${MUSIC_INCLUDES})
-    target_link_libraries(rondo PRIVATE decomp pce rcheevos recomp_saves ${SDL3_LIBRARY})
+    target_link_libraries(rondo PRIVATE decomp pce rcheevos recomp_saves ${SDL3_LIBRARY} ${CMAKE_DL_LIBS})
+    # the commit, for the log
+    add_custom_target(build_info COMMAND ${CMAKE_COMMAND} -DSOURCE=${CMAKE_SOURCE_DIR} -DOUT=${CMAKE_BINARY_DIR}/gen/build_info.h
+      -P ${CMAKE_SOURCE_DIR}/tools/build_info.cmake BYPRODUCTS ${CMAKE_BINARY_DIR}/gen/build_info.h)
+    add_dependencies(rondo build_info)
+    target_include_directories(rondo PRIVATE ${CMAKE_BINARY_DIR}/gen)
     if(WIN32)
       target_link_libraries(rondo PRIVATE winhttp)
       # the C++ library in it; SDL3.dll and its non-system dependency next to it, so rondo.exe runs

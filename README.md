@@ -112,12 +112,34 @@ The log says which track starts (`[music] track 9: ...`), so you can find any ot
 
 ## Supported Platforms
 
-Currently Windows, Linux x86 (Steam Deck) and macOS (Apple silicon, macOS 15 or newer).
+Currently Windows, Linux x86 (Steam Deck) and macOS (Apple silicon, macOS 11 or newer).
 
 > If you want support for a different platform and want to contribute, please feel free to put in a pull request to add that support in.
 
-## Issues
-If you have any bugs to report or issues, please use the [Issues tab](https://github.com/gminustwo/RondoRecomp/issues) to report what's happening. Include as much info as you can. "Game won't work for me" with no info will be closed.
+## Reporting a problem
+
+Open an issue on the [Issues](https://github.com/gminustwo/RondoRecomp/issues/new/choose) page and pick **Bug report**: the
+form asks for what helps. Please look at the open issues first, and report one problem per issue. What to have at hand:
+
+- **The version**: at the bottom of the start screen, and on the log's first line. A newer one may already fix it: the start
+  screen says when there is one.
+- **What happened and where**: the stage and the place in it, or the menu or scene, whether it happens every time, and how to
+  get there. A save state from just before it helps a lot.
+- **The log (required)**: a bug report needs the log of the session where the problem happened. Every start of the game
+  writes a new file, `RondoRecomp_<date>_<time>.log`, and the newest 10 are kept, so starting the game again doesn't
+  overwrite the one you need: pick the one from the time of the problem and drag it into the issue. They are in the `logs`
+  folder of the profile folder:
+  - Windows: `%APPDATA%\RondoRecomp\RondoRecomp\logs` (paste it into Explorer's address bar)
+  - Linux and Steam Deck: `~/.local/share/RondoRecomp/RondoRecomp/logs`
+  - macOS: `~/Library/Application Support/RondoRecomp/RondoRecomp/logs`
+  - Portable (a `user` folder next to the game, the AppImage or the app): `user/logs`
+
+  It notes the version, your PC and graphics card, your settings and what you change, where you are in the game, the frame
+  rate, and how the session ended; a crash writes its report there. Your home folder is written as `%USERPROFILE%` (`~`
+  elsewhere), and your RetroAchievements name is left out. **F9** in the game marks the moment in the log.
+- **Your setup**: the controller, whether you start the game from Steam or RecompLauncher, your display and the aspect ratio
+  you play at, your PC's CPU and graphics card.
+- **Screenshots or a video**, for anything you can see or hear.
 
 Ideas and feature requests go on [Discussions > Feature Requests](https://github.com/gminustwo/RondoRecomp/discussions/categories/feature-requests), where others can upvote them; if someone asked already, upvote theirs.
 

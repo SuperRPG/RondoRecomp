@@ -2,6 +2,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 
 #include "binds.h"
 
@@ -81,4 +82,7 @@ typedef struct Settings {
 
 void settings_default(Settings *s);
 void settings_load(Settings *s, const char *path);
+/* what settings.ini says for them; its length */
+#define SETTINGS_TEXT 16384
+size_t settings_text(const Settings *s, char *out, size_t n);
 bool settings_save(const Settings *s, const char *path);

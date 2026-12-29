@@ -55,7 +55,7 @@ What Setup does (a second or two, or as long as a zip takes to unpack):
 
 `rondo.exe` uses `game/en/` and `game/ja/` next to itself (the menu's Language switches), keeps
 saves in `%APPDATA%\RondoRecomp` (`-ja` files for Japanese; in a `user` folder next to
-itself if there is one: portable mode, which Setup's Portable checkbox turns on and off), and writes `rondo.log`.
+itself if there is one: portable mode, which Setup's Portable checkbox turns on and off), and writes a log of each session to its `logs` folder (docs/runtime.md, "The log").
 
 ## Linux (and the Steam Deck)
 
