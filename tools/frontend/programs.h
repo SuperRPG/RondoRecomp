@@ -1,5 +1,5 @@
-/* The release's program files, which are named differently on each system: Setup builds the
- * game next to itself, and each can start the other. */
+/* The release's program files, which are named differently on each system: the game and Setup,
+ * and each can start the other. */
 #pragma once
 
 #include <SDL3/SDL.h>
@@ -9,11 +9,8 @@
 
 /* The release's version (Setup, the game's User-Agent for RetroAchievements, the packages) */
 #define RONDO_VERSION "1.6"
-/* The compiler the release carries (zig/, tools/fetch_zig.sh): an update without it (update.h)
- * is for installations that have this one */
-#define RONDO_ZIG_VERSION "0.17.0"
 
-/* (macOS: RondoRecomp.app's programs, see rondo_mac_app; the game is built outside it) */
+/* (macOS: RondoRecomp.app's programs, see rondo_mac_app; the game runs outside it) */
 #ifdef _WIN32
 #define GAME_PROGRAM "rondo.exe"
 #define SETUP_PROGRAM "RondoRecomp Setup.exe"
@@ -27,8 +24,9 @@
 /* Two folders, the same one but on Linux's AppImage (tools/linux/AppRun, which sets
  * RONDO_APPIMAGE, RONDO_APPDIR and RONDO_HOME, each folder ending in a slash) and in the
  * macOS app (rondo_mac_app below, which sets RONDO_APP, RONDO_APPDIR and RONDO_HOME):
- * - the tools: Setup's programs, sdk/ and zig/ (in the AppImage and the app: read-only);
- * - home: where Setup builds the game (game/, build/, the game itself).
+ * - the tools: the release's programs (in the AppImage and the app: read-only);
+ * - home: where the game is played from (game/ with the discs, build/, the game itself: Setup
+ *   puts it there).
  * Elsewhere both are the folder of the running program. */
 static inline const char *rondo_env_dir(const char *name)
 {
@@ -37,8 +35,8 @@ static inline const char *rondo_env_dir(const char *name)
 }
 
 /* The macOS app, RondoRecomp.app (tools/mac/build.sh): Setup's programs are in
- * Contents/MacOS, and sdk/, zig/ and version.txt in Contents/Resources, the tools folder
- * (SDL_GetBasePath's in an app). Its files are signed, so the game is built in a folder of
+ * Contents/MacOS, the game's too, and version.txt in Contents/Resources, the tools folder
+ * (SDL_GetBasePath's in an app). Its files are signed, so the game and its disc go to a folder of
  * the player's instead, ~/Library/Application Support/RondoRecomp/install (RONDO_HOME sets
  * another). The app's programs call this first: in the app, it names the three for them and
  * for the game they start (which runs outside the app, from home): RONDO_APP, the app itself
@@ -104,7 +102,7 @@ static inline const char *rondo_appimage(void)
  * setup step again): the game and Setup then do not look for updates */
 static inline bool rondo_launcher(void) { return rondo_env_dir("RECOMPLAUNCHER") != NULL; }
 
-/* One of Setup's programs (SETUP_PROGRAM, SETUP_CLI_PROGRAM): in the tools folder, but in the
+/* One of the release's programs (SETUP_PROGRAM, SETUP_CLI_PROGRAM, GAME_PROGRAM): in the tools folder, but in the
  * macOS app, where they are in Contents/MacOS next to Contents/Resources. */
 static inline void rondo_program(char *out, size_t n, const char *name)
 {
@@ -119,7 +117,7 @@ static inline void rondo_program(char *out, size_t n, const char *name)
 
 /* Portable mode (locate.h): the folder named user that the game keeps its profile in when it
  * is there, next to the game (on Linux's AppImage, next to the AppImage file, the game itself
- * being built in a folder of the player's; with the macOS app, in that folder, next to the
+ * being in a folder of the player's; with the macOS app, in that folder, next to the
  * game); no separator at the end. */
 static inline void rondo_user_dir(char *out, size_t n)
 {

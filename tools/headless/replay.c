@@ -5,27 +5,45 @@
 #include <stdlib.h>
 
 #include "pce/state.h"
+#include "port.h"
 
 static uint16_t *pads;               /* a run's: the pad, and bit 15 where the hero can't be hurt */
 static uint32_t n_pads, at;
 static bool open_frame;
 static uint8_t held;
 
-/* the game's vertical blank interrupt (69:418B): the frame begins, the pad is read, the frame is counted */
+/* FTRACE=file: at each end of a frame of the game: its number, where the machine is, its RAM */
+static void frame_trace(const Pce *p)
+{
+    static FILE *f; static int looked;
+    if (!looked) { looked = 1; const char *n = getenv("FTRACE"); if (n) f = fopen(n, "wb"); }
+    if (!f) return;
+    uint32_t head[4] = {at, (uint32_t)p->frame, (uint32_t)p->line, 0};
+    fwrite(head, 4, 4, f); fwrite(p->wram, 1, 0x2000, f); fflush(f);
+}
+
+/* the game's frame (port.h: decomp_frame): it begins, the pad is read, the frame is counted */
+static void on_frame(Pce *p, bool starts)
+{
+    if (starts) {
+        open_frame = true;
+        p->pad = held = (uint8_t)(at < n_pads ? pads[at] : 0);
+        if (at < n_pads && (pads[at] & 0x8000)) p->wram[0x13B0] = 0;
+    } else if (open_frame) {
+        open_frame = false;
+        frame_trace(p);
+        at++;
+    }
+}
+
+/* the same where the CPU runs it */
 static void on_step(Pce *p, void *ctx)
 {
     uint16_t pc = p->cpu.pc;
     (void)ctx;
     if (p->cpu.mpr[2] != 0x69) return;
-    if (pc == 0x418B && p->wram[0x33] == 0) {
-        open_frame = true;
-        p->pad = held = (uint8_t)(at < n_pads ? pads[at] : 0);
-    } else if (pc == 0x41A1) {
-        if (open_frame && at < n_pads && (pads[at] & 0x8000)) p->wram[0x13B0] = 0;
-    } else if (pc == 0x4279 && open_frame) {
-        open_frame = false;
-        at++;
-    }
+    if (pc == 0x41A1) on_frame(p, true);
+    else if (pc == 0x4279) on_frame(p, false);
 }
 
 static uint32_t rd32(FILE *f)
@@ -56,6 +74,7 @@ const char *replay_start(Pce *p, const char *state_path, const char *pads_path)
     at = head[0];
     open_frame = head[1];
     p->on_step = on_step;
+    decomp_frame = on_frame;
     return NULL;
 }
 

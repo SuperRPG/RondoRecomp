@@ -1,11 +1,11 @@
 # Test server files for the updater (windows.sh, linux.sh): a release JSON like GitHub's API
 # gives, pointing at packages served from this folder over http://127.0.0.1:<port>.
-#   python make_server.py <srv dir> <port> <version> <mode> <full package> <update package>
-# mode: slim (both packages listed), full (only the full one), badsum (wrong SHA-256),
-#       broken (an update package whose SDK cannot build: Setup must put the old files back)
+#   python make_server.py <srv dir> <port> <version> <mode> <package>
+# mode: good, badsum (wrong SHA-256), broken (a package without the game: Setup must refuse it),
+#       fails (its Setup can't run: the old one must put the old files back)
 import hashlib, json, os, shutil, sys, zipfile, tarfile, io
 
-srv, port, ver, mode, full, slim = sys.argv[1:7]
+srv, port, ver, mode, package = sys.argv[1:6]
 os.makedirs(srv, exist_ok=True)
 
 def sha(p):
@@ -15,21 +15,25 @@ def sha(p):
             h.update(b)
     return h.hexdigest()
 
-def with_marker(src, dst, drop=None):
+def with_marker(src, dst, drop=None, spoil=None):
     """the package plus RondoRecomp/update_marker.txt (to see the files were replaced);
-    drop: a member left out"""
+    drop: a member left out; spoil: one that is not what it was"""
     marker = ('installed by the updater test, ' + mode + '\n').encode()
     if src.endswith('.zip'):
         with zipfile.ZipFile(src) as zi, zipfile.ZipFile(dst, 'w', zipfile.ZIP_DEFLATED) as zo:
             for it in zi.infolist():
                 if drop and it.filename.endswith(drop):
                     continue
-                zo.writestr(it, zi.read(it.filename))
+                zo.writestr(it, b'no program' if spoil and it.filename.endswith(spoil) else zi.read(it.filename))
             zo.writestr('RondoRecomp/update_marker.txt', marker)
     else:
         with tarfile.open(src, 'r:gz') as ti, tarfile.open(dst, 'w:gz', format=tarfile.GNU_FORMAT) as to:
             for m in ti:
                 if drop and m.name.endswith(drop):
+                    continue
+                if spoil and m.name.endswith(spoil):
+                    m.size = 10
+                    to.addfile(m, io.BytesIO(b'no program'))
                     continue
                 to.addfile(m, ti.extractfile(m) if m.isfile() else None)
             m = tarfile.TarInfo('RondoRecomp/update_marker.txt')
@@ -45,14 +49,10 @@ def add(path):
         'browser_download_url': 'http://127.0.0.1:%s/%s' % (port, name),
     })
 
-slim_out = os.path.join(srv, os.path.basename(slim))
-full_out = os.path.join(srv, os.path.basename(full))
-if mode in ('slim', 'badsum', 'broken'):
-    with_marker(slim, slim_out, drop='sdk/src/frontend/main.c' if mode == 'broken' else None)
-    add(slim_out)
-if mode in ('slim', 'full', 'badsum'):
-    with_marker(full, full_out)
-    add(full_out)
+out = os.path.join(srv, os.path.basename(package))
+exe = '.exe' if package.endswith('.zip') else ''
+with_marker(package, out, drop='/rondo' + exe if mode == 'broken' else None, spoil='/rondo_setup' + exe if mode == 'fails' else None)
+add(out)
 if mode == 'badsum':
     for a in assets:
         a['digest'] = 'sha256:' + '0' * 64

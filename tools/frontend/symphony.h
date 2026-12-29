@@ -35,8 +35,10 @@ int symphony_next(int player, bool maria, int way);
 extern const char *const SYMPHONY_NAMES[3];
 /* The one the game's own GAME OVER menu has at PLAYER CHANGE just now; -1: it isn't there. */
 int symphony_at_game_over(const Pce *p);
-/* What PLAYER CHANGE writes into RAM for him: where, and what. */
-uint16_t symphony_note(int player, uint8_t *value);
+/* PLAYER CHANGE, from the menu on the port's pause screen: the game changes to `player` when its next frame begins, and
+ * starts the stage again (-1: it doesn't after all). Has it still to? */
+void symphony_change(int player);
+bool symphony_changing(void);
 /* At the start: what this keeps goes with the save states. After view_start (widescreen.h). */
 void symphony_start(void);
 

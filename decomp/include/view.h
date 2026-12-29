@@ -43,12 +43,18 @@ extern bool (*hero_does)(void);
  * is moved next. */
 extern void (*hero_did)(void);
 
+/* One of the game's sounds, that the port wants to hear in the next frame. -1: none */
+extern int port_sound;
+
 /* A third hero to choose beside Richter and Maria: that Richter from the other game. For the game he is its own, and
  * game.character is 0 for him too; that it is he who plays is noted beside it. */
 extern bool third_hero_ready;                          /* the port has him, and he can be chosen */
 enum { PLAYS_RICHTER, PLAYS_MARIA, PLAYS_THIRD, PLAYERS };
 #define third_hero VIEW_RAM[VIEW_THIRD]                /* 1: he plays */
 #define player_wanted VIEW_RAM[VIEW_THIRD + 1]         /* GAME OVER's PLAYER CHANGE: who comes next */
+/* The port's own PLAYER CHANGE, from the menu on its pause screen: who plays next, from the stage's start */
+enum { NO_PLAYER = 0xFF };
+extern u8 player_asked;
 u8 who_plays(void);                                    /* scenes/third_hero.c */
 void plays_now(u8 player);
 u8 next_player(u8 player, bool maria, int way);
@@ -98,7 +104,7 @@ void goes_round_until(u8 x, int every, int level_end);
 /* An object's X as the picture shows it, for code that asks whether it is on the screen (config/wide.tsv): what
  * is beside the game's 256 pixels but in the picture counts as at their nearer edge, what is outside the
  * picture as that far past them. */
-static inline s16 seen_at(int x)
+QUICK s16 seen_at(int x)
 {
     if (x < 0) return x >= -view.left ? 0 : x + view.left;
     if (x >= 256) return x < 256 + view.right ? 255 : x - view.right;
@@ -109,7 +115,7 @@ static inline s16 seen_at(int x)
 
 /* The object was put just past the screen's edge, to come in from there (config/wide.tsv): past the picture's. */
 #define from_the_edge(i) from_the_edge_(&obj.x_page[i], &obj.x[i])
-static inline void from_the_edge_(u8 *page, u8 *low)
+QUICK void from_the_edge_(u8 *page, u8 *low)
 {
     int at = (s16)(*page << 8 | *low);
     if (at >= -64 && at < 0) at -= view.left;
@@ -125,4 +131,4 @@ static inline void from_the_edge_(u8 *page, u8 *low)
 #define beyond_the_game(x) (view.on && is_beyond_the_game(x))
 
 /* Is it past the picture's sides? In 4:3: is its X outside the 256 pixels, as the game asks with X's high byte. */
-static inline bool out_of_sight(int x) { return x < -view.left || x >= 256 + view.right; }
+QUICK bool out_of_sight(int x) { return x < -view.left || x >= 256 + view.right; }

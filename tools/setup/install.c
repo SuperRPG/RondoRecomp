@@ -1,14 +1,14 @@
 /* Updates (rondo_setup --update, the Setup window's Update, the game's Updates page):
  *
  *   1. check     the latest release on GitHub (../frontend/update.h); newer than this one?
- *   2. download  its package for this system into DIR/update/, the one without the compiler
- *                when ours is the one it needs; size and SHA-256 checked against GitHub's
+ *   2. download  its package for this system into DIR/update/; size and SHA-256 checked
+ *                against GitHub's
  *   3. unpack    into DIR/update/new/ (zip; tar.gz on Linux, file modes kept)
  *   4. install   each of its files and folders takes the place of ours, which go to
  *                DIR/update/old/ (renamed, so even running programs can be); all put back
  *                if anything fails
- *   5. rebuild   the new Setup (now in DIR) rebuilds the game from the new SDK; if that
- *                fails, the old files are put back
+ *   5. ready     the new Setup (now in DIR) gets the game ready (rondo_setup --rebuild); if
+ *                that fails, the old files are put back
  *
  * The game, the disc images, saves and settings are not in the package and stay as they are.
  * DIR/update/ is removed at the end, but for files still in use (the game and Setup running
@@ -531,59 +531,32 @@ static bool download(const UpdateInfo *info, const char *path)
 /* ---- the update's progress as a whole ------------------------------------------------- */
 
 /* While Setup updates, each step's progress goes out as a share of the whole update, under
- * the step's name ("    Rebuilding: building  57%"), so the game's Updates page shows one
- * bar from start to end. Each step has a part of it, about as long as it takes: downloading
- * by the package's size (a quarter of a percent a megabyte), the rebuild most of the rest,
- * recompiling its first REBUILD_RECOMPILE percent and building the others (measured). */
-#define REBUILD_RECOMPILE 45
+ * the step's name ("    Downloading  57%"), so the game's Updates page shows one bar from
+ * start to end: most of it is the download. */
 static void (*step_hook)(const char *what, int pct);   /* Setup's own, the steps' */
 static const char *stage_label;
 static int stage_from, stage_to;
-static bool stage_rebuild;
 
 static void whole_progress(const char *what, int pct)
 {
-    int from = stage_from, to = stage_to;
-    char label[96];
-    snprintf(label, sizeof label, "%s", stage_label);
-    if (stage_rebuild) {   /* the rebuilding Setup's own steps */
-        int mid = from + (to - from) * REBUILD_RECOMPILE / 100;
-        if (!strcmp(what, "Recompiling")) {
-            to = mid;
-            snprintf(label, sizeof label, "%s: recompiling", stage_label);
-        } else if (!strcmp(what, "Building")) {
-            from = mid;
-            snprintf(label, sizeof label, "%s: building", stage_label);
-        } else {
-            return;
-        }
-    }
+    (void)what;
     if (pct < 0) pct = 0;
     if (pct > 100) pct = 100;
-    int whole = from + (to - from) * pct / 100;
-    step_hook(label, whole < 100 ? whole : 99);   /* (100: done, said at the end) */
+    int whole = stage_from + (stage_to - stage_from) * pct / 100;
+    step_hook(stage_label, whole < 100 ? whole : 99);   /* (100: done, said at the end) */
 }
 
-static void stage(const char *label, int from, int to, bool rebuild)
+static void stage(const char *label, int from, int to)
 {
     stage_label = label;
     stage_from = from;
     stage_to = to;
-    stage_rebuild = false;
     whole_progress(label, 0);
-    stage_rebuild = rebuild;
-}
-
-/* the download's part of the whole: a quarter of a percent a megabyte, 3% to 30% */
-static int download_part(const UpdateInfo *info)
-{
-    int part = (int)(info->size / 4000000);
-    return part < 3 ? 3 : part > 30 ? 30 : part;
 }
 
 /* From the Linux AppImage (programs.h, tools/linux/AppRun): the new AppImage is downloaded next
- * to this one and builds the game; only then does it take this one's place (a rename: this one
- * keeps running from the old file). A failed build leaves the game as it was. */
+ * to this one and puts its game in place; only then does it take this one's place (a rename:
+ * this one keeps running from the old file). If it can't, the game stays as it was. */
 static int update_appimage(const char *dir, const UpdateInfo *info)
 {
 #ifdef _WIN32
@@ -595,8 +568,7 @@ static int update_appimage(const char *dir, const UpdateInfo *info)
     char fresh[1100];
     snprintf(fresh, sizeof fresh, "%s.new", app);
     say("\n[2/4] Downloading %s\n", info->asset);
-    int got = 2 + download_part(info);
-    stage("Downloading", 2, got, false);
+    stage("Downloading", 2, 95);
     if (!download(info, fresh)) { SDL_RemovePath(fresh); return failed("downloading"); }
     if (chmod(fresh, 0755) != 0) {
         snprintf(g_err, sizeof g_err, "cannot make %s executable: %s", fresh, strerror(errno));
@@ -604,19 +576,19 @@ static int update_appimage(const char *dir, const UpdateInfo *info)
         return failed("downloading");
     }
 
-    say("\n[3/4] Rebuilding " GAME_PROGRAM " with the new version\n");
-    stage("Rebuilding", got, 99, true);
+    say("\n[3/4] Getting the game ready\n");
+    stage("Getting the game ready", 95, 99);
     const char *args[] = {fresh, "--setup-cli", "--rebuild", "--out", dir, NULL};
     if (!setup_run(args)) {
         char why[512];
         snprintf(why, sizeof why, "%s", g_err);
         SDL_RemovePath(fresh);
         snprintf(g_err, sizeof g_err, "%s; the game was left as it was", why);
-        return failed("rebuilding");
+        return failed("getting the game ready");
     }
 
     say("\n[4/4] Putting the new AppImage in place of %s\n", app);
-    stage("Installing", 99, 100, false);
+    stage("Installing", 99, 100);
     if (rename(fresh, app) != 0) {
         snprintf(g_err, sizeof g_err, "cannot replace %s: %s", app, strerror(errno));
         SDL_RemovePath(fresh);
@@ -630,9 +602,9 @@ static int update_appimage(const char *dir, const UpdateInfo *info)
 #ifdef __APPLE__
 /* From the macOS app (programs.h): the new app, zipped, is downloaded into DIR/update and
  * unpacked next to this one (by ditto, which keeps its files' modes; what this program
- * downloads is not quarantined, so macOS runs it without asking), builds the game, and only
- * then takes this one's place: renamed, so this one keeps running from the old files, which
- * are then removed. A failed build leaves the game and the app as they were. An app that
+ * downloads is not quarantined, so macOS runs it without asking), puts its game in place, and
+ * only then takes this one's place: renamed, so this one keeps running from the old files, which
+ * are then removed. If it can't, the game and the app stay as they were. An app that
  * macOS runs from a read-only copy (App Translocation, when a downloaded app was not moved
  * out of its folder) cannot be replaced, so the player moves it to Applications first. */
 static int update_mac_app(const char *dir, const UpdateInfo *info)
@@ -656,39 +628,38 @@ static int update_mac_app(const char *dir, const UpdateInfo *info)
     join(fresh_app, sizeof fresh_app, fresh, "RondoRecomp.app");
 
     say("\n[2/5] Downloading %s\n", info->asset);
-    int got = 2 + download_part(info);
-    stage("Downloading", 2, got, false);
+    stage("Downloading", 2, 85);
     if (!download(info, archive)) { remove_tree(upd); return failed("downloading"); }
 
     say("\n[3/5] Unpacking\n");
-    stage("Unpacking", got, got + 3, false);
+    stage("Unpacking", 85, 95);
     remove_tree(fresh);
     const char *unzip[] = {"/usr/bin/ditto", "-x", "-k", archive, fresh, NULL};
     bool unpacked = setup_run(unzip);
     remove_tree(upd);
     char check1[1300], check2[1300];
-    join(check1, sizeof check1, fresh_app, "Contents/Resources/sdk/sources.txt");
+    join(check1, sizeof check1, fresh_app, "Contents/MacOS/" GAME_PROGRAM);
     join(check2, sizeof check2, fresh_app, "Contents/MacOS/" SETUP_CLI_PROGRAM);
     if (unpacked && (!exists(check1) || !exists(check2))) {
-        snprintf(g_err, sizeof g_err, "%s is not a RondoRecomp package (no RondoRecomp.app with sdk/sources.txt and Setup)",
+        snprintf(g_err, sizeof g_err, "%s is not a RondoRecomp package (no RondoRecomp.app with the game and Setup)",
                  info->asset);
         unpacked = false;
     }
     if (!unpacked) { remove_tree(fresh); return failed("unpacking"); }
 
-    say("\n[4/5] Rebuilding " GAME_PROGRAM " with the new version\n");
-    stage("Rebuilding", got + 3, 99, true);
+    say("\n[4/5] Getting the game ready\n");
+    stage("Getting the game ready", 95, 99);
     const char *args[] = {check2, "--rebuild", "--out", dir, NULL};
     if (!setup_run(args)) {
         char why[512];
         snprintf(why, sizeof why, "%s", g_err);
         remove_tree(fresh);
         snprintf(g_err, sizeof g_err, "%s; the game was left as it was", why);
-        return failed("rebuilding");
+        return failed("getting the game ready");
     }
 
     say("\n[5/5] Putting the new app in place of %s\n", app);
-    stage("Installing", 99, 100, false);
+    stage("Installing", 99, 100);
     remove_tree(old);
     if (rename(app, old) != 0) {
         snprintf(g_err, sizeof g_err, "cannot move %s aside: %s", app, strerror(errno));
@@ -711,7 +682,7 @@ static int update_mac_app(const char *dir, const UpdateInfo *info)
 static int update_steps(const char *dir, bool check_only)
 {
     say("RondoRecomp Setup " RONDO_VERSION " (update)\n\n[1/5] Checking for a new version\n");
-    stage("Checking for a new version", 0, 2, false);
+    stage("Checking for a new version", 0, 2);
     char *body = NULL, err[256];
     size_t len = 0;
     int status = http_get_text(update_api_url(), update_user_agent(), &body, &len, err, sizeof err);
@@ -753,34 +724,33 @@ static int update_steps(const char *dir, bool check_only)
     join(staged, sizeof staged, upd, "new");
 
     say("\n[2/5] Downloading %s\n", info.asset);
-    int got = 2 + download_part(&info);
-    stage("Downloading", 2, got, false);
+    stage("Downloading", 2, 85);
     if (!download(&info, archive)) { remove_tree(upd); return failed("downloading"); }
 
     say("\n[3/5] Unpacking\n");
-    stage("Unpacking", got, got + 4, false);
+    stage("Unpacking", 85, 92);
     SDL_CreateDirectory(staged);
     bool unpacked = SDL_strcasecmp(info.asset + strlen(info.asset) - 4, ".zip") == 0 ? unpack_zip(archive, staged)
                                                                                    : unpack_tgz(archive, staged);
     if (!unpacked) { remove_tree(upd); return failed("unpacking"); }
     setup_progress_hook("Unpacking", 100);
     char check1[1300], check2[1300];
-    join(check1, sizeof check1, staged, "sdk/sources.txt");
+    join(check1, sizeof check1, staged, GAME_PROGRAM);
     join(check2, sizeof check2, staged, SETUP_CLI_PROGRAM);
     if (!exists(check1) || !exists(check2)) {
-        snprintf(g_err, sizeof g_err, "%s is not a RondoRecomp package (no sdk/sources.txt or Setup)", info.asset);
+        snprintf(g_err, sizeof g_err, "%s is not a RondoRecomp package (no " GAME_PROGRAM " or Setup)", info.asset);
         remove_tree(upd);
         return failed("unpacking");
     }
     remove_tree(archive);
 
     say("\n[4/5] Installing RondoRecomp %s\n", info.version);
-    stage("Installing", got + 4, got + 6, false);
+    stage("Installing", 92, 96);
     Entries done;
     if (!install(dir, staged, &done)) { remove_tree(upd); return failed("installing"); }
 
-    say("\n[5/5] Rebuilding " GAME_PROGRAM " with the new version\n");
-    stage("Rebuilding", got + 6, 100, true);
+    say("\n[5/5] Getting the game ready\n");
+    stage("Getting the game ready", 96, 100);
     char setup[1200];
     join(setup, sizeof setup, dir, SETUP_CLI_PROGRAM);
     const char *args[] = {setup, "--rebuild", "--out", dir, NULL};
@@ -790,7 +760,7 @@ static int update_steps(const char *dir, bool check_only)
         put_back(dir, staged, &done);
         remove_tree(upd);
         snprintf(g_err, sizeof g_err, "%s; the previous version was put back", why);
-        return failed("rebuilding");
+        return failed("getting the game ready");
     }
     remove_tree(upd);   /* all but files still in use (this Setup, the game): the game removes them later */
     say("\nUpdated to RondoRecomp %s.\n", info.version);

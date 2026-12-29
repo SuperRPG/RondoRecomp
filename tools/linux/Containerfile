@@ -4,7 +4,7 @@
 FROM docker.io/library/ubuntu:22.04
 ARG DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        ca-certificates curl xz-utils file make cmake ninja-build pkg-config gcc libc6-dev zlib1g-dev \
+        ca-certificates curl xz-utils file make cmake ninja-build pkg-config gcc g++ libc6-dev zlib1g-dev \
         # SDL3's video / audio / input backends (it loads them at run time; the headers decide
         # which it can use): X11, Wayland, PipeWire, PulseAudio, ALSA, D-Bus (the file dialog
         # through the desktop portal), udev (controllers)

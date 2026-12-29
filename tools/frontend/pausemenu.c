@@ -168,32 +168,6 @@ static void load(const Pce *p)
 #define MENU_AFTER 4         /* frames paused before the menu comes up (a save state loaded
                               * mid-frame can read paused for a frame or two) */
 
-/* PLAYER CHANGE, as the GAME OVER screen's (69:538D, then 5393 and 51F0) but for its
- * continue's resetting of the score and lives (54C9): the other character, the stage
- * started again from its start. The game does it itself: for one frame main state 5's entry
- * in the main loop's table (69:510E, JMP (,X) at 69:510B) is pointed at this routine in our
- * bank $00 (RTS filler, mapped at $E000 throughout), which then starts the stage. */
-#define CHANGE_CODE 0x1B00        /* bank $00 offset ($FB00) */
-#define CHANGE_DONE 0x1BF0        /* ... set to 1 by it once run ($FBF0) */
-#define STATE5_ENTRY 0x1118       /* bank $69 offset: state 5's entry (69:510E + 2 * 5) */
-enum { CHANGE_WHO = 1, CHANGE_NOTE = 5 };   /* its two values that aren't always the same */
-static uint8_t CHANGE[] = {
-    0xA9, 0x01, 0x85, 0x9F,               /* LDA #who / STA $9F           the other character ... */
-    0xA9, 0x00, 0x8D, 0x00, 0x00,         /* LDA #note / STA note         ... or is it Symphony's Richter */
-    0xA5, 0x81, 0x10, 0x04,               /* LDA $81 / BPL +4             the stage's step ...  */
-    0xA5, 0xA1, 0x29, 0x7F,               /* LDA $A1 / AND #$7F                                  */
-    0x09, 0x40, 0x85, 0x81,               /* ORA #$40 / STA $81           ... from its start      */
-    0xC9, 0x43, 0xD0, 0x04,               /* CMP #$43 / BNE +4                                   */
-    0xA9, 0x42, 0x85, 0x81,               /* LDA #$42 / STA $81                                  */
-    0x20, 0xA6, 0x6C,                     /* JSR $6CA6                    the stage's state reset */
-    0x9C, 0xE1, 0x22,                     /* STZ $22E1                    not paused              */
-    0xA9, 0x05, 0x85, 0x30,               /* LDA #5 / STA $30             playing, ...            */
-    0x64, 0x37, 0x64, 0x31, 0x64, 0x38,   /* STZ $37 / STZ $31 / STZ $38  ... from the start      */
-    0xA9, 0x01, 0x8D, 0xF0, 0xFB,         /* LDA #1 / STA $FBF0           done                    */
-    0x60,                                 /* RTS                                                  */
-};
-static const uint8_t STATE5[2] = {0x65, 0x52};   /* $5265 */
-
 static bool maria_unlocked(const Pce *p) { return (p->wram[0x1F40] & 1) != 0; }
 
 /* the menu's lines: the GAME OVER screen's, PLAYER CHANGE with Maria unlocked (or Symphony's Richter, symphony.h) */
@@ -208,49 +182,20 @@ static int another(const Pce *p, int who, int way)
     return who;
 }
 
-/* put the change in (on) or take it out; false if the game's code is not as expected */
-static bool change_patch(Pce *p, bool on, int who)
-{
-    uint8_t *z = p->page[0x00], *g = p->page[0x69];
-    if (!z || !g) return false;
-    uint8_t *e = g + STATE5_ENTRY;
-    if (!on) {
-        if (e[0] == (uint8_t)(0xE000 + CHANGE_CODE) && e[1] == (uint8_t)((0xE000 + CHANGE_CODE) >> 8)) {
-            pce_patch(p, 0x69, STATE5_ENTRY, STATE5, 2);
-        }
-        return true;
-    }
-    if (memcmp(e, STATE5, 2) || g[0x110B] != 0x7C || g[0x110C] != 0x0E || g[0x110D] != 0x51) return false;   /* (JMP ($510E,X) at 69:510B) */
-    uint8_t *c = z + CHANGE_CODE;
-    for (size_t i = 0; i < sizeof CHANGE; i++)
-        if (c[i] != 0x60 && c[i] != CHANGE[i] && i != CHANGE_WHO && i != CHANGE_NOTE) return false;   /* (not our free space) */
-    uint16_t note = symphony_note(who, &CHANGE[CHANGE_NOTE]);
-    CHANGE[CHANGE_WHO] = who == 1;
-    CHANGE[CHANGE_NOTE + 2] = (uint8_t)note;
-    CHANGE[CHANGE_NOTE + 3] = (uint8_t)(note >> 8);
-    pce_patch(p, 0x00, CHANGE_CODE, CHANGE, sizeof CHANGE);
-    z[CHANGE_DONE] = 0;
-    pce_patch(p, 0x69, STATE5_ENTRY, (uint8_t[2]){(uint8_t)(0xE000 + CHANGE_CODE), (uint8_t)((0xE000 + CHANGE_CODE) >> 8)}, 2);
-    return true;
-}
-
 bool pause_menu_game_paused(const Pce *p)
 {
     return game_playing(p) && p->wram[RONDO_SUB] == 0x01 && p->wram[PAUSED] == 1;
 }
 
+enum { LOADING_AT_MOST = 600 };      /* frames for PLAYER CHANGE */
+
 uint8_t pause_menu_pad(PauseMenu *m, Pce *p, uint8_t pad, bool live)
 {
-    /* PLAYER CHANGE under way: the table put back once the game has run it */
+    /* PLAYER CHANGE: the game does it (decomp/src/system/modes.c, player_changes) */
     if (m->change) {
-        uint8_t *z = p->page[0x00];
-        if ((z && z[CHANGE_DONE] == 1) || ++m->change > 10) {
-            change_patch(p, false, 0);
-            if (z) z[CHANGE_DONE] = 0x60;
-            m->change = 0;
-        } else {
-            return 0;
-        }
+        if (symphony_changing() && ++m->change <= LOADING_AT_MOST) return 0;
+        symphony_change(-1);
+        m->change = 0;
     }
     if (!live || !pause_menu_game_paused(p)) {
         m->paused_frames = 0;
@@ -281,7 +226,8 @@ uint8_t pause_menu_pad(PauseMenu *m, Pce *p, uint8_t pad, bool live)
     if (press & (PAD_RUN | PAD_I)) {
         if (m->sel == 0) out |= PAD_RUN;   /* CONTINUE: the game's own end of its pause */
         else if (m->sel == 1) m->want_exit = true;
-        else if (change_patch(p, true, m->who)) {
+        else {
+            symphony_change(m->who);
             m->change = 1;
             m->active = false;
         }

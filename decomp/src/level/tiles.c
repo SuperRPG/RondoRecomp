@@ -6,6 +6,7 @@
  * What is put there comes in numbered lists of pieces (tiles_put_list); up to $7F they are the same in all stages,
  * from $80 on they are the stage's own. This runs in the interrupt, so what it leaves in tmp[] and arg[] has to be
  * as in the original, needed or not; and it hands on register Y (`y`), which nobody needs either. */
+#include "english.h"
 #include "objects.h"
 
 enum { ANIMATION = 1, PUT_ONCE, SCRIPT };                      /* tiles.effect */
@@ -239,7 +240,9 @@ void tiles_put_packed(void)
     enum { SAME_HIGH = 0, GO_TO = 0xFD, GO_ON = 0xFE, END = 0xFF };
     u8 code, size;
     while ((code = rd(piece_data)) != END) {
-        if (code == GO_TO) {
+        if (code == GO_TO && (size = english_picture(piece_data)) != 0) {
+            /* (it is where it belongs) */
+        } else if (code == GO_TO) {
             vdc_select_write();
             arg[6] = rd(piece_data + 1);
             io_wr(0x0002, arg[6]);

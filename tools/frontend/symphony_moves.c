@@ -1059,11 +1059,8 @@ int symphony_at_game_over(const Pce *p)
     return third_hero_ready && game.mode == OVER && game.phase == MENU_WORKS && game.choice == PLAYER_CHANGE && player_wanted < PLAYERS ? player_wanted : -1;
 }
 
-uint16_t symphony_note(int player, uint8_t *value)
-{
-    *value = player == PLAYS_THIRD;
-    return (uint16_t)(0x2000 + (&third_hero - ram));
-}
+void symphony_change(int player) { player_asked = player < 0 ? NO_PLAYER : (u8)player; }
+bool symphony_changing(void) { return player_asked != NO_PLAYER; }
 
 void symphony_state_loaded(Pce *p)
 {

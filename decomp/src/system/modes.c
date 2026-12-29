@@ -209,6 +209,13 @@ void mode_prologue(void)
 
 /* ---- the play ---- */
 
+static void stage_from_start(void)
+{
+    u8 stage = game.stage & SECOND_AREA ? game.stage_asked & 0x7F : game.stage;
+    game.stage = THIS_ONE | stage;
+    if (game.stage == (THIS_ONE | 3)) game.stage = THIS_ONE | 2;       /* there is no Stage 1' */
+}
+
 /* Behind the ship's boss there is a scene before the next stage, unless this file has seen it. */
 static void area_is_over(void)
 {
@@ -245,8 +252,23 @@ static void load_rescue(void)
     }
 }
 
+/* GAME OVER's PLAYER CHANGE without the GAME OVER: the score and the lives stay. */
+static void player_changes(void)
+{
+    plays_now(player_asked);
+    stage_from_start();
+    stage_goes_on();
+    driver.paused = 0;
+    set_mode(PLAY);
+    player_asked = NO_PLAYER;
+}
+
 void mode_play(void)
 {
+    if (player_asked != NO_PLAYER) {
+        player_changes();
+        return;
+    }
     call_at(PROGRAM_WORKS);
     if (game.step & NO_LIVES) {
         set_mode(GAME_OVER);
@@ -338,10 +360,8 @@ void mode_game_over(u8 y)
         return;
     }
     if (game.choice != GOES_ON) game.character ^= 1;
-    u8 stage = game.stage & SECOND_AREA ? game.stage_asked & 0x7F : game.stage;
-    game.stage = THIS_ONE | stage;
+    stage_from_start();
     play_begins_anew();
-    if (game.stage == (THIS_ONE | 3)) game.stage = THIS_ONE | 2;       /* there is no Stage 1' */
     set_mode(FILE_MENU);
     play_starts();
 }

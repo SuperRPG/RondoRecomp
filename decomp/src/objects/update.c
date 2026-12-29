@@ -6,7 +6,6 @@ long objects_took;
 u8 object_at_work;
 
 enum {
-    FIRST = OBJECTS_START,
     FIXED = 1, STAYS = 2, SLEEPS_OUTSIDE = 4,        /* obj.flags: doesn't scroll; never removed; works only near the screen */
     WORKS_WHILE_WAITING = 4,                         /* obj.class */
     REMOVED_AT = 0x80, ASLEEP_AT = 0x40,             /* how far past the screen */
@@ -65,21 +64,20 @@ static bool works(u8 x)
     return !skips_this_frame(x);
 }
 
-u8 objects_from(u8 x, bool moved)
+void objects_all_work(void)
 {
-    for (; x < SLOTS; x++, moved = false) {
+    for (u8 x = OBJECTS_START; x < SLOTS; x++) {
         if (obj.kind[x] == 0) continue;
         object_at_work = x;
         bool free_of_time = beyond_the_game(x);
         Spent spent = spent_so_far();
         long took = objects_took;
-        if (!moved && obj.state[x] != 0) {
+        if (obj.state[x] != 0) {
             if (!(obj.flags[x] & FIXED)) move_with_background(x);
             if (obj.state[x] != 0 && !works(x)) continue;
         }
         Regs r;
-        if (!object_works) r = call_regs(0xA313, (Regs){.x = x});
-        else if (!object_works(x, &r)) return x;
+        if (!object_works || !object_works(x, &r)) r = call_regs(0xA313, (Regs){.x = x});
         x = r.x;
         if (free_of_time) takes_no_more_than(spent), objects_took = took;
     }
@@ -88,10 +86,4 @@ u8 objects_from(u8 x, bool moved)
         colors_set_one(rd(0xA13C + game.flicker_turn), 0);
         if (++game.flicker_turn >= 10) game.flicker_turn = 0;
     }
-    return SLOTS;
-}
-
-void objects_all_work(void)
-{
-    objects_from(FIRST, false);
 }

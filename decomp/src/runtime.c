@@ -21,6 +21,7 @@ u8 bcd_sub(u8 a, u8 b, bool c) { bool k; return bcd(1, a, b, c, &k); }
 bool bcd_sub_carry(u8 a, u8 b, bool c) { bool k; bcd(1, a, b, c, &k); return k; }
 
 long accesses, transfer_cycles;
+bool in_time;
 static void transferred(u16 n)
 {
     long bytes = n ? n : 0x10000;
@@ -37,7 +38,6 @@ void tai(u16 from, u16 to, u16 n) { u16 k = 0, m = n; do wr(to++, rd((u16)(from 
 static struct { uint32_t version, gen; int16_t place; u8 bank; } found[0x10000];
 static uint32_t version = 1;
 static int first_at[0x10001];
-const u8 *stays;
 
 void places_changed(void) { version++; }
 
@@ -83,7 +83,7 @@ Regs call_regs(u16 at, Regs r)
 {
     if (at >= 0xE000) return card((at - 0xE000) / 3, r);
     const Place *k = place_at(at);
-    if (!k || !k->run || stays && stays[k->function]) return run_original(at, r);
+    if (!k || !k->run) return run_original(at, r);
     k->run(&r);
     return r;
 }
@@ -142,13 +142,28 @@ static void run_until(u16 done)
         if (original_step) original_step();
         u16 was = c->pc;
         hu_step(c);
+        pce_cpu_steps++;
         if (c->pc == was) idle();
     }
+}
+
+void (*would_wait)(void);
+UnknownCode unknown_code[UNKNOWN_KEPT];
+static void note_unknown(u16 at)
+{
+    UnknownCode *u = unknown_code, *end = u + UNKNOWN_KEPT;
+    u8 bank = G->cpu.mpr[at >> 13];
+    while (u < end && u->times != 0 && !(u->bank == bank && u->at == at)) u++;
+    if (u == end) return;
+    u->bank = bank;
+    u->at = at;
+    u->times++;
 }
 
 /* an interrupt's code at `at`, which ends in RTI */
 Regs run_interrupt(u16 at, Regs r)
 {
+    if (would_wait) note_unknown(at);
     HuC6280 *c = &G->cpu;
     u8 s = c->s, p = c->p;
     u16 pc = c->pc;
@@ -189,13 +204,14 @@ Regs run_the_rest(u16 at, Regs r, int below, bool interrupt)
     return r;
 }
 
-void (*would_wait)(void);
-
 /* Where the game waits for an interrupt to change something. Here that is always the screen's end. */
 void idle(void)
 {
     enum { VBLANK = 0x4177, AT_THE_END = 0x20 };
-    if (would_wait) would_wait();
+    if (would_wait) {
+        would_wait();
+        return;
+    }
     HuC6280 *c = &G->cpu;
     Regs r = get();
     if ((++idles == idles_enough || idles > 400 || ++original_steps > original_limit) && original_stuck) original_stuck();
@@ -208,6 +224,7 @@ void idle(void)
 
 Regs run_original(u16 at, Regs r)
 {
+    note_unknown(at);
     HuC6280 *c = &G->cpu;
     u8 s = c->s;
     uint16_t pc = c->pc;

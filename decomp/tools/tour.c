@@ -20,7 +20,6 @@
 #include "level.h"
 #include "pce/state.h"
 #include "port.h"
-#include "recomp/recomp.h"
 #include "util/png.h"
 #include "widescreen.h"
 
@@ -45,20 +44,23 @@ static uint8_t walking(void)
 }
 
 /* pads by logic frame, and no damage where the recording has none (lockstep.c) */
+static void frame_starts(Pce *p)
+{
+    open_frame = true;
+    p->pad = (uint8_t)(warped ? walking() : logic < n_pads ? pads[logic] : 0);
+    if (warped || (logic < n_pads && (pads[logic] & 0x8000))) p->wram[0x13B0] = 0;
+}
+static void on_frame(Pce *p, bool starts)
+{
+    if (starts) frame_starts(p);
+    else if (open_frame) open_frame = false, logic++;
+}
+/* (the frame that the recorded state is from the middle of) */
 static void on_step(Pce *p, void *ctx)
 {
     uint16_t pc = p->cpu.pc;
-    uint8_t *w = p->wram;
     if (p->cpu.mpr[2] != 0x69) return;
-    if (pc == 0x418B && w[0x33] == 0) {
-        open_frame = true;
-        p->pad = (uint8_t)(warped ? walking() : logic < n_pads ? pads[logic] : 0);
-    } else if (pc == 0x41A1) {
-        if (open_frame && (warped || (logic < n_pads && (pads[logic] & 0x8000)))) w[0x13B0] = 0;
-    } else if (pc == 0x4279 && open_frame) {
-        open_frame = false;
-        logic++;
-    }
+    if (pc == 0x41A1) frame_starts(p);
 }
 
 /* the list the room's objects and events are made from: ten bytes each, FFFF at both ends */
@@ -263,7 +265,6 @@ int main(int argc, char **argv)
     if (!f || fread(head, 4, 2, f) != 2 || fread(state, 1, pce_state_packed_size(), f) != pce_state_packed_size()) { fprintf(stderr, "%s: can't read\n", argv[2]); return 1; }
     fclose(f);
     pce_state_unpack(state);
-    recomp_set_enabled(false);
     f = fopen(argv[3], "rb");
     fseek(f, 12, SEEK_SET);
     fseek(f, (long)rd32(f), SEEK_CUR);
@@ -277,10 +278,10 @@ int main(int argc, char **argv)
     pce_state_restore(&m, state);
     m.mute_cdda = true;
     m.on_step = on_step;
+    decomp_frame = on_frame;
     logic = head[0];
     open_frame = head[1];
-    pce_set_native(decomp_call);
-    pce_set_patch_hook(decomp_patched);
+    pce_set_program(&decomp_program);
     static long lines[9];
     static int16_t out[4096];
     if (getenv("PEEK")) {                            /* bank,address,bytes */

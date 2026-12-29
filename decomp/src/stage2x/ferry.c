@@ -4,6 +4,7 @@
  * its own; there he asks whether they are ready, and rows off at once. On the way mermen leap out of the water. */
 #include "../hero/hero.h"
 #include "../system/system.h"
+#include "english.h"
 
 enum { WORDS = 0x33, LEAPING_MERMAN = 0x46 };                /* kinds */
 enum { WORDS_SLOT = 0x10 };
@@ -169,15 +170,17 @@ void ferryman_words_empty(void)
  * `places` lists those in video RAM. It has a shadow, a dot further right and down. */
 void ferryman_letter_appears(u8 x, u16 places)
 {
-    enum { ROWS = 16, FONT_12_BY_12 = 1 };
+    enum { ROWS = 16, FONT_12_BY_12 = 1, PLACES_4X = 0xDB53 };
 #define left_half (&buffer[0])                               /* of each row of the letter, two bytes */
 #define right_half (&(&buffer[1])[0])
 
     bios.ah = rd(PTR(tmp[0]));
     bios.al = rd(PTR(tmp[0]) + 1);
-    SET16(bios.bl, 0x3B42);                                  /* to the second row on */
-    bios.dh = FONT_12_BY_12;
-    card_32();
+    if (!english_letters(places == PLACES_4X ? ENGLISH_FERRY_4X : ENGLISH_FERRY_2X)) {
+        SET16(bios.bl, 0x3B42);                              /* to the second row on */
+        bios.dh = FONT_12_BY_12;
+        card_32();
+    }
     vdc_select_write();
     chip_put(nth(places, letters_shown[x]));
     vdc_select_data();

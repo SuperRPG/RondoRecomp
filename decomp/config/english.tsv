@@ -1,0 +1,8 @@
+# Functions the English patch changed, whose C does what both do (src/system/english.c).
+# place	sum of its code there (lift.py: fnv)	id
+6C:81CD	564EA9927912E92A	6C_81CD_d1c4
+6C:81CD	D7B250F7A839A6B2	6C_81CD_d1c4
+6C:81CD	2D252437ABCF2FD4	6C_81CD_d1c4
+70:B022	C8AC513021342002	70_B022_8027
+74:DAC6	BAD7293E36F68DF4	70_B022_8027
+6F:A049	8E0DF59249BAA5F3	6F_A049_4fa2

@@ -1,5 +1,5 @@
 # The parts of rcheevos (third_party/rcheevos) the game is built with, and how: used by
-# CMakeLists.txt (developer builds) and tools/make_sdk.cmake (the SDK Setup compiles from).
+# CMakeLists.txt.
 # No threads (the game hands it server answers on its main thread), and of the hashing only
 # what CD images need.
 set(RCHEEVOS_SOURCES

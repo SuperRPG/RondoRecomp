@@ -396,12 +396,12 @@ void maria_falls_back(void)
     maria_thrown_gravity();
 }
 
-/* A mistake of the game: Richter's makes the thud here, this one calls itself, forever. If stairs catch Maria (with up
- * held, or firm ones) when she falls back as stone, the game stops. */
+/* A mistake of the game, put right here: Richter's makes the thud twice, but where hers should do it first, it calls
+ * itself, forever. If stairs caught Maria (with up held, or firm ones) when she fell back as stone, the game stopped. */
 void maria_stone_on_stairs(void)
 {
     obj.speed_y[HERO] = LANDS_AS_STONE;
-    maria_stone_on_stairs();
+    maria_lands_as_stone();
     maria_lands_as_stone();
 }
 

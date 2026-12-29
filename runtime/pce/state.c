@@ -6,7 +6,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "recomp/recomp.h"
 
 #define STATE_MAGIC "RRSTATE"
 #define STATE_FORMAT 1
@@ -76,7 +75,6 @@ static void clear_host_fields(Pce *q)
     q->snd.head = q->snd.count = 0;
     q->snd.psg_writes = q->snd.psg_samples = q->snd.adpcm_samples = 0;
     q->snd.lfo_used = false;
-    q->pad = 0;
     q->bram_dirty = false;
     q->mute_cdda = false;
     q->log_bios = q->log_bios_all = false;
@@ -90,11 +88,28 @@ static void clear_host_fields(Pce *q)
     q->on_entry_ctx = NULL;
 }
 
-void pce_state_capture(const Pce *p, uint8_t *out)
+static void take(const Pce *p, uint8_t *out)
 {
-    memcpy(out, p, sizeof(Pce));
+    memcpy(out, p, offsetof(Pce, vdc.fb));           /* (all but the picture, which is big) */
+    memcpy(out + offsetof(Pce, vdc.fb_w), &p->vdc.fb_w, sizeof(Pce) - offsetof(Pce, vdc.fb_w));
     clear_host_fields((Pce *)out);
     get_extras(extra_in(out));
+}
+
+static uint8_t *kept;                /* pce_state_keep's, and of which machine */
+static const Pce *kept_of;
+void pce_state_keep(const Pce *p)
+{
+    if (!kept) kept = malloc(sizeof(Pce));
+    if (kept) take(p, kept);
+    kept_of = kept ? p : NULL;
+}
+void pce_state_keep_none(void) { kept_of = NULL; }
+
+void pce_state_capture(const Pce *p, uint8_t *out)
+{
+    if (kept_of == p) memcpy(out, kept, sizeof(Pce));
+    else take(p, out);
 }
 
 void pce_state_restore(Pce *p, const uint8_t *in)
@@ -139,9 +154,14 @@ void pce_state_restore(Pce *p, const uint8_t *in)
     p->on_step_ctx = keep.on_step_ctx;
     p->on_entry = keep.on_entry;
     p->on_entry_ctx = keep.on_entry_ctx;
-    /* memory changed behind the recompiler's back: its code checks must be redone */
-    recomp_invalidate();
     pce_restored(p);
+    if (pce_at_blank(p)) {
+        p->pad = ((const Pce *)in)->pad;
+        pce_state_keep(p);
+        pce_finish_frame(p);
+        p->pad = keep.pad;
+        p->bram_dirty = keep.bram_dirty;
+    }
 }
 
 /* ---- XOR-delta codec ------------------------------------------------------------------ */
@@ -234,7 +254,7 @@ typedef struct StateHeader {
 } StateHeader;
 
 /* What follows it, if anything: the host's part. */
-#define EXTRA_MAGIC "RREXTRA"
+#define EXTRA_MAGIC "RREXTR2"
 typedef struct ExtraHeader {
     char magic[8];
     uint32_t size, code_len;

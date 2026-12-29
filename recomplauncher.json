@@ -14,7 +14,7 @@
   "prepare": {
     "program": ["rondo_setup.exe", "RondoRecomp.app", "RondoRecomp.AppImage"],
     "args": ["--prepare", "--game={input:game}", "--done={data}/rondo.prepared"],
-    "label": "Building the game from your disc (about a minute)",
+    "label": "Copying your disc",
     "done": ["{data}/rondo.prepared"],
     "keeps_copy": true
   },

@@ -1,12 +1,13 @@
 /* Plays the game twice at once from a recorded machine state with the same pads: the original code on the
- * interpreter, and with the decompiled code in its place (decomp_call), and compares the two machines after
+ * interpreter, and the decompiled as the port runs it (port.c), and compares the two machines after
  * every logic frame.
  *
  *   lockstep <game.cue> <key_NN.bin or boot> --input FILE [FRAMES]
  *   lockstep <game.cue> <key_NN.bin> --auto STEP SEED FRAMES [maria]
  *
- * With TIMES set in the environment, also how long the original takes for each function the C runs, with how often
- * the C goes to memory for it (times.py makes config/time.tsv of that).
+ * With TIMES set in the environment, also how long the original takes for each function whose work the C does at once,
+ * with how often the C goes to memory for it (times.py makes config/time.tsv of that); and the same for all that is done
+ * between those (BETWEEN) and in the splits' interrupts (SPLIT).
  *
  * The original is given all the CPU time it needs right at the blank, as the C takes none. Where they differ
  * the original's machine is copied over, so that each difference is reported once, and play goes on. */
@@ -17,7 +18,6 @@
 #include "pce/state.h"
 #include "functions.h"
 #include "port.h"
-#include "recomp/recomp.h"
 #include "util/png.h"
 
 static Pce m[2];                              /* the original, the decompiled */
@@ -26,7 +26,7 @@ static uint32_t n_pads, logic[2];
 static bool open_frame[2], automatic;
 static int force_step[2] = {-1, -1};
 static uint8_t auto_pad, auto_maria;
-static uint64_t in_c, interpreted;
+static uint64_t in_c, interpreted;                     /* functions run in C; instructions of the original that the second machine needed */
 
 /* the machine at the end of a logic frame: the original gets there later than the C, up to a frame */
 typedef struct {
@@ -49,7 +49,31 @@ static void took(int k, bool irq, int fn, long n, long other)
     Calls *q = &now_done[k][irq];
     if (q->n < 2000) q->of[q->n] = (Took){fn, n}, q->other[q->n++] = other;
 }
-static void c_took(int fn, long n, long transfers) { took(1, (G->cpu.p & HU_FI) != 0, fn, n, transfers); }
+static double rest[2][3];                            /* BETWEEN, SPLIT: the original's cycles, the C's accesses, the interrupts */
+
+/* What the original calls through the table at the start of the resident code, the C calls by itself */
+static int itself(int fn)
+{
+    static int *of;
+    if (!of) {
+        of = malloc((size_t)n_functions * sizeof *of);
+        for (int f = 0; f < n_functions; f++) {
+            of[f] = f;
+            for (int i = 0; i < n_places; i++)
+                if (places[i].function == f && places[i].pc < 0x4177 && functions[f + 1].calls == functions[f].calls + 1) of[f] = calls[functions[f].calls];
+        }
+    }
+    return of[fn];
+}
+
+static bool tracing;                                 /* TRACE_C set: every call in that frame */
+static void c_took(int fn, long n, long transfers)
+{
+    in_c += fn >= 0;
+    if (!timing) return;
+    if (fn < 0) rest[fn == DECOMP_SPLIT][1] += n;
+    else took(1, (G->cpu.p & HU_FI) != 0, itself(fn), n, transfers);
+}
 
 static void pair_up(uint32_t frame)
 {
@@ -70,8 +94,18 @@ enum { OBJECTS = 0xA000, WORK = 0xA313, MOST = 8 };  /* the objects' loop; where
 typedef struct { int fn; uint8_t s; bool irq; uint64_t from, irqs, objects; } Running;
 static Running outer[MOST], work = {.fn = -1};
 static int depth, work_depth;                        /* interrupts in interrupts: the game's whole frame is in the blank's */
-static struct { uint8_t s; uint64_t from; } came[MOST];
+static struct { uint8_t s; bool split; uint64_t from; } came[MOST];
 static uint64_t in_irqs[MOST], in_objects;           /* cycles, at each depth */
+
+/* the function there on the original's machine */
+static const Place *original_place(Pce *p, uint16_t pc)
+{
+    Pce *was = G;
+    G = p;
+    const Place *k = place_at(pc);
+    G = was;
+    return k;
+}
 
 static uint64_t took_since(const Running *r, int d, uint64_t now) { return now - r->from - (in_irqs[d] - r->irqs); }
 static void time_step(Pce *p)
@@ -80,13 +114,21 @@ static void time_step(Pce *p)
     static int waits_for_work = -1;
     HuC6280 *c = &p->cpu;
     uint64_t now = c->cycles;
+    static uint64_t last;
+    static int kind;                                 /* 1 BETWEEN, 2 SPLIT */
+    if (kind) rest[kind - 1][0] += now - last;
+    last = now;
     while (depth && c->s > came[depth - 1].s) depth--, outer[depth + 1].fn = -1, in_irqs[depth] += now - came[depth].from;
     if ((uint8_t)(s_before - c->s) == 3 && c->p & HU_FI && depth < MOST - 1) {
         came[depth].s = c->s;
+        came[depth].split = !(p->vdc.status & VDC_ST_VD);
+        rest[came[depth].split][2]++;
         came[depth++].from = now;
         outer[depth].fn = -1;
     }
     s_before = c->s;
+    enum { UNTIL_BLANK = 0x43DA };                   /* it waits there */
+    kind = !depth || c->pc == UNTIL_BLANK || c->pc >= 0xE000 ? 0 : came[depth - 1].split ? 2 : outer[depth].fn < 0;
     Running *r = &outer[depth];
     if (depth == work_depth && work.fn >= 0 && c->s > work.s) {
         uint64_t t = took_since(&work, depth, now);
@@ -102,23 +144,20 @@ static void time_step(Pce *p)
     if (waits_for_work < 0 || depth != work_depth) return;
     if (c->s > waits_for_work) { waits_for_work = -1; return; }
     if (c->pc > WORK && c->pc < WORK + 0x20) return;
-    const Place *k = place_at(c->pc);
+    const Place *k = original_place(p, c->pc);
     if (!k || !k->run) return;
     work = (Running){k->function, (uint8_t)waits_for_work, (c->p & HU_FI) != 0, now, in_irqs[depth], 0};
     waits_for_work = -1;
 }
 
-/* where decomp_call would run something */
-static int time_entry(Pce *p)
+/* where the C does something at once */
+static void time_entry(Pce *p, void *ctx)
 {
     HuC6280 *c = &p->cpu;
-    if (c->pc >= 0xE000 || outer[depth].fn >= 0) return -1;
-    G = p;
-    ram = p->wram;
-    const Place *k = place_at(c->pc);
+    if (c->pc >= 0xE000 || outer[depth].fn >= 0 || (depth && came[depth - 1].split)) return;
+    const Place *k = original_place(p, c->pc);
     if (k && k->run && (functions[k->function].code == (void *)objects_all_work || !(functions[k->function].flags & (FN_WAITS | FN_RTI))))
-        outer[depth] = (Running){k->function, c->s, (c->p & HU_FI) != 0, c->cycles, in_irqs[depth], in_objects};
-    return -1;
+        outer[depth] = (Running){itself(k->function), c->s, (c->p & HU_FI) != 0, c->cycles, in_irqs[depth], in_objects};
 }
 
 static void snap(int k)
@@ -141,6 +180,19 @@ static void snap(int k)
 }
 
 /* as trace.c's: pads by logic frame, and no damage where the recording has none */
+static void frame_starts(int k)
+{
+    open_frame[k] = true;
+    m[k].pad = automatic ? auto_pad : (uint8_t)(logic[k] < n_pads ? pads[logic[k]] : 0);
+    if (automatic || (logic[k] < n_pads && (pads[logic[k]] & 0x8000))) m[k].wram[0x13B0] = 0;
+}
+static void frame_ends(int k)
+{
+    if (!open_frame[k]) return;
+    open_frame[k] = false;
+    logic[k]++;
+    snap(k);
+}
 static void on_step(Pce *p, void *ctx)
 {
     int k = p == &m[1];
@@ -150,44 +202,27 @@ static void on_step(Pce *p, void *ctx)
     uint8_t *w = p->wram;
     if (p->cpu.mpr[2] != 0x69) return;
     if (pc == 0x6D7C && force_step[k] >= 0 && p->cpu.mpr[3] == 0x6A) { w[0x81] = (uint8_t)force_step[k]; force_step[k] = -1; }
-    if (pc == 0x418B && w[0x33] == 0) {
-        open_frame[k] = true;
-        p->pad = automatic ? auto_pad : (uint8_t)(logic[k] < n_pads ? pads[logic[k]] : 0);
-    } else if (pc == 0x41A1) {
-        if (open_frame[k] && (automatic || (logic[k] < n_pads && (pads[logic[k]] & 0x8000)))) w[0x13B0] = 0;
-    } else if (pc == 0x4279 && open_frame[k]) {
-        open_frame[k] = false;
-        logic[k]++;
-        snap(k);
-    }
+    if (pc == 0x41A1) frame_starts(k);
+    else if (pc == decomp_program.idle) frame_ends(k);
 }
-
-static bool tracing;                          /* TRACE_C set: every call in the first frames */
-static int call(Pce *p)
+static void enters(int fn)
 {
-    uint16_t pc = p->cpu.pc;
-    uint8_t s = p->cpu.s, bank = p->cpu.mpr[pc >> 13];
-    static int watched = -1;                 /* WATCH=2051: that byte of the C's RAM, at every call it changed by */
-    static uint8_t was;
-    if (watched < 0) watched = getenv("WATCH") ? (int)strtol(getenv("WATCH"), NULL, 16) & 0x1FFF : 0;
-    if (tracing && watched && p->wram[watched] != was) printf("%04X is %02X before %02X:%04X\n", 0x2000 + watched, was = p->wram[watched], bank, pc);
-    int n = decomp_call(p);
-    if (tracing && watched && p->wram[watched] != was) printf("%04X is %02X after %02X:%04X\n", 0x2000 + watched, was = p->wram[watched], bank, pc);
-    in_c += n >= 0;
-    if (tracing && n < 0) {
-        const Place *q = place_at(pc);
-        if (q) printf("%02X:%04X stays: %s, flags %d\n", bank, pc, functions[q->function].name, functions[q->function].flags);
-    }
-    if (tracing && n >= 0) printf("%02X:%04X stack %02X -> %02X:%04X stack %02X\n", bank, pc, s, p->cpu.mpr[p->cpu.pc >> 13], p->cpu.pc, p->cpu.s);
-    return n;
+    if (tracing) printf("%s\n", functions[fn].name);
+    if (force_step[1] >= 0 && functions[fn].code == (void *)stage_load) m[1].wram[0x81] = (uint8_t)force_step[1], force_step[1] = -1;
+}
+static void on_frame(Pce *p, bool starts)
+{
+    if (p != &m[1]) return;
+    if (starts) frame_starts(1);
+    else frame_ends(1);
 }
 
 static void frame(int k)
 {
     static int16_t out[4096];
-    pce_set_extra_cpu(k ? 0 : 263);
+    pce_set_extra_cpu(263);
     pce_set_extra_at_blank(true);
-    pce_set_native(k ? call : timing ? time_entry : NULL);
+    pce_set_program(k ? &decomp_program : NULL);
     pce_run_frame(&m[k]);
     pce_audio_render(&m[k], out, 737);
 }
@@ -264,7 +299,6 @@ int main(int argc, char **argv)
     if (boot) head[0] = head[1] = 0;
     else if (!f || fread(head, 4, 2, f) != 2 || fread(state, 1, sz, f) != sz) { fprintf(stderr, "%s: can't read\n", argv[2]); return 1; }
     if (f) fclose(f);
-    recomp_set_enabled(false);
     uint32_t frames = 0xFFFFFFFF;
     bool maria = false;
     if (!strcmp(argv[3], "--auto")) {
@@ -293,9 +327,12 @@ int main(int argc, char **argv)
         open_frame[k] = head[1];
         if (automatic) m[k].wram[0x37] = 1;          /* the game's own area change */
     }
+    decomp_frame = on_frame;
+    decomp_enters = enters;
+    decomp_took = c_took;
     if (getenv("TIMES")) {
         timing = true;
-        decomp_took = c_took;
+        m[0].on_entry = time_entry;
         sums = calloc((size_t)n_functions, sizeof *sums);
         for (int d = 0; d < MOST; d++) outer[d].fn = -1;
     }
@@ -361,6 +398,7 @@ int main(int argc, char **argv)
     }
     for (int k = 0; timing && k < n_functions; k++)
         if (sums[k][0]) printf("TIME\t%s\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\n", functions[k].name, sums[k][0], sums[k][1], sums[k][2], sums[k][3], sums[k][4], sums[k][5]);
+    if (timing) printf("TIME\t-BETWEEN\t%.0f\t%.0f\t%.0f\nTIME\t-SPLIT\t%.0f\t%.0f\t%.0f\n", rest[0][0], rest[0][1], rest[0][2], rest[1][0], rest[1][1], rest[1][2]);
     printf("TOTAL\t%u\t%u\t%u\t%u\t%llu\t%llu", i, compared, same, late, (unsigned long long)in_c, (unsigned long long)interpreted);
     for (int k = 0; k < 8; k++) printf("\t%u", different[k]);
     printf("\n");

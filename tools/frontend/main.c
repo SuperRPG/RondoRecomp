@@ -33,7 +33,6 @@
 #include "music.h"
 #include "pce/pce.h"
 #include "pce/state.h"
-#include "recomp/recomp.h"
 #include "settings.h"
 #include "showcase.h"
 #include "theme.h"
@@ -168,7 +167,9 @@ static bool pick_file(SDL_Window *win, SDL_Renderer *ren, const char *kind, char
     return true;
 }
 
-/* Command line, then the remembered path, then a search near the executable, then ask. */
+static bool open_setup(char *status, size_t n);
+
+/* Command line, then the remembered path, then a search near the executable, then Setup; without that, ask. */
 #define RONDO_IMAGE "PC Engine CD image (*.cue, *.chd)"
 static bool choose_disc(SDL_Window *win, SDL_Renderer *ren, const char *arg, char *out, size_t n)
 {
@@ -178,6 +179,9 @@ static bool choose_disc(SDL_Window *win, SDL_Renderer *ren, const char *arg, cha
     } else if (locate_disc(out, n)) {
         locate_remember(out);
         return true;
+    } else {                                     /* none yet: that is what Setup is for */
+        char why[160];
+        if (open_setup(why, sizeof why)) return false;
     }
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "Rondo Recomp",
                              "Select the .cue (or .chd) file of your Castlevania: Rondo of Blood disc image.\n"
@@ -194,7 +198,7 @@ static bool choose_disc(SDL_Window *win, SDL_Renderer *ren, const char *arg, cha
             const SDL_MessageBoxData box = {
                 SDL_MESSAGEBOX_WARNING, win, "Rondo Recomp",
                 "This is a PC Engine CD image, but not a release of Rondo of Blood this build "
-                "recognises. Use it anyway?", 2, buttons, NULL};
+                "recognizes. Use it anyway?", 2, buttons, NULL};
             int id = 0;
             SDL_ShowMessageBox(&box, &id);
             if (id == 1) { locate_remember(out); return true; }
@@ -313,24 +317,18 @@ static void load_title_art(const char *dir)
 /* (view.h's: smooth scrolling is told whose sprites come) */
 static void building_sprites(int slot) { subpix_sprites_come(&pce, slot); }
 
-/* The picture's width, before every frame: with the decompiled game any (widescreen.h), with the original code
- * what wide.h's changes to it make. */
+/* The picture's width, before every frame: play (widescreen.h), and the menus and scenes (wide.h) */
 static void widen(void)
 {
-    bool in_c = pce_native() == decomp_call && wide_out(&wide, &pce);
-    ViewOptions o = {.side = in_c ? wide.want : 0, .keep_centered = !wide.edges, .walls_black = !wide.room_sides,
+    ViewOptions o = {.side = wide.want, .keep_centered = !wide.edges, .walls_black = !wide.room_sides,
                      .open_arenas = wide.open_arenas, .near_spawns = wide.near_spawns};
     view_frame(&pce, &o);
-    if (in_c) {
-        wide_screens(&wide, &pce);
-        return;
-    }
-    wide_frame(&wide, &pce);
+    wide_screens(&wide, &pce);
 }
 
 /* A frame of the game. While rewinding (`live` false) the moves only draw: the frame shown is
  * one already played. */
-/* Run (game.h, game_apply_run): wanted in this frame, and by whom it is done: in the decompiled game, or after the frame */
+/* Run (game.h, game_apply_run): wanted in this frame; the game asks for it when the hero has done his part */
 static bool he_runs;
 static void hero_runs(void) { game_apply_run(&pce, he_runs, &gw); }
 
@@ -339,9 +337,8 @@ static void run_frame_as(bool live)
     view_tell_hero(live ? hero_runs : NULL);
     /* (the easter egg needs widescreen: its fight is made for the wider picture) */
     if (live) secret_frame(&pce, !ach_hardcore() && wide.want > 0);
-    game_fixes(&pce);
     widen();
-    subpix_frame(&pce, smooth_on);
+    subpix_frame(smooth_on);
     prompt_before_frame(&prompt, &pce);
     moves_before_frame(&moves, &pce, &move_opts, live);
     symphony_frame(&pce, symphony_ready, live && run_held);
@@ -416,6 +413,8 @@ static bool start_game(Session *ss, const char *disc_arg, char *err, int err_len
     pce_close(&pce);
     view_start();
     symphony_start();
+    pce_set_program(&decomp_program);        /* the game: decomp/ */
+    decomp_takes_over = wide_undo;
     if (!pce_init(&pce, disc, err, err_len) || !pce_boot(&pce, err, err_len)) return false;
     snprintf(ss->disc, sizeof ss->disc, "%s", disc);
     int language = disc_language(disc);
@@ -481,11 +480,11 @@ static void start_screen_info(Menu *m, const Session *ss, const Settings *set, c
     bool have = disc_for(o, set, main_disc, other, sizeof other);
     snprintf(m->info[0], sizeof m->info[0], "%s  -  %s %s", ss->language == LANG_JA ? "Japanese original" : "English patch",
              o == LANG_JA ? "Japanese original" : "English patch", have ? "also installed" : "not installed");
-    snprintf(m->info[1], sizeof m->info[1], "%s", recomp_build_id);
+    snprintf(m->info[1], sizeof m->info[1], "Version " RONDO_VERSION);
 }
 
-/* Start screen: RondoRecomp Setup (next to rondo.exe) adds a disc or rebuilds. On Windows it
- * starts and the game quits (so it can be rebuilt). On Linux the game becomes Setup once it
+/* Start screen: RondoRecomp Setup (next to rondo.exe) adds a disc. On Windows it
+ * starts and the game quits. On Linux the game becomes Setup once it
  * has quit (setup_after, exec): the same process, so Steam keeps track of it (it closes what a
  * game leaves running), and the AppImage stays mounted (a new process would not keep it:
  * SDL_CreateProcess closes the files it would inherit). */
@@ -509,11 +508,26 @@ static bool open_setup(char *status, size_t n)
         snprintf(status, n, "Cannot start Setup: %.80s", SDL_GetError());
         return false;
     }
-    SDL_DestroyProcess(proc);      /* it keeps running; rondo.exe quits so it can be rebuilt */
+    SDL_DestroyProcess(proc);      /* it keeps running; rondo.exe quits */
 #else
     snprintf(setup_after, sizeof setup_after, "%s", exe);
 #endif
     return true;
+}
+
+/* The last thing the game does: becomes Setup, if open_setup said so (it returns only if that can't start). */
+static bool become_setup(void)
+{
+#ifndef _WIN32
+    if (setup_after[0]) {
+        SDL_Quit();
+        const char *argv[] = {setup_after, setup_arg, NULL};
+        execv(setup_after, (char *const *)argv);
+        fprintf(stderr, "cannot start %s\n", setup_after);
+        return true;
+    }
+#endif
+    return false;
 }
 
 /* ---- save sync (savesync.h) ---------------------------------------------------------- */
@@ -637,15 +651,10 @@ static bool update_tick(Menu *m)
         snprintf(m->upd[0], sizeof m->upd[0], "Updating to Rondo Recomp %s", info ? info->version : "");
         if (pct >= 0) snprintf(m->upd[1], sizeof m->upd[1], "%.120s  %d%%", line, pct);
         else snprintf(m->upd[1], sizeof m->upd[1], "%s", line);
-        snprintf(m->upd[3], sizeof m->upd[3], "Setup downloads it, puts it in place and rebuilds the game.");
+        snprintf(m->upd[3], sizeof m->upd[3], "Setup downloads it and puts it in place.");
         Uint64 secs = (SDL_GetTicks() - update_started) / 1000;
-#ifdef __APPLE__
         snprintf(m->upd[4], sizeof m->upd[4], "The game restarts when it is done: %d:%02d so far.",
                  (int)(secs / 60), (int)(secs % 60));
-#else
-        snprintf(m->upd[4], sizeof m->upd[4], "The game restarts when it is done (a few minutes on a Steam Deck): %d:%02d so far.",
-                 (int)(secs / 60), (int)(secs % 60));
-#endif
         if (r == RUN_INSTALLED) {
             snprintf(m->upd[1], sizeof m->upd[1], "Installed: restarting...");
             return true;
@@ -923,7 +932,7 @@ int main(int argc, char **argv)
     }
 
     char title[256];
-    snprintf(title, sizeof title, "Rondo Recomp (%s)", recomp_build_id);
+    snprintf(title, sizeof title, "Rondo Recomp " RONDO_VERSION);
     SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
     if (set.fullscreen && !test_mode && !showcase) flags |= SDL_WINDOW_FULLSCREEN;
     if (test_mode || showcase) flags |= SDL_WINDOW_NOT_FOCUSABLE;   /* never takes the keyboard from the player */
@@ -953,7 +962,7 @@ int main(int argc, char **argv)
     char disc_path[1024];
     if (!choose_disc(win, ren, disc_arg, disc_path, sizeof disc_path)) {
         SDL_Quit();
-        return 0;
+        return become_setup();
     }
     ach_init(&pce, &set);
     /* features test: an achievement of its own on the game's state (work RAM $30 = 05 playing,
@@ -999,16 +1008,6 @@ int main(int argc, char **argv)
     }
     set.language = ss.language;
     if (sync_wanted && show_start) rondo_sync_start(pref_dir, "Rondo Recomp " RONDO_VERSION, sync_log);
-    /* entry points that run on the interpreter are kept next to rondo.exe; running Setup with
-     * --rebuild recompiles them too */
-    char misses_path[1024] = "";
-    {
-        const char *base = SDL_GetBasePath();
-        if (base) {
-            snprintf(misses_path, sizeof misses_path, "%smisses.txt", base);
-            recomp_load_misses(misses_path);
-        }
-    }
 
     SDL_AudioSpec spec = {SDL_AUDIO_S16, 2, AUDIO_RATE};
     SDL_AudioStream *audio = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, NULL, NULL);
@@ -1148,9 +1147,9 @@ int main(int argc, char **argv)
             const char *click_on = pending;
             pending = NULL;
             if (t_upd_phase == 0 && ust == UPD_AVAILABLE && t_upd_loops > 30) {
-                TLOG("autotest-update: this is %s; GitHub (%s) has %s: %s, %lld bytes, sha256 %s%s\n",
+                TLOG("autotest-update: this is %s; GitHub (%s) has %s: %s, %lld bytes, sha256 %s\n",
                      update_current_version(), update_api_url(), ui->version, ui->asset, ui->size,
-                     ui->sha256[0] ? ui->sha256 : "(none)", ui->slim ? " (without the compiler)" : "");
+                     ui->sha256[0] ? ui->sha256 : "(none)");
                 for (int i = 0; i < 4; i++) if (ui->notes[i][0]) TLOG("autotest-update: new: %s\n", ui->notes[i]);
                 TLOG("autotest-update: start screen notice: \"%s\", Updates row: \"%s\"\n", menu.notice, menu.upd_badge);
                 snprintf(t_upd_shot_path, sizeof t_upd_shot_path, "%s/update_start_screen.bmp", update_dir);
@@ -1563,24 +1562,14 @@ int main(int argc, char **argv)
         if (hardcore) memset(&cheats, 0, sizeof cheats);   /* RetroAchievements' hardcore mode: none */
         move_opts = (MoveOptions){set.eight_way && !hardcore && !test_mode, set.limp_whip && !hardcore && !test_mode,
                                   set.sticky_stairs && !hardcore && !test_mode};
-        /* Gameplay > Reduce slowdown: half a frame of extra CPU time a frame (pce.h; it changes how
+        /* Gameplay > Reduce slowdown: the game takes no time for what it does (port.h; it changes how
          * the game runs: not in hardcore) */
-        {   /* the decompiled game. Its hook for patches is always in: it has to know of them when it is
-             * switched on */
-            bool in_c = set.decompiled && !hardcore;
-            symphony_ready = in_c && set.symphony && !test_mode;
-            run_held = set.run && !test_mode && input_run_held(&in);
-            pce_set_patch_hook(decomp_patched);
-            pce_set_native(in_c ? decomp_call : NULL);
-            decomp_slows = !set.reduce_slowdown;
-            view_tell_sprites(building_sprites);
-        }
-        pce_set_extra_cpu(set.reduce_slowdown && !hardcore && !test_mode ? 131 : 0);
-        {   /* widescreen fills the window's shape, with the original code up to 16:9 (off in hardcore
-             * mode: it shows more of the level) */
+        decomp_slows = !set.reduce_slowdown || hardcore || test_mode;
+        symphony_ready = set.symphony && !hardcore && !test_mode;
+        run_held = set.run && !test_mode && input_run_held(&in);
+        view_tell_sprites(building_sprites);
+        {   /* widescreen fills the window's shape (off in hardcore mode: it shows more of the level) */
             int ww, wh;
-            int (*extent)(double, double) = wide_extent;
-            if (pce_native() == decomp_call) extent = view_extent;
             SDL_GetRenderOutputSize(ren, &ww, &wh);
             wide.edges = set.wide_edges;
             wide.room_sides = set.room_sides;
@@ -1588,7 +1577,7 @@ int main(int argc, char **argv)
             wide.near_spawns = set.near_spawns;
             wide.menus = set.wide_menus;
             wide.want = set.widescreen && !hardcore && wh > 0
-                            ? extent((double)ww / (double)wh, video_picture_aspect(&video, &set)) : 0;
+                            ? view_extent((double)ww / (double)wh, video_picture_aspect(&video, &set)) : 0;
         }
         bool rewinding = false, ran_frame = false;
         if (menu_on_start_screen(&menu)) {
@@ -1710,7 +1699,6 @@ int main(int argc, char **argv)
                 pause_font_ok = pause_menu_draw(&pause_menu, &pce);
                 game_over_draw_name(&pce);
                 game_apply_cheats(&pce, &cheats, &gw);
-                if (pce_native() != decomp_call) hero_runs();
                 ach_frame();
                 ran_frame = true;
                 if (have_rewind && set.rewind) rewind_record(&rw, &pce, pce.pad);
@@ -2044,7 +2032,7 @@ int main(int argc, char **argv)
             screenshot(ren, path);
             TLOG("features: Stage 1 at frame %llu (state %02X/%02X), widescreen %d px a side of the %d wanted "
                  "(background changes %s)\n", (unsigned long long)pce.frame, pce.wram[RONDO_STATE],
-                 pce.wram[RONDO_SUB], pce.vdc.fb_wide, wide.want, pce_native() ? "not needed: the decompiled code" : wide.patched ? "in" : "MISSING");
+                 pce.wram[RONDO_SUB], pce.vdc.fb_wide, wide.want, "-");
             TLOG("features: title screen's PUSH RUN BUTTON! %s (%d frames, as the %s)\n",
                  prompt.frames ? "replaced" : "NOT REPLACED", prompt.frames, prompt.pad ? "controller's" : "keyboard's");
         }
@@ -2174,8 +2162,7 @@ int main(int argc, char **argv)
     flush_bram(&ss);
     recomp_saves_finish();   /* save sync: a save that changed goes up (a few seconds at most) */
     if (!test_mode) settings_save(&set, settings_path);
-    if (misses_path[0] && recomp_stats()->miss_entries) recomp_write_misses(misses_path);
-    /* rondo.log next to the executable: what ran natively this session */
+    /* rondo.log next to the executable */
     {
         const char *base = SDL_GetBasePath();
         char log_path[1024];
@@ -2184,18 +2171,17 @@ int main(int argc, char **argv)
             snprintf(log_path, sizeof log_path, "%s%s", base, update_dir ? "rondo_update.log" : "rondo.log");
             FILE *lf = fopen(log_path, "w");
             if (lf) {
-                const RecompStats *rs = recomp_stats();
-                uint64_t tot = rs->native_cycles + rs->interp_cycles;
                 fputs(autotest_log, lf);
                 int vsync = 0;
                 SDL_GetRenderVSync(ren, &vsync);
                 fprintf(lf, "video: %s, vsync %s\n", SDL_GetRendererName(ren),
                         vsync == 1 ? "on" : vsync == SDL_RENDERER_VSYNC_ADAPTIVE ? "adaptive" : "off");
-                fprintf(lf, "build: %s\nframes: %llu\nrecompiled chunks: %d, entry points: %d\n"
-                            "CPU cycles native: %.2f%%\nchunk calls: %llu\nentry points without native code: %u\n",
-                        recomp_build_id, (unsigned long long)pce.frame, recomp_chunk_count, recomp_entry_count,
-                        tot ? 100.0 * (double)rs->native_cycles / (double)tot : 0.0,
-                        (unsigned long long)rs->calls, rs->miss_entries);
+                char unknown[400];
+                decomp_unknown(unknown, sizeof unknown);
+                fprintf(lf, "version: " RONDO_VERSION ", built " __DATE__ "\nframes: %llu\n"
+                            "instructions of the original's code run: %llu (older versions' save states end their frame with it)\n"
+                            "of code that isn't decompiled: %s\n",
+                        (unsigned long long)pce.frame, (unsigned long long)pce_cpu_steps, unknown);
                 fprintf(lf, "frames late (over 1.5 frame times apart): %llu of %llu (%.1f%%), worst %.1f ms\n",
                         (unsigned long long)pace_late, (unsigned long long)pace_frames,
                         pace_frames ? 100.0 * (double)pace_late / (double)pace_frames : 0.0, (double)pace_worst / 1e6);
@@ -2213,15 +2199,7 @@ int main(int argc, char **argv)
         const char *none[] = {NULL}, *autotest_args[] = {"--autotest", NULL};
         relaunch(update_dir ? autotest_args : none);   /* returns on Windows (and if it fails) */
     }
-#ifndef _WIN32
-    if (setup_after[0]) {   /* open_setup: the game becomes Setup */
-        SDL_Quit();
-        const char *argv[] = {setup_after, setup_arg, NULL};
-        execv(setup_after, (char *const *)argv);
-        fprintf(stderr, "cannot start %s\n", setup_after);
-        return 1;
-    }
-#endif
+    if (become_setup()) return 1;
     SDL_Quit();
     return 0;
 }

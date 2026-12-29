@@ -13,14 +13,17 @@ rest.
 
 ## What runs it
 
-The port runs this code for all of the game: the logo, the opening, the menus, the story's scenes, the levels and the
-endings, for the Japanese disc and the English patch alike. Two kinds of functions still run on code that Setup recompiles
-from the disc, though they are written here too: the ends of interrupts (44), and those that may wait for the next screen in
-their middle (652, the game's outermost loops among them; an object's work that may wait is tried in C first). What they call
-runs in C again. **Gameplay > Decompiled code** turns this code off, and the game is all recompiled code again.
+This is the game the port runs, all of it: the logo, the opening, the menus, the story's scenes, the levels and the endings,
+the waits for the next screen and the interrupts, for the Japanese disc and the English patch alike (what the patch does
+its own way is in `src/system/english.c`). `src/runtime.c` starts it at power-on.
 
-A function here runs only where the disc's own code for it is loaded and unchanged: `port/bindings.c` has the address, the
-length and a sum of the code of each.
+The game loads its code from the disc a part at a time and finds what to call in tables on the disc, by address. Those
+addresses become functions here in `port/bindings.c`, which has the address, the length and a sum of the code of each: what
+is loaded says which function it is.
+
+A HuC6280 interpreter takes over in two cases. A save state of version 1.6 or older may be in the middle of a frame of the
+original's code: it ends that frame. And code that isn't known here would run on it, which hasn't come up on either disc;
+`rondo.log` says if it does.
 
 ## State (2026-12-28)
 

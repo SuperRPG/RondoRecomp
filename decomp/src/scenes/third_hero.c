@@ -4,6 +4,7 @@
 
 bool third_hero_ready;
 u8 (*third_hero_stands)(int frames);
+u8 player_asked = NO_PLAYER;
 
 /* ---- who plays ---- */
 
