@@ -22,6 +22,8 @@ void view_frame(Pce *p, const ViewOptions *o);
 
 /* Smooth scrolling is told whose sprites come (view.h, sprites_come). */
 void view_tell_sprites(void (*come)(int slot));
+/* Run is told when the hero has done his part of the frame (view.h, hero_did). */
+void view_tell_hero(void (*did)(void));
 
 /* Is the game in play, or its last picture of it still up (GAME OVER over it): what view_frame shows wide? */
 bool view_in_play(const Pce *p);

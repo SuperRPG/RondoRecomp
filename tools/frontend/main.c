@@ -324,8 +324,13 @@ static void widen(void)
 
 /* A frame of the game. While rewinding (`live` false) the moves only draw: the frame shown is
  * one already played. */
+/* Run (game.h, game_apply_run): wanted in this frame, and by whom it is done: in the decompiled game, or after the frame */
+static bool running;
+static void hero_runs(void) { game_apply_run(&pce, running, &gw); }
+
 static void run_frame_as(bool live)
 {
+    view_tell_hero(live ? hero_runs : NULL);
     /* (the easter egg needs widescreen: its fight is made for the wider picture) */
     if (live) secret_frame(&pce, !ach_hardcore() && wide.want > 0);
     game_fixes(&pce);
@@ -1690,10 +1695,12 @@ int main(int argc, char **argv)
                 pad = moves_pad(&moves, &pce, &move_opts, pad, !test_mode && !hold_input && input_attack_held(&in));
                 pad = pause_menu_pad(&pause_menu, &pce, pad, !test_mode && !features_dir);
                 pce.pad = pad;
+                bool tapped = set.run_double_tap && !test_mode && game_run_tapped(&gw, pad);
+                running = (run_held || tapped) && !hardcore && !symphony_on;
                 run_frame();
                 pause_font_ok = pause_menu_draw(&pause_menu, &pce);
                 game_apply_cheats(&pce, &cheats, &gw);
-                game_apply_run(&pce, run_held && !hardcore && !symphony_on, &gw);
+                if (pce_native() != decomp_call) hero_runs();
                 ach_frame();
                 ran_frame = true;
                 if (have_rewind && set.rewind) rewind_record(&rw, &pce, pce.pad);

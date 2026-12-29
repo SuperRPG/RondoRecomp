@@ -202,7 +202,9 @@ BUTTON! / KEY! if you gave Pause another control.
 Run is Richter's run from Symphony of the Night: hold LB while walking to go about 1.8
 times as fast (his run there is 2.3 pixels a frame against a 1.25 walk; Rondo's walk is the
 same 1.25). Jumps started while running keep the speed. Maria runs too. It is on by
-default; Menu, Gameplay, Run turns it off for the game as it was made.
+default; Menu, Gameplay, Run turns it off for the game as it was made. With Gameplay,
+Double tap to run (off by default) you can also tap left or right, then press it again and
+hold it.
 
 Symphony's Richter
 ------------------
@@ -342,6 +344,8 @@ Gameplay   Skip cinematics: Press START, Automatically, or Never. During the log
            mode, and only with Decompiled code on
            Run (on by default): holding the Run control (LB / S) runs, as in Symphony of
            the Night (see Controls above); off, it does nothing
+           Double tap to run (off by default): left or right tapped, then pressed again
+           and held, runs too. Neither runs in RetroAchievements hardcore mode
            Discord status (on by default): while the Discord app runs on the same
            computer, your Discord profile shows the stage you're in (or the title screen,
            the start screen...), who you play as, and for how long. Off clears it at once

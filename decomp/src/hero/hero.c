@@ -10,6 +10,7 @@ enum { RICHTER_TILES = 0xBE8E, RICHTER_BOX_OF = 0xBF08, RICHTER_BOXES = 0xBF84, 
 enum { MARIA_TILES = 0xC1A8, MARIA_BOX_OF = 0xC200, MARIA_BOXES = 0xC258, MARIA_STATES = 0xA2E3 };
 
 bool (*hero_does)(void);                                     /* (the port's: view.h) */
+void (*hero_did)(void);
 
 enum { FULL_HEALTH = 0x5C, OWN_WEAPONS_END = 0x10, WATER_DROP = 0x9A, DROPS = 6 };
 enum { LEAVES_HIT_DEAD = 4, LEAVES_FALLEN = 5 };             /* game.leaving */
@@ -52,6 +53,7 @@ void richter_works(void)
     hero_on_no_flight();
     richter_crushed();
     richter_does_his_state();
+    if (hero_did) hero_did();
     hero_may_go_out(0xB72D);
     hero_can_afford_crash(0xB84D);
     if (picture != obj.picture[HERO]) hero_pictures_load(RICHTER_TILES);
@@ -74,6 +76,7 @@ void maria_works(void)
     maria_follows_command();
     maria_crushed();
     maria_does_her_state();
+    if (hero_did) hero_did();
     hero_may_go_out(0xBA54);
     hero_can_afford_crash(0xBD4A);
     if (picture != obj.picture[HERO]) hero_pictures_load(MARIA_TILES);

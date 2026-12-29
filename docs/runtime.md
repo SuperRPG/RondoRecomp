@@ -199,7 +199,7 @@ build/rondo.exe "<path>/game.cue"
 | Sub-weapon | B (East) | C | Up + II (macro) |
 | Item Crash | Y (North) | V | SELECT |
 | Backflip | RB | A | I, release, I (macro) |
-| Run (hold) | LB | S | (frontend: speeds the walk up, `game_apply_run`) |
+| Run (hold) | LB | S | (frontend: speeds the walk up, `game_apply_run`; with Double tap to run also a direction tapped and held, `game_run_tapped`) |
 | Pause | Start | Enter | RUN |
 | Menu | Back | F1 / Esc | (frontend) |
 | Rewind (hold) | LT | R | (frontend) |

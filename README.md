@@ -205,7 +205,7 @@ Findings so far: [docs/findings.md](docs/findings.md).
   as WASD, alongside the arrows), and a Japanese option (with your Japanese disc).
 - The original Japanese disc and the English translation, installed side by side (the
   Japanese story text uses a bundled public-domain kanji font in place of the System Card's).
-- Richter's run from Symphony of the Night (hold LB; on by default, Gameplay page turns it off), all of his moves and looks
+- Richter's run from Symphony of the Night (hold LB; on by default, Gameplay page turns it off; Double tap to run there adds tapping left or right twice), all of his moves and looks
   from there with your own disc of it (Symphony's Richter, Gameplay page), and Maria cheats (unlocked; play as her
   from the Prologue on). See [docs/runtime.md](docs/runtime.md).
 - [RetroAchievements](https://retroachievements.org/game/4855): achievements, leaderboards and

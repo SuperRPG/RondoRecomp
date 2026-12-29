@@ -328,6 +328,7 @@ static void at_blank(Pce *p)
 static u16 cell_at(int x, int y) { return level_cell(machine, x >> 3, y >> 3); }
 
 void view_tell_sprites(void (*come)(int slot)) { sprites_come = come; }
+void view_tell_hero(void (*did)(void)) { hero_did = did; }
 
 int view_extent(double window_aspect, double picture_aspect)
 {
