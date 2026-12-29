@@ -18,7 +18,6 @@
 #include "pce/state.h"
 #include "functions.h"
 #include "port.h"
-#include "recomp/recomp.h"
 #include "util/png.h"
 
 static Pce m[2];                              /* the original, the decompiled */
@@ -300,7 +299,6 @@ int main(int argc, char **argv)
     if (boot) head[0] = head[1] = 0;
     else if (!f || fread(head, 4, 2, f) != 2 || fread(state, 1, sz, f) != sz) { fprintf(stderr, "%s: can't read\n", argv[2]); return 1; }
     if (f) fclose(f);
-    recomp_set_enabled(false);
     uint32_t frames = 0xFFFFFFFF;
     bool maria = false;
     if (!strcmp(argv[3], "--auto")) {

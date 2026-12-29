@@ -12,7 +12,7 @@
 #include "pce/pce.h"
 #include "pce/state.h"
 #include "port.h"
-#include "recomp/capture_script.h"
+#include "headless/capture_script.h"
 
 #define RUN 1500
 

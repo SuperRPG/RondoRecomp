@@ -187,11 +187,13 @@ bool pause_menu_game_paused(const Pce *p)
     return game_playing(p) && p->wram[RONDO_SUB] == 0x01 && p->wram[PAUSED] == 1;
 }
 
+enum { LOADING_AT_MOST = 600 };      /* frames for PLAYER CHANGE */
+
 uint8_t pause_menu_pad(PauseMenu *m, Pce *p, uint8_t pad, bool live)
 {
     /* PLAYER CHANGE: the game does it (decomp/src/system/modes.c, player_changes) */
     if (m->change) {
-        if (symphony_changing() && ++m->change <= 10) return 0;
+        if (symphony_changing() && ++m->change <= LOADING_AT_MOST) return 0;
         symphony_change(-1);
         m->change = 0;
     }

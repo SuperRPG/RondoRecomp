@@ -27,7 +27,6 @@
 #include "cpu/huc6280_info.h"
 #include "pce/pce.h"
 #include "pce/state.h"
-#include "recomp/recomp.h"
 
 enum { E_JUMP = 1, E_RTS = 2, E_VECTOR = 3, E_CALL = 4 };
 #define MAX_MPR 6
@@ -304,7 +303,6 @@ static bool start(const char *cue)
     if (opened) pce_close(&p);
     if (!pce_init(&p, cue, err, sizeof err) || !pce_boot(&p, err, sizeof err)) { fprintf(stderr, "%s\n", err); return false; }
     opened = true;
-    recomp_set_enabled(false);
     p.mute_cdda = true;
     p.on_step = on_step;
     memset(cur, 0, sizeof cur);
@@ -462,7 +460,7 @@ static bool run_auto(const char *cue, const char *state, uint8_t step, uint32_t 
     return true;
 }
 
-/* every group loaded by the game's own loader (as tools/recomp/gen.c does) */
+/* every group loaded by the game's own loader */
 static bool run_groups(const char *cue, const char *out)
 {
     char path[600];

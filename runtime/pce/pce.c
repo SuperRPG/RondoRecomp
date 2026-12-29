@@ -1,7 +1,6 @@
 /* PC Engine system. See pce.h. */
 #include "pce.h"
 #include "state.h"
-#include "recomp/recomp.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -177,7 +176,6 @@ bool pce_init(Pce *p, const char *cue, char *err, int err_len)
     for (int i = 0xF8; i <= 0xFB; i++) p->page[i] = p->wram;   /* work RAM mirrors */
     hu_init(&p->cpu, (HuBus){p, bus_read, bus_write});
     map_fast_pages(p);
-    recomp_init();
     sound_reset(&p->snd, p->adpcm, &p->disc);
     bram_format(p);                 /* as the System Card does for empty backup RAM */
     p->bram_dirty = false;
@@ -300,8 +298,8 @@ bool pce_call(Pce *p, uint16_t addr, uint8_t a, long max_instructions)
 }
 
 /* Opcodes after which execution continues at a dispatch point: control transfers and
- * the instructions that end a recompiled region. (RTI is left out: it returns to
- * wherever an interrupt happened.) */
+ * those after which the memory map or the flags are others. (RTI is left out: it returns to
+ * wherever an interrupt happened.) For the tools (Pce.on_entry). */
 static bool creates_entry(uint8_t op)
 {
     switch (op) {
@@ -337,11 +335,12 @@ uint8_t pce_interrupts_due(const Pce *p)
     return p->cpu.p & HU_FLAG_I ? 0 : lines & (uint8_t)~p->irq_disable;
 }
 
-/* run the CPU (and HLE) up to master clock `end` */
+uint64_t pce_cpu_steps;
+
+/* run the program, or else the CPU (and HLE), up to master clock `end` */
 static void run_until(Pce *p, uint64_t end)
 {
     HuC6280 *c = &p->cpu;
-    bool native = recomp_enabled();
     if (program && program->run(p, end)) return;
     while (p->master < end) {
         if (program && c->pc == program->idle && program->run(p, end)) return;
@@ -355,26 +354,12 @@ static void run_until(Pce *p, uint64_t end)
         c->irq_pending = lines & (uint8_t)~p->irq_disable;
         bool irq = c->irq_pending && !(c->p & HU_FLAG_I);
         if (p->at_entry && !irq && p->on_entry) p->on_entry(p, p->on_entry_ctx);
-        if (native && !irq && !(c->p & HU_FLAG_T)) {
-            const RecompChunk *k = recomp_lookup(c);
-            if (k) {
-                int mult = c->high_speed ? 3 : 12;
-                int budget = (int)((end - p->master + (uint64_t)mult - 1) / (uint64_t)mult);
-                int n = recomp_run(p, k, budget);
-                if (n >= 0) {
-                    advance(p, n * mult);
-                    p->at_entry = true;
-                    continue;
-                }
-            }
-        }
-        if (p->at_entry && !irq) recomp_note_miss(c);
         if (irq) p->irq_taken[(c->irq_pending & HU_TIRQ) ? 2 : (c->irq_pending & HU_IRQ1) ? 1 : 0]++;
         if (p->on_step) p->on_step(p, p->on_step_ctx);
         const uint8_t *pg = c->page_ptr[c->mpr[c->pc >> 13]];
         uint8_t op = pg ? pg[c->pc & 0x1FFF] : 0xEA;
         int n = hu_step(c);
-        recomp_note_interp(n);
+        pce_cpu_steps++;
         p->at_entry = irq || creates_entry(op);
         advance(p, n * (c->high_speed ? 3 : 12));
     }

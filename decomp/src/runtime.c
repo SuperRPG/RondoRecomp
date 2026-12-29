@@ -142,13 +142,28 @@ static void run_until(u16 done)
         if (original_step) original_step();
         u16 was = c->pc;
         hu_step(c);
+        pce_cpu_steps++;
         if (c->pc == was) idle();
     }
+}
+
+void (*would_wait)(void);
+UnknownCode unknown_code[UNKNOWN_KEPT];
+static void note_unknown(u16 at)
+{
+    UnknownCode *u = unknown_code, *end = u + UNKNOWN_KEPT;
+    u8 bank = G->cpu.mpr[at >> 13];
+    while (u < end && u->times != 0 && !(u->bank == bank && u->at == at)) u++;
+    if (u == end) return;
+    u->bank = bank;
+    u->at = at;
+    u->times++;
 }
 
 /* an interrupt's code at `at`, which ends in RTI */
 Regs run_interrupt(u16 at, Regs r)
 {
+    if (would_wait) note_unknown(at);
     HuC6280 *c = &G->cpu;
     u8 s = c->s, p = c->p;
     u16 pc = c->pc;
@@ -189,8 +204,6 @@ Regs run_the_rest(u16 at, Regs r, int below, bool interrupt)
     return r;
 }
 
-void (*would_wait)(void);
-
 /* Where the game waits for an interrupt to change something. Here that is always the screen's end. */
 void idle(void)
 {
@@ -211,6 +224,7 @@ void idle(void)
 
 Regs run_original(u16 at, Regs r)
 {
+    note_unknown(at);
     HuC6280 *c = &G->cpu;
     u8 s = c->s;
     uint16_t pc = c->pc;

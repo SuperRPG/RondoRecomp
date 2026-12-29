@@ -15,6 +15,7 @@
 #include "util/coroutine.h"
 #include "system/system.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -24,6 +25,7 @@ enum { BETWEEN = 137, IN_A_SPLIT = 106, BLANK_COMES = 60, BLANK_GOES = 193, SPLI
 
 bool decomp_slows;
 void (*decomp_took)(int function, long accesses, long transfers);
+void (*decomp_takes_over)(Pce *p);
 void (*decomp_frame)(Pce *p, bool starts);
 void (*decomp_enters)(int function);
 
@@ -265,6 +267,14 @@ __attribute__((no_instrument_function)) void __cyg_profile_func_exit(void *code,
 }
 #endif
 
+void decomp_unknown(char *out, size_t n)
+{
+    size_t used = 0;
+    snprintf(out, n, "none");
+    for (const UnknownCode *u = unknown_code; u < unknown_code + UNKNOWN_KEPT && u->times != 0 && used < n; u++)
+        used += snprintf(out + used, n - used, "%s%02X:%04X x%u", u == unknown_code ? "" : ", ", u->bank, u->at, u->times);
+}
+
 /* ---- for the machine (pce.h: PceProgram) ---- */
 
 static bool from_the_start;
@@ -324,7 +334,10 @@ static bool run(Pce *p, uint64_t end)
         stack = coroutine_new(whole_game);
         if (!stack) return false;
         if (from_the_start) pce_state_keep(p);           /* (a state from before the game waits for the first time starts it) */
-        else if (decomp_frame) decomp_frame(p, false);        /* (the CPU has done that one) */
+        else {
+            if (decomp_takes_over) decomp_takes_over(p);
+            if (decomp_frame) decomp_frame(p, false);        /* (the CPU has done that one) */
+        }
     }
     if (p->master >= end) return true;
     until = end;

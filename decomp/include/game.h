@@ -102,6 +102,10 @@ extern int idles, idles_enough;
 Regs call_regs(u16 at, Regs r);
 /* the original code there, on the interpreter */
 Regs run_original(u16 at, Regs r);
+/* Where it has been called: code that no function here is */
+typedef struct { u8 bank; u16 at; unsigned times; } UnknownCode;
+enum { UNKNOWN_KEPT = 16 };
+extern UnknownCode unknown_code[UNKNOWN_KEPT];
 /* a table of routines or other addresses: the n-th; and one to go to, which the original does through $2000 */
 QUICK u16 nth(u16 table, u8 n) { return rd16(table + (u8)(n << 1)); }
 QUICK u16 go(u16 at)

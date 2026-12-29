@@ -256,11 +256,11 @@ static void load_rescue(void)
 static void player_changes(void)
 {
     plays_now(player_asked);
-    player_asked = NO_PLAYER;
     stage_from_start();
     stage_goes_on();
     driver.paused = 0;
     set_mode(PLAY);
+    player_asked = NO_PLAYER;
 }
 
 void mode_play(void)

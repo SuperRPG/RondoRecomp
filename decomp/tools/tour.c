@@ -20,7 +20,6 @@
 #include "level.h"
 #include "pce/state.h"
 #include "port.h"
-#include "recomp/recomp.h"
 #include "util/png.h"
 #include "widescreen.h"
 
@@ -266,7 +265,6 @@ int main(int argc, char **argv)
     if (!f || fread(head, 4, 2, f) != 2 || fread(state, 1, pce_state_packed_size(), f) != pce_state_packed_size()) { fprintf(stderr, "%s: can't read\n", argv[2]); return 1; }
     fclose(f);
     pce_state_unpack(state);
-    recomp_set_enabled(false);
     f = fopen(argv[3], "rb");
     fseek(f, 12, SEEK_SET);
     fseek(f, (long)rd32(f), SEEK_CUR);

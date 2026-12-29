@@ -106,6 +106,7 @@ typedef struct {
     void (*forget)(void);        /* the machine is another: what was under way is dropped */
 } PceProgram;
 void pce_set_program(const PceProgram *program);
+extern uint64_t pce_cpu_steps;       /* instructions the CPU has run since the start */
 /* for it: the clock goes on; an interrupt is due (HU_IRQ1, HU_TIRQ); and one is taken: where its code is, 0: nowhere */
 void pce_time_passes(Pce *p, int master);
 uint8_t pce_interrupts_due(const Pce *p);

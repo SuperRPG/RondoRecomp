@@ -6,7 +6,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "recomp/recomp.h"
 
 #define STATE_MAGIC "RRSTATE"
 #define STATE_FORMAT 1
@@ -155,8 +154,6 @@ void pce_state_restore(Pce *p, const uint8_t *in)
     p->on_step_ctx = keep.on_step_ctx;
     p->on_entry = keep.on_entry;
     p->on_entry_ctx = keep.on_entry_ctx;
-    /* memory changed behind the recompiler's back: its code checks must be redone */
-    recomp_invalidate();
     pce_restored(p);
     if (pce_at_blank(p)) {
         p->pad = ((const Pce *)in)->pad;

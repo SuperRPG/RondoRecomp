@@ -33,7 +33,6 @@
 #include "music.h"
 #include "pce/pce.h"
 #include "pce/state.h"
-#include "recomp/recomp.h"
 #include "settings.h"
 #include "showcase.h"
 #include "theme.h"
@@ -316,11 +315,10 @@ static void building_sprites(int slot) { subpix_sprites_come(&pce, slot); }
 /* The picture's width, before every frame: play (widescreen.h), and the menus and scenes (wide.h) */
 static void widen(void)
 {
-    bool ready = wide_out(&wide, &pce);      /* (a state from before 1.6 may still be in what was put into the game then) */
-    ViewOptions o = {.side = ready ? wide.want : 0, .keep_centered = !wide.edges, .walls_black = !wide.room_sides,
+    ViewOptions o = {.side = wide.want, .keep_centered = !wide.edges, .walls_black = !wide.room_sides,
                      .open_arenas = wide.open_arenas, .near_spawns = wide.near_spawns};
     view_frame(&pce, &o);
-    if (ready) wide_screens(&wide, &pce);
+    wide_screens(&wide, &pce);
 }
 
 /* A frame of the game. While rewinding (`live` false) the moves only draw: the frame shown is
@@ -335,7 +333,7 @@ static void run_frame_as(bool live)
     /* (the easter egg needs widescreen: its fight is made for the wider picture) */
     if (live) secret_frame(&pce, !ach_hardcore() && wide.want > 0);
     widen();
-    subpix_frame(&pce, smooth_on);
+    subpix_frame(smooth_on);
     prompt_before_frame(&prompt, &pce);
     moves_before_frame(&moves, &pce, &move_opts, live);
     symphony_frame(&pce, symphony_ready, live && run_held);
@@ -411,6 +409,7 @@ static bool start_game(Session *ss, const char *disc_arg, char *err, int err_len
     view_start();
     symphony_start();
     pce_set_program(&decomp_program);        /* the game: decomp/ */
+    decomp_takes_over = wide_undo;
     if (!pce_init(&pce, disc, err, err_len) || !pce_boot(&pce, err, err_len)) return false;
     snprintf(ss->disc, sizeof ss->disc, "%s", disc);
     int language = disc_language(disc);
@@ -476,7 +475,7 @@ static void start_screen_info(Menu *m, const Session *ss, const Settings *set, c
     bool have = disc_for(o, set, main_disc, other, sizeof other);
     snprintf(m->info[0], sizeof m->info[0], "%s  -  %s %s", ss->language == LANG_JA ? "Japanese original" : "English patch",
              o == LANG_JA ? "Japanese original" : "English patch", have ? "also installed" : "not installed");
-    snprintf(m->info[1], sizeof m->info[1], "%s", recomp_build_id);
+    snprintf(m->info[1], sizeof m->info[1], "Version " RONDO_VERSION);
 }
 
 /* Start screen: RondoRecomp Setup (next to rondo.exe) adds a disc or rebuilds. On Windows it
@@ -918,7 +917,7 @@ int main(int argc, char **argv)
     }
 
     char title[256];
-    snprintf(title, sizeof title, "Rondo Recomp (%s)", recomp_build_id);
+    snprintf(title, sizeof title, "Rondo Recomp " RONDO_VERSION);
     SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
     if (set.fullscreen && !test_mode && !showcase) flags |= SDL_WINDOW_FULLSCREEN;
     if (test_mode || showcase) flags |= SDL_WINDOW_NOT_FOCUSABLE;   /* never takes the keyboard from the player */
@@ -994,16 +993,6 @@ int main(int argc, char **argv)
     }
     set.language = ss.language;
     if (sync_wanted && show_start) rondo_sync_start(pref_dir, "Rondo Recomp " RONDO_VERSION, sync_log);
-    /* entry points that run on the interpreter are kept next to rondo.exe; running Setup with
-     * --rebuild recompiles them too */
-    char misses_path[1024] = "";
-    {
-        const char *base = SDL_GetBasePath();
-        if (base) {
-            snprintf(misses_path, sizeof misses_path, "%smisses.txt", base);
-            recomp_load_misses(misses_path);
-        }
-    }
 
     SDL_AudioSpec spec = {SDL_AUDIO_S16, 2, AUDIO_RATE};
     SDL_AudioStream *audio = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, NULL, NULL);
@@ -2158,8 +2147,7 @@ int main(int argc, char **argv)
     flush_bram(&ss);
     recomp_saves_finish();   /* save sync: a save that changed goes up (a few seconds at most) */
     if (!test_mode) settings_save(&set, settings_path);
-    if (misses_path[0] && recomp_stats()->miss_entries) recomp_write_misses(misses_path);
-    /* rondo.log next to the executable: what ran natively this session */
+    /* rondo.log next to the executable */
     {
         const char *base = SDL_GetBasePath();
         char log_path[1024];
@@ -2168,18 +2156,17 @@ int main(int argc, char **argv)
             snprintf(log_path, sizeof log_path, "%s%s", base, update_dir ? "rondo_update.log" : "rondo.log");
             FILE *lf = fopen(log_path, "w");
             if (lf) {
-                const RecompStats *rs = recomp_stats();
-                uint64_t tot = rs->native_cycles + rs->interp_cycles;
                 fputs(autotest_log, lf);
                 int vsync = 0;
                 SDL_GetRenderVSync(ren, &vsync);
                 fprintf(lf, "video: %s, vsync %s\n", SDL_GetRendererName(ren),
                         vsync == 1 ? "on" : vsync == SDL_RENDERER_VSYNC_ADAPTIVE ? "adaptive" : "off");
-                fprintf(lf, "build: %s\nframes: %llu\nrecompiled chunks: %d, entry points: %d\n"
-                            "CPU cycles native: %.2f%%\nchunk calls: %llu\nentry points without native code: %u\n",
-                        recomp_build_id, (unsigned long long)pce.frame, recomp_chunk_count, recomp_entry_count,
-                        tot ? 100.0 * (double)rs->native_cycles / (double)tot : 0.0,
-                        (unsigned long long)rs->calls, rs->miss_entries);
+                char unknown[400];
+                decomp_unknown(unknown, sizeof unknown);
+                fprintf(lf, "version: " RONDO_VERSION ", built " __DATE__ "\nframes: %llu\n"
+                            "instructions of the original's code run: %llu (older versions' save states end their frame with it)\n"
+                            "of code that isn't decompiled: %s\n",
+                        (unsigned long long)pce.frame, (unsigned long long)pce_cpu_steps, unknown);
                 fprintf(lf, "frames late (over 1.5 frame times apart): %llu of %llu (%.1f%%), worst %.1f ms\n",
                         (unsigned long long)pace_late, (unsigned long long)pace_frames,
                         pace_frames ? 100.0 * (double)pace_late / (double)pace_frames : 0.0, (double)pace_worst / 1e6);
