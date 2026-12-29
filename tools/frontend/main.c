@@ -98,6 +98,12 @@ static void draw_banner(SDL_Renderer *ren, const char *text, bool bottom_right)
 
 /* ---- the Discord status ------------------------------------------------------------- */
 
+static const char *player_name(const Pce *p)
+{
+    static const char *const names[] = {"Richter", "Maria", "Symphony's Richter"};
+    return names[symphony_who_plays(p)];
+}
+
 /* What the player's Discord profile says (discord.h): the start screen, the game's own
  * screens, or the stage and who is playing it ("Paused" while the menu is open over it).
  * Between areas, and on screens it doesn't know, it keeps what it said. */
@@ -118,7 +124,7 @@ static void discord_presence(const Pce *p, const Menu *m, bool on)
         state[0] = 0;
     } else if ((s == RONDO_PLAYING || s == RONDO_AREA_CHANGE) && game_stage(p, stage, sizeof stage)) {
         snprintf(details, sizeof details, "%s", stage);
-        snprintf(state, sizeof state, "Playing as %s", p->wram[RONDO_CHARACTER] == 1 ? "Maria" : "Richter");
+        snprintf(state, sizeof state, "Playing as %s", player_name(p));
     }
     bool paused = m->open && !menu_on_start_screen(m) && state[0];
     discord_set(on, details, paused ? "Paused" : state);
@@ -224,9 +230,9 @@ static bool symphony_from_disc(SDL_Window *win, SDL_Renderer *ren, const char *d
     }
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "Symphony's Richter",
                              "Select the .cue (or .chd) file of your Castlevania: Symphony of the Night disc image\n"
-                             "(PlayStation, the American version). Richter's pictures are read from it once and kept.", win);
+                             "(PlayStation, the American version, or Saturn). Richter's pictures are read from it once and kept.", win);
     for (;;) {
-        if (!pick_file(win, ren, "PlayStation disc image (*.cue, *.chd)", disc, sizeof disc)) return false;
+        if (!pick_file(win, ren, "Disc image (*.cue, *.chd)", disc, sizeof disc)) return false;
         if (symphony_read_disc(disc, file, why, why_len) && symphony_load(file)) return true;
         const SDL_MessageBoxButtonData buttons[] = {
             {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Choose another"},
@@ -252,7 +258,7 @@ static char music_dir[1100]; /* custom music's folder (music.h): the profile's m
 static TitlePrompt prompt;   /* the title's PUSH RUN BUTTON! as this PC's button (pad set per frame) */
 static Moves moves;          /* the Gameplay page's 8-way whip and limp whip (moves.h) */
 static MoveOptions move_opts;   /* this frame's: off in hardcore mode and the tests */
-static bool symphony_on;     /* Gameplay > Symphony's Richter (symphony.h), this frame */
+static bool symphony_ready;  /* Gameplay > Symphony's Richter (symphony.h): he can be chosen, this frame */
 static bool run_held;        /* ... and the Run control, which he has a run of his own for */
 static Wide wide;            /* 16:9 widescreen (wide.h): decided before every frame */
 static bool smooth_on;       /* Video > Smooth scrolling (subpix.h), as the menu last set it */
@@ -338,7 +344,7 @@ static void run_frame_as(bool live)
     subpix_frame(&pce, smooth_on);
     prompt_before_frame(&prompt, &pce);
     moves_before_frame(&moves, &pce, &move_opts, live);
-    symphony_frame(&pce, symphony_on, live && run_held);
+    symphony_frame(&pce, symphony_ready, live && run_held);
     pce_run_frame(&pce);
     pictures_after_frame(&pce);
     subpix_after_frame(&pce);
@@ -578,7 +584,7 @@ static void sync_tick(Menu *m, const Pce *p)
     char stage[32], where[64];
     uint8_t s = game_state(p);
     if ((s == RONDO_PLAYING || s == RONDO_AREA_CHANGE) && game_stage(p, stage, sizeof stage)) {
-        snprintf(where, sizeof where, "%s, %s", stage, p->wram[RONDO_CHARACTER] == 1 ? "Maria" : "Richter");
+        snprintf(where, sizeof where, "%s, %s", stage, player_name(p));
         if (strcmp(where, last_where)) {
             snprintf(last_where, sizeof last_where, "%s", where);
             rondo_sync_note(where);
@@ -1278,6 +1284,7 @@ int main(int argc, char **argv)
                     } else if (ach_hardcore()) {
                         snprintf(menu.status, sizeof menu.status, "Hardcore mode: loading a state is off.");
                     } else if (pce_state_load(&pce, path, ss.disc_id, err, sizeof err)) {
+                        symphony_state_loaded(&pce);
                         ach_load_progress(path);
                         if (have_rewind) rewind_reset(&rw, &pce);
                         watch_reset();
@@ -1478,6 +1485,7 @@ int main(int argc, char **argv)
                     } else if (ach_hardcore()) {
                         show_osd("Hardcore mode: loading a state is off");
                     } else if (pce_state_load(&pce, path, ss.disc_id, err, sizeof err)) {
+                        symphony_state_loaded(&pce);
                         ach_load_progress(path);
                         show_osd("State %d loaded", set.slot);
                         if (have_rewind) rewind_reset(&rw, &pce);
@@ -1522,7 +1530,7 @@ int main(int argc, char **argv)
         if (set.symphony && !symphony_loaded() && !test_mode) {       /* switched on for the first time */
             char why[256];
             set.symphony = symphony_from_disc(win, ren, pref_dir, why, sizeof why);
-            snprintf(menu.status, sizeof menu.status, "%s", set.symphony ? "Richter's pictures were read from your disc image."
+            snprintf(menu.status, sizeof menu.status, "%s", set.symphony ? "Symphony's Richter is at PLAYER SELECT and PLAYER CHANGE now."
                                                                          : "Symphony's Richter is off: it needs your disc image of that game.");
             SDL_Log("Symphony's Richter: %s", set.symphony ? "pictures read from the disc" : why[0] ? why : "no disc chosen");
             settings_save(&set, settings_path);
@@ -1560,7 +1568,7 @@ int main(int argc, char **argv)
         {   /* the decompiled game. Its hook for patches is always in: it has to know of them when it is
              * switched on */
             bool in_c = set.decompiled && !hardcore;
-            symphony_on = in_c && set.symphony && !test_mode;
+            symphony_ready = in_c && set.symphony && !test_mode;
             run_held = set.run && !test_mode && input_run_held(&in);
             pce_set_patch_hook(decomp_patched);
             pce_set_native(in_c ? decomp_call : NULL);
@@ -1619,6 +1627,7 @@ int main(int argc, char **argv)
                 } else if (f == 700 && !t_loaded) {
                     t_loaded = true;
                     bool ok = pce_state_load(&pce, path, ss.disc_id, err, sizeof err);
+                    if (ok) symphony_state_loaded(&pce);
                     if (ok) rewind_reset(&rw, &pce);
                     TLOG("autotest: load at frame 700: %s, now at frame %llu\n", ok ? "ok" : err, (unsigned long long)pce.frame);
                 }
@@ -1696,9 +1705,10 @@ int main(int argc, char **argv)
                 pad = pause_menu_pad(&pause_menu, &pce, pad, !test_mode && !features_dir);
                 pce.pad = pad;
                 bool tapped = set.run_double_tap && !test_mode && game_run_tapped(&gw, pad);
-                running = (run_held || tapped) && !hardcore && !symphony_on;
+                running = (run_held || tapped) && !hardcore && !symphony_plays(&pce);   /* (he runs by himself) */
                 run_frame();
                 pause_font_ok = pause_menu_draw(&pause_menu, &pce);
+                game_over_draw_name(&pce);
                 game_apply_cheats(&pce, &cheats, &gw);
                 if (pce_native() != decomp_call) hero_runs();
                 ach_frame();

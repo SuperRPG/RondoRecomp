@@ -15,6 +15,7 @@ typedef struct PauseMenu {
     int paused_frames;     /* frames the game has been paused */
     bool active;           /* the menu is up */
     int sel;               /* the chosen line (0 CONTINUE, the default) */
+    int who;               /* PLAYER CHANGE: who comes next (symphony.h), Left and Right choose where there are more; -1 not known yet */
     uint8_t prev;          /* the pad last frame (presses are new buttons) */
     bool want_exit;        /* SAVE & END chosen: the caller saves and leaves */
     int change;            /* PLAYER CHANGE under way: frames since the game was given it */
@@ -28,6 +29,10 @@ uint8_t pause_menu_pad(PauseMenu *m, Pce *p, uint8_t pad, bool live);
 /* After every frame: the menu drawn into the picture (p->vdc.fb). false when it is up but
  * the game's letters could not be read from the disc (the caller says it another way). */
 bool pause_menu_draw(PauseMenu *m, Pce *p);
+
+/* After every frame: on the game's own GAME OVER menu, at PLAYER CHANGE, who comes next, where Symphony's Richter can be
+ * chosen too. */
+void game_over_draw_name(Pce *p);
 
 /* The game is on its pause screen. */
 bool pause_menu_game_paused(const Pce *p);

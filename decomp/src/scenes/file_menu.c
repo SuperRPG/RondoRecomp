@@ -224,7 +224,7 @@ void second_page_put(void)
 {
     enum { PAGES = 0x9964, WITHOUT_MARIA = 0x12, WITH_MARIA };
     u8 item = rd(MAIN_ITEM), page = rd(PAGES + item);
-    if (page == 0) page = file_has_maria(file_start(item)) ? WITH_MARIA : WITHOUT_MARIA;
+    if (page == 0) page = file_has_choice(file_start(item)) ? WITH_MARIA : WITHOUT_MARIA;
     next_page_put(page);
 }
 
@@ -236,10 +236,11 @@ static void file_page_shows_people(u8 number)
     u8 player = rd(FILE_HERO - 1 + number), free = rd(FILE_MAIDENS + file_start(number));
     obj.param[HEROES] = player;
     obj.timer[HEROES] = player;
-    if (free & 1) obj.picture[HERO_NAME] = rd(HERO_NAMES + player);
+    if (file_has_choice(file_start(number))) obj.picture[HERO_NAME] = rd(HERO_NAMES + player);
     for (int n = 0; n < 4; n++) {
         if (!(free >> n & 1)) obj.picture[MAIDENS[n]] = 0;
     }
+    if (third_hero_ready) file_page_third_starts();
 }
 
 void second_page_filled(void)
@@ -266,10 +267,11 @@ void second_page_filled(void)
     }
     u8 figures = rd(FIGURES + item);
     bool shows_people = figures == 0;
-    if (shows_people) figures = file_has_maria(file_start(item)) ? WITH_MARIA : WITHOUT_MARIA;
+    if (shows_people) figures = file_has_choice(file_start(item)) ? WITH_MARIA : WITHOUT_MARIA;
     menu_puts_figures(figures);
     if (rd(NO_STAGE_SELECT)) obj.picture[STAGE_SELECT_SIGN] = 0;
     if (shows_people) file_page_shows_people(item);
+    else if (third_hero_ready) file_page_third_leaves();
     scroll_stands();
     menu_flames_move();
     menu_next_substep();

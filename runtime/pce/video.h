@@ -111,7 +111,11 @@ void vdc_more_sprite(int y, int x, uint16_t pattern, uint16_t attr);
  * fades, he flashes, turns to stone), so far is its own. A sprite of the game's with VDC_ATTR_RECOLORED has the
  * game's colors replaced in the same way. The console has no use for either bit. */
 enum { VDC_ATTR_PAINTED = 0x40, VDC_ATTR_RECOLORED = 0x20, VDC_PAINTED = 0x8000 };
-typedef struct VdcPainting { uint8_t w, h; const uint8_t *pixels; } VdcPainting;   /* a byte each, 0: nothing there */
+typedef struct VdcPainting {
+    uint8_t w, h;
+    bool plain;             /* its colors are those of its sprite's palette, like any sprite's */
+    const uint8_t *pixels;  /* a byte each, 0: nothing there */
+} VdcPainting;
 typedef struct VdcPaint {
     const VdcPainting *list;
     int n;

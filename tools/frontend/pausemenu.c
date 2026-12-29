@@ -1,10 +1,12 @@
 /* See pausemenu.h. */
 #include "pausemenu.h"
 
+#include <stdio.h>
 #include <string.h>
 
 #include "game.h"
 #include "pce/disc.h"
+#include "symphony.h"
 
 /* ---- the game's letters and heart, from the disc ------------------------------------- */
 
@@ -174,8 +176,10 @@ static void load(const Pce *p)
 #define CHANGE_CODE 0x1B00        /* bank $00 offset ($FB00) */
 #define CHANGE_DONE 0x1BF0        /* ... set to 1 by it once run ($FBF0) */
 #define STATE5_ENTRY 0x1118       /* bank $69 offset: state 5's entry (69:510E + 2 * 5) */
-static const uint8_t CHANGE[] = {
-    0xA5, 0x9F, 0x49, 0x01, 0x85, 0x9F,   /* LDA $9F / EOR #1 / STA $9F   the other character */
+enum { CHANGE_WHO = 1, CHANGE_NOTE = 5 };   /* its two values that aren't always the same */
+static uint8_t CHANGE[] = {
+    0xA9, 0x01, 0x85, 0x9F,               /* LDA #who / STA $9F           the other character ... */
+    0xA9, 0x00, 0x8D, 0x00, 0x00,         /* LDA #note / STA note         ... or is it Symphony's Richter */
     0xA5, 0x81, 0x10, 0x04,               /* LDA $81 / BPL +4             the stage's step ...  */
     0xA5, 0xA1, 0x29, 0x7F,               /* LDA $A1 / AND #$7F                                  */
     0x09, 0x40, 0x85, 0x81,               /* ORA #$40 / STA $81           ... from its start      */
@@ -192,11 +196,20 @@ static const uint8_t STATE5[2] = {0x65, 0x52};   /* $5265 */
 
 static bool maria_unlocked(const Pce *p) { return (p->wram[0x1F40] & 1) != 0; }
 
-/* the menu's lines: the GAME OVER screen's, PLAYER CHANGE with Maria unlocked */
-static int lines(const Pce *p) { return maria_unlocked(p) ? 3 : 2; }
+/* the menu's lines: the GAME OVER screen's, PLAYER CHANGE with Maria unlocked (or Symphony's Richter, symphony.h) */
+static int lines(const Pce *p) { return maria_unlocked(p) || symphony_can_be_chosen() ? 3 : 2; }
+
+/* who comes next, or before; never who plays */
+static int another(const Pce *p, int who, int way)
+{
+    int now = symphony_who_plays(p);
+    do who = symphony_next(who, maria_unlocked(p), way);
+    while (who == now);
+    return who;
+}
 
 /* put the change in (on) or take it out; false if the game's code is not as expected */
-static bool change_patch(Pce *p, bool on)
+static bool change_patch(Pce *p, bool on, int who)
 {
     uint8_t *z = p->page[0x00], *g = p->page[0x69];
     if (!z || !g) return false;
@@ -210,7 +223,11 @@ static bool change_patch(Pce *p, bool on)
     if (memcmp(e, STATE5, 2) || g[0x110B] != 0x7C || g[0x110C] != 0x0E || g[0x110D] != 0x51) return false;   /* (JMP ($510E,X) at 69:510B) */
     uint8_t *c = z + CHANGE_CODE;
     for (size_t i = 0; i < sizeof CHANGE; i++)
-        if (c[i] != 0x60 && c[i] != CHANGE[i]) return false;   /* (not our free space) */
+        if (c[i] != 0x60 && c[i] != CHANGE[i] && i != CHANGE_WHO && i != CHANGE_NOTE) return false;   /* (not our free space) */
+    uint16_t note = symphony_note(who, &CHANGE[CHANGE_NOTE]);
+    CHANGE[CHANGE_WHO] = who == 1;
+    CHANGE[CHANGE_NOTE + 2] = (uint8_t)note;
+    CHANGE[CHANGE_NOTE + 3] = (uint8_t)(note >> 8);
     pce_patch(p, 0x00, CHANGE_CODE, CHANGE, sizeof CHANGE);
     z[CHANGE_DONE] = 0;
     pce_patch(p, 0x69, STATE5_ENTRY, (uint8_t[2]){(uint8_t)(0xE000 + CHANGE_CODE), (uint8_t)((0xE000 + CHANGE_CODE) >> 8)}, 2);
@@ -228,7 +245,7 @@ uint8_t pause_menu_pad(PauseMenu *m, Pce *p, uint8_t pad, bool live)
     if (m->change) {
         uint8_t *z = p->page[0x00];
         if ((z && z[CHANGE_DONE] == 1) || ++m->change > 10) {
-            change_patch(p, false);
+            change_patch(p, false, 0);
             if (z) z[CHANGE_DONE] = 0x60;
             m->change = 0;
         } else {
@@ -239,6 +256,7 @@ uint8_t pause_menu_pad(PauseMenu *m, Pce *p, uint8_t pad, bool live)
         m->paused_frames = 0;
         m->active = false;
         m->sel = 0;
+        m->who = -1;
         m->prev = pad;
         return pad;
     }
@@ -254,11 +272,16 @@ uint8_t pause_menu_pad(PauseMenu *m, Pce *p, uint8_t pad, bool live)
     if (m->sel >= n) m->sel = 0;
     if (press & (PAD_DOWN | PAD_SELECT)) m->sel = (m->sel + 1) % n;
     if (press & PAD_UP) m->sel = (m->sel + n - 1) % n;
+    if (n == 3) {
+        if (m->who < 0 || m->who == symphony_who_plays(p)) m->who = another(p, symphony_who_plays(p), 1);
+        if (m->sel == 2 && press & PAD_RIGHT) m->who = another(p, m->who, 1);
+        if (m->sel == 2 && press & PAD_LEFT) m->who = another(p, m->who, -1);
+    }
     uint8_t out = (uint8_t)(pad & ~(PAD_UP | PAD_DOWN | PAD_LEFT | PAD_RIGHT | PAD_I | PAD_II | PAD_SELECT | PAD_RUN));
     if (press & (PAD_RUN | PAD_I)) {
         if (m->sel == 0) out |= PAD_RUN;   /* CONTINUE: the game's own end of its pause */
         else if (m->sel == 1) m->want_exit = true;
-        else if (change_patch(p, true)) {
+        else if (change_patch(p, true, m->who)) {
             m->change = 1;
             m->active = false;
         }
@@ -288,18 +311,46 @@ static void put(Pce *p, int x, int y, uint32_t c)
     d->fb[y * PCE_FB_MAX_W + fx] = c;
 }
 
+/* the letter that the names of those who play need besides, in the manner of the others, and which way there is
+ * another name */
+static const struct { char letter; const char *row[8]; } MORE_LETTERS[] = {
+    {'M', {" CC   C9", " CBA ABC", " BCCACCB", " C9CCB9A", " BA 9 AC", " CC   CB", " BB   BB", " AA   AA"}},
+    {'<', {"        ", "     C  ", "   CBC  ", " CB9BC  ", "   ABA  ", "     A  ", "        ", "        "}},
+    {'>', {"        ", "  C     ", "  CBC   ", "  CB9BC ", "  ABA   ", "  A     ", "        ", "        "}},
+};
+
 static void text(Pce *p, int x, int y, const char *s, const uint16_t *pal)
 {
     for (; *s; s++, x += 8) {
         const char *at = *s == ' ' ? NULL : strchr(LETTERS, *s);
-        if (!at) continue;
-        const uint16_t *t = &font[(7 + (int)(at - LETTERS)) * 16];
+        const uint16_t *t = at ? &font[(7 + (int)(at - LETTERS)) * 16] : NULL;
+        const char *const *drawn = NULL;
+        for (int n = 0; !t && n < (int)(sizeof MORE_LETTERS / sizeof *MORE_LETTERS); n++)
+            if (MORE_LETTERS[n].letter == *s) drawn = MORE_LETTERS[n].row;
         for (int yy = 0; yy < 8; yy++)
             for (int xx = 0; xx < 8; xx++) {
-                int c = tile_pixel(t, xx, yy);
+                int c = t ? tile_pixel(t, xx, yy) : !drawn || drawn[yy][xx] == ' ' ? 0 : drawn[yy][xx] <= '9' ? 9 : drawn[yy][xx] - 'A' + 10;
                 if (c >= 9 && c <= 12) put(p, x + xx, y + yy, argb(pal[c - 9]));
             }
     }
+}
+
+/* With Symphony's Richter to choose too, below PLAYER CHANGE: who comes next. The arrows: there is a choice. */
+static void put_name(Pce *p, int x, int y, int who)
+{
+    char s[16];
+    bool choice = another(p, who, 1) != who;
+    snprintf(s, sizeof s, choice ? "< %s >" : "  %s", SYMPHONY_NAMES[who]);
+    text(p, x, y, s, RED);
+}
+
+void game_over_draw_name(Pce *p)
+{
+    enum { X = 88, Y = 187 };             /* a line below that menu's third */
+    int who = symphony_at_game_over(p);
+    if (who < 0) return;
+    load(p);
+    if (font_state == 1) put_name(p, X, Y, who);
 }
 
 bool pause_menu_draw(PauseMenu *m, Pce *p)
@@ -311,11 +362,13 @@ bool pause_menu_draw(PauseMenu *m, Pce *p)
      * screen (16 px apart), the heart beside the chosen one */
     static const char *const LINES[3] = {"CONTINUE", "SAVE & END", "PLAYER CHANGE"};
     int n = lines(p);
-    int w = n == 3 ? 160 : 128, h = 16 * n + 16, x0 = (256 - w) / 2, y0 = 112 - h / 2;
+    bool names = n == 3 && symphony_can_be_chosen() && m->who >= 0;
+    int w = n == 3 ? 160 : 128, h = 16 * (n + names) + 16, x0 = (256 - w) / 2, y0 = 112 - h / 2;
     for (int y = y0; y < y0 + h; y++)
         for (int x = x0; x < x0 + w; x++) put(p, x, y, 0xFF000000u);
     int tx = x0 + 34, ty = y0 + 12;
     for (int i = 0; i < n; i++) text(p, tx, ty + i * 16, LINES[i], i == m->sel ? RED : WHITE);
+    if (names && m->sel == 2) put_name(p, tx, ty + n * 16, m->who);
     if (heart_state == 1) {
         int hx = tx - 22, hy = ty + m->sel * 16 - 7;   /* (its drawn rows 7-14 on the line's 0-7) */
         for (int y = 0; y < 16; y++)

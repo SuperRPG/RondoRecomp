@@ -43,11 +43,33 @@ extern bool (*hero_does)(void);
  * is moved next. */
 extern void (*hero_did)(void);
 
+/* A third hero to choose beside Richter and Maria: that Richter from the other game. For the game he is its own, and
+ * game.character is 0 for him too; that it is he who plays is noted beside it. */
+extern bool third_hero_ready;                          /* the port has him, and he can be chosen */
+enum { PLAYS_RICHTER, PLAYS_MARIA, PLAYS_THIRD, PLAYERS };
+#define third_hero VIEW_RAM[VIEW_THIRD]                /* 1: he plays */
+#define player_wanted VIEW_RAM[VIEW_THIRD + 1]         /* GAME OVER's PLAYER CHANGE: who comes next */
+u8 who_plays(void);                                    /* scenes/third_hero.c */
+void plays_now(u8 player);
+u8 next_player(u8 player, bool maria, int way);
+/* Pictures of the port's own as objects have them: with this sheet, obj.picture is the number. `look`: as above. */
+enum { PORT_SHEET = 0x7F };
+extern bool (*port_picture)(u8 picture, bool left, HeroLook *look);
+/* What he looks like on a file's page, so many frames after he has been chosen; -1: he isn't. And his name's plate there:
+ * straight, and tilted away and towards us as it turns over. */
+extern u8 (*third_hero_stands)(int frames);
+enum { THIRD_PLATE = 0xF0, THIRD_PLATE_LEAVES, THIRD_PLATE_COMES };
+/* That page has Richter and Maria as one object, which a third one takes the light from: is it that object, and the palette
+ * one of its pieces has then. False: it isn't shown (Maria hasn't been freed). */
+bool file_page_has_pair(u8 x);
+bool file_page_shows_piece(u8 usual, u8 *palette);
+
 /* What the wide picture has to remember goes with the save states: work RAM the game leaves alone. */
 #define VIEW_RAM (&ram[0x0600])
 enum {                                                 /* whose they are */
     VIEW_REACH = 0,                                    /* objects/spawn.c */
     VIEW_HITS = 0x10,                                  /* objects/hits.c */
+    VIEW_THIRD = 0x2C,                                 /* who plays: above */
     VIEW_ROOM = 0x30,                                  /* tools/frontend/widescreen.c */
     VIEW_LAYERS = 0x50,                                /* level/layers.c */
     VIEW_WAITING = 0x70,                               /* objects/spawn.c */

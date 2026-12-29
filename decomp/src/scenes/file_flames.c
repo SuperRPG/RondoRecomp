@@ -133,7 +133,7 @@ void menu_item_up_or_down(u8 items)
             if (--item == before) item = after - 1;
         }
         menu_flames_go_to(item);
-    } while ((item == OTHER_HERO && !file_has_maria(file_starts())) || (item == STAGE_SELECT && rd(NO_STAGE_SELECT)));
+    } while ((item == OTHER_HERO && !file_has_choice(file_starts())) || (item == STAGE_SELECT && rd(NO_STAGE_SELECT)));
 }
 
 /* ---- the rings around a letter ---- */

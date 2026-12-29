@@ -48,7 +48,9 @@ set(FRONTEND_SOURCES
   tools/frontend/level.c
   tools/frontend/changes.c
   tools/frontend/symphony.c
+  tools/frontend/symphony_disc.c
   tools/frontend/symphony_moves.c
+  tools/frontend/symphony_page.c
   tools/frontend/titleart.c
   tools/frontend/subpix.c
   tools/frontend/subtitles.c

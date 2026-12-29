@@ -207,7 +207,7 @@ void tactics_choose(void)
                 }
                 buy(n);
             }
-            game.character = n == MARIAS;
+            plays_now(n == MARIAS ? PLAYS_MARIA : PLAYS_RICHTER);
             game.stage = rd(BOSS_STAGES + n);
             game.wants |= 0x10;                           /* a recording plays, and then the menu is back */
             play_sound(SOUND_CHOSEN);

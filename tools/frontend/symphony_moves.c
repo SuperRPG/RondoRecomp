@@ -915,11 +915,12 @@ static const u8 STANDS_FOR[0x7B] = {
 };
 enum { CRASHES = 0x69, CRASHES_TOO = 0x6B };                 /* these the game has 8 pixels lower */
 
+enum { DEMO = 3, PLAY = 5, OVER = 7 };                        /* game.mode; before DEMO the logo and the title */
 static bool is_richter(void)
 {
-    enum { PLAY = 5, DEMO = 3, OVER = 7 };
     return (game.mode == PLAY || game.mode == DEMO || game.mode == OVER) && game.character == 0 && game.hero_loaded == 0;
 }
+static bool is_he(void) { return third_hero != 0 && is_richter(); }
 
 /* He leaves shadows behind. */
 static bool leaves_shadows(void)
@@ -972,7 +973,7 @@ static void shadows(u8 picture)
 
 static bool looks(u8 x, HeroLook *look)
 {
-    if (!is_richter() || (x != HERO && x < WEAPONS_END)) return false;
+    if (!is_he() || (x != HERO && x < WEAPONS_END)) return false;
     bool in_move = x == HERO && mine();
     u8 his = obj.picture[x], picture = in_move ? me.picture : his < sizeof STANDS_FOR ? STANDS_FOR[his] : 0;
     const SymphonyPicture *p = symphony_picture(picture);
@@ -988,15 +989,102 @@ static bool looks(u8 x, HeroLook *look)
 
 void symphony_moves_go_with_states(void) { pce_add_state_extra(&me, sizeof me); }
 
-void symphony_moves_on(Pce *p, bool is_on, bool run)
+/* ---- among those to choose from ---- */
+
+const char *const SYMPHONY_NAMES[3] = {"RICHTER", "MARIA", "SYMPHONY"};
+
+static void at_work_on(const Pce *p)
 {
-    on = is_on;
+    G = (Pce *)p;
+    ram = G->wram;
+}
+
+/* a picture of the port's on a file's page: one of his, or a plate */
+static bool on_page(u8 picture, bool left, HeroLook *look)
+{
+    look->picture = picture;
+    if (picture >= THIRD_PLATE) {
+        look->x = -32;
+        look->y = -7;
+        return picture < THIRD_PLATE + SYMPHONY_PLATES;
+    }
+    const SymphonyPicture *p = symphony_picture(picture);
+    if (!p) return false;
+    look->x = picture_x(p, left);
+    look->y = p->y;
+    return true;
+}
+
+/* He can no longer be chosen, and a file's page has him: it is this game's Richter there. */
+static void leaves_page(void)
+{
+    enum { FILE_MENU = 4, MENU_BANK = 0x6A, FILE_HERO = 0x1DE0, IN_FRONT = 0x1F, BEHIND = 0x3F, PAIR = 0x33, PLATE = 0x34, FIGURES = 4, SAYS_RICHTER = 0x38, RICHTER_WAITS = 0x23 };
+    if (game.mode != FILE_MENU || (obj.sheet[IN_FRONT] != PORT_SHEET && obj.sheet[BEHIND] != PORT_SHEET && obj.sheet[PLATE] != PORT_SHEET)) return;
+    obj.sheet[IN_FRONT] = obj.picture[IN_FRONT] = 0;
+    obj.sheet[BEHIND] = obj.picture[BEHIND] = 0;
+    obj.x[PAIR] = obj.x[PLATE];
+    obj.x_page[PAIR] = obj.x_page[PLATE];
+    if (obj.v1[PAIR]) {                                      /* the two were dark (third_hero.c): he was the chosen one */
+        obj.v1[PAIR] = 0;
+        obj.picture[PAIR] = RICHTER_WAITS;
+        obj.param[PAIR] = obj.timer[PAIR] = PLAYS_RICHTER;
+        obj.anim_wait[PAIR] = obj.anim_at[PAIR] = 0;
+    }
+    if (obj.sheet[PLATE] == PORT_SHEET) {
+        obj.sheet[PLATE] = FIGURES;
+        obj.picture[PLATE] = SAYS_RICHTER;
+        obj.palette[PLATE] = 0;
+    }
+    u8 *menu = G->page[MENU_BANK];
+    for (int file = 0; menu && file < 3; file++)
+        if (menu[FILE_HERO + file] == PLAYS_THIRD) menu[FILE_HERO + file] = PLAYS_RICHTER;
+}
+
+bool symphony_can_be_chosen(void) { return third_hero_ready; }
+
+int symphony_who_plays(const Pce *p)
+{
+    at_work_on(p);
+    return who_plays();
+}
+
+bool symphony_plays(const Pce *p) { return symphony_who_plays(p) == PLAYS_THIRD; }
+
+int symphony_next(int player, bool maria, int way) { return next_player((u8)player, maria, way); }
+
+int symphony_at_game_over(const Pce *p)
+{
+    enum { MENU_WORKS = 5, PLAYER_CHANGE = 2 };
+    at_work_on(p);
+    return third_hero_ready && game.mode == OVER && game.phase == MENU_WORKS && game.choice == PLAYER_CHANGE && player_wanted < PLAYERS ? player_wanted : -1;
+}
+
+uint16_t symphony_note(int player, uint8_t *value)
+{
+    *value = player == PLAYS_THIRD;
+    return (uint16_t)(0x2000 + (&third_hero - ram));
+}
+
+void symphony_state_loaded(Pce *p)
+{
+    at_work_on(p);
+    if (third_hero_ready && is_richter() && mine()) third_hero = 1;
+}
+
+/* ---- */
+
+void symphony_moves_on(Pce *p, bool ready, bool run)
+{
+    at_work_on(p);
+    third_hero_ready = ready;
+    third_hero_stands = ready ? symphony_stands : NULL;
+    port_picture = ready ? on_page : NULL;
+    if (game.mode <= DEMO) third_hero = 0;                   /* the title, and the recordings it plays, are for the others */
+    on = ready && third_hero != 0;
     run_held = run;
     hero_looks = on ? looks : NULL;
     hero_does = on ? moves : NULL;
-    if (on) return;
-    /* off, or a state from a time when it was on */
-    G = p;
-    ram = p->wram;
-    if (is_richter() && obj.act[HERO] >= MINE && obj.state[HERO] <= FALLS) gives_back();
+    if (!ready) leaves_page();
+    /* another one, or a state from a time when it was he */
+    if (!on && is_richter() && obj.act[HERO] >= MINE && obj.state[HERO] <= FALLS) gives_back();
 }

@@ -15,6 +15,7 @@ enum {
 
 static bool table_full;                              /* what follows goes to the port's own list */
 bool (*hero_looks)(u8 x, HeroLook *look);
+bool (*port_picture)(u8 picture, bool left, HeroLook *look);
 
 /* What is fixed to the screen's sides goes to the picture's: how far to the right. (Its pieces are marked with a
  * bit the video chip has no use for: shown past the room's walls too.) */
@@ -101,9 +102,9 @@ void sprites_build(void)
         }
 }
 
-/* The hero as another one (view.h): his picture is one entry. True when the table is full. */
+/* The hero as another one (view.h), or a picture of the port's own: one entry. True when the table is full. */
 enum { HERO_SHEET = 0, WHIP_COLORS = 1 };                            /* a piece's palette: it is the whip's */
-static bool puts_hero(u8 slot, const HeroLook *look, u8 as, int at_x, int at_y)
+static bool puts_port_picture(u8 slot, const HeroLook *look, u8 as, int at_x, int at_y)
 {
     u16 pattern = VDC_PAINTED | look->picture, attr = VDC_ATTR_PAINTED | as | (obj.left[slot] ? 0x0800 : 0);
     int y = at_y + look->y, x = at_x + look->x;
@@ -139,7 +140,14 @@ bool object_puts_sprites(u8 x)
     arg[4] = obj.behind[x];
     tmp[0xE] = obj.palette[x];
     tmp[0xF] = tmp[0xE] & 0x0F;
-    u8 type = obj.sheet[x] << 1, picture = obj.picture[x];
+    HeroLook look = {0};
+    u8 sheet = obj.sheet[x];
+    if (sheet == PORT_SHEET) {
+        if (!port_picture || !port_picture(obj.picture[x], tmp[0xD] != 0, &look)) return false;
+        return puts_port_picture(x, &look, 0x80 | tmp[0xF], at_x, at_y);
+    }
+    bool of_a_pair = third_hero_ready && file_page_has_pair(x);
+    u8 type = sheet << 1, picture = obj.picture[x];
     tmp[0] = rd(PICTURES + type);
     tmp[1] = rd(PICTURES + 1 + type);
     if (picture >> 7) tmp[1]++;
@@ -149,17 +157,18 @@ bool object_puts_sprites(u8 x)
     negative = (s8)arg[6] < 0;
     if (arg[6] == 0) return negative;
     if (++arg[0] == 0) arg[1]++;
-    HeroLook look = {0};
     bool as_another = hero_looks && obj.sheet[x] == HERO_SHEET && hero_looks(x, &look);
     if (as_another && look.picture) {
         u8 first = rd(PTR(arg[0]) + 4) & 0x80;
         u8 as = (first | (tmp[0xE] & (OVERRIDE | ADD) ? tmp[0xF] : 0)) ^ (arg[4] & 0x80);
-        if (puts_hero(x, &look, as, at_x, at_y)) return true;
+        if (puts_port_picture(x, &look, as, at_x, at_y)) return true;
     }
     do {
         u16 piece = PTR(arg[0]);
         bool body = as_another && (rd(piece + 4) & 0x0F) != WHIP_COLORS;
         if (body && look.picture) goto next_piece;
+        u8 palette;
+        if (of_a_pair && !file_page_shows_piece(rd(piece + 4) & 0x0F, &palette)) goto next_piece;
         tmp[0] = rd(piece);
         int py = (s8)rd(piece + 1) + at_y;
         tmp[7] = py;
@@ -176,6 +185,7 @@ bool object_puts_sprites(u8 x)
             if (px >= rd(LEAST_X + wide) - left && px < RIGHT_OF_SCREEN + right) {
                 tmp[3] = rd(piece + 3);
                 u8 rest = rd(piece + 4);
+                if (of_a_pair) rest = (rest & 0xF0) | palette;
                 tmp[2] = (rest & 0x70) >> 4;
                 tmp[1] = (tmp[0xE] & OVERRIDE ? (rest & 0x80) | tmp[0xF] : tmp[0xE] & ADD ? (rest + tmp[0xF]) & 0x8F : rest & 0x8F) ^ (arg[4] & 0x80);
                 if (to_the_sides) tmp[1] |= TO_THE_SIDES;

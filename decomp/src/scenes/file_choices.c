@@ -206,11 +206,11 @@ static u8 stage_of_file(void)
 static void file_starts_game(void)
 {
     u8 player = rd(FILE_HERO + game.file);
-    if (player != 0 && rd(FILE_STAGE + game.file) == 0) {
+    if (player == PLAYS_MARIA && rd(FILE_STAGE + game.file) == 0) {
         play_sound(SOUND_REFUSED);
         return;
     }
-    game.character = player;
+    plays_now(player);
     game.stage = stage_of_file();
     u16 started = FILE_STARTED + file_starts();
     if (rd(started) == 0) {
@@ -223,10 +223,12 @@ static void file_starts_game(void)
 static void other_hero(void)
 {
     enum { HEROES = 0x33, HERO_NAME = 0x34, NAME_TURNS = 2 };
-    u8 player = rd(FILE_HERO + game.file) ^ 1;
+    u8 before = rd(FILE_HERO + game.file), player = next_player(before, file_has_maria(file_starts()), 1);
     wr(FILE_HERO + game.file, player);
+    if (third_hero_ready) file_page_changes_hero(before, player);
+    if (player == PLAYS_THIRD) return;
     obj.param[HEROES] = player;
-    obj.timer[HERO_NAME] = NAME_TURNS;
+    if (before != PLAYS_THIRD) obj.timer[HERO_NAME] = NAME_TURNS;
 }
 
 /* Now and then one of the maidens looks the other way. */

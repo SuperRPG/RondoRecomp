@@ -294,7 +294,7 @@ static const struct { const char *label, *help; } HELP[] = {
     {"Decompiled code", "On: the game runs on the port's own source code. Off: on the original's, and widescreen ends at 16:9."},
     {"Limp whip", "Keep Attack held after a whip: it hangs from Richter's hand and the d-pad swings it."},
     {"Sticky stairs", "Jumping onto stairs lands on them without holding Up."},
-    {"Symphony's Richter", "Richter with his looks and moves from Symphony of the Night. It asks for your disc image of it once."},
+    {"Symphony's Richter", "A third hero at PLAYER SELECT and PLAYER CHANGE: Richter from Symphony of the Night. Asks once for your disc of it."},
     {"Run", "Hold the Run control (LB / S unless changed) to run, as in Symphony of the Night."},
     {"Double tap to run", "Tap left or right, then press it again and hold it: Richter and Maria run until you let go."},
     {"Discord status", "Your Discord profile shows the stage you're in (the Discord app must be running)."},
