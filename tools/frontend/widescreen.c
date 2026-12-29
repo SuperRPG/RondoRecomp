@@ -15,6 +15,7 @@ enum {
     CAMERA_LOW = 0x1E08, CAMERA_HIGH = 0x1E10, CAMERA_PAGE = 0x1E96,
     CAMERA_Y_PAGE = 0x1E8E, GRID = 0x1D00,
     KINDS = 0x0750, STATES = 0x07A8, FRAMES = 0x0A68,        /* what each object is, does, and the sprites it is drawn with */
+    WAITS = 0x0F90,                  /* frames until it does anything */
     OBJECTS = 0x58, BOSS = 0x10,
     LEFTMOST_PAGE = 0x1EBE, RIGHTMOST_PAGE = 0x1EC6, RIGHTMOST_LOW = 0x1EC7,         /* where the camera may go */
     PLAYING = 5, IN_ROOM = 1, LEAVING = 3,       /* the state; its substate: the picture scrolls on through a door */
@@ -117,9 +118,12 @@ typedef struct {
     uint8_t area, room, page;
     int from, to;
     uint8_t quiet[3], quiet_from;    /* objects that go, and the boss's state (slot $10) from which on */
+    uint8_t asleep;                  /* objects that do nothing until it is over: the level needs them after that */
 } Arena;
 static const Arena ARENAS[] = {
-    {0x14, 0, 3, 0, WORLD, {0x34, 0x35, 0x36}, 0},   /* Stage 3's skull; without the bats, that the 4:3 fight never sees */
+    /* Stage 3's skull; without the bats and the mudmen, that the 4:3 fight never sees. (What sends the mudmen sleeps:
+     * the one of the mud ahead is there already.) */
+    {0x14, 0, 3, 0, WORLD, {0x34, 0x36}, 0, 0x35},
     {0x0E, 0, 2, 0, 0x300},                          /* Stage 1's wyvern: the ground ends there */
     {0x10, 1, 3, 0, WORLD},                          /* the port's own (secret.c) */
     /* Dracula, first and once more: his throne room and the hall, up to its steps; the hall's candles
@@ -141,7 +145,8 @@ static const Arena *arena_here(const uint8_t *r, int lo, int hi)
 
 static void remove_quiet(const Arena *a)
 {
-    uint8_t *kind = machine->wram + KINDS, *frame = machine->wram + FRAMES;
+    uint8_t *kind = machine->wram + KINDS, *frame = machine->wram + FRAMES, *wait = machine->wram + WAITS;
+    for (int i = BOSS; i < OBJECTS; i++) if (a->asleep && kind[i] == a->asleep) wait[i] = 2;
     if (machine->wram[STATES + BOSS] < a->quiet_from) return;
     for (int i = BOSS; i < OBJECTS; i++)
         for (size_t k = 0; k < sizeof a->quiet && a->quiet[k]; k++)
