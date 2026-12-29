@@ -184,6 +184,28 @@ Nyquist). `rondo_headless --music DIR` plays them in a `--wav` recording.
   byte for byte; rewinding N frames lands exactly on the recorded state.
 - `rondo.exe --autotest` saves, loads and rewinds by itself and logs the result to rondo.log.
 
+## The log (`tools/frontend/log.c`)
+
+Each start of the game writes a file of its own, `logs/RondoRecomp_<date>_<time>.log` in the profile folder, and the newest
+10 are kept. Everything that goes to stderr is in it, each line with the clock time and the seconds since the start: a
+thread of its own reads it from a pipe, writes the player's home folder as `%USERPROFILE%` or `~`, and writes to the file at
+once. What stderr was before (a console, a launcher) gets the same lines. At 10 MB only errors and the end are still written.
+
+- At the start: `[version]` (with the commit: `tools/build_info.cmake`), how it was started and where from, `[pc]`,
+  `[settings]` (those that aren't as they come), `[gpu]`, `[display]`, `[disc]` (which one, and what its tracks are), `[audio]`.
+- During play: `[state]` whenever the player is somewhere else (the stage, the area, who is playing; the game's own numbers
+  after it: mode `$30`/`$31`, step `$81`, area `$A2`, the camera), `[settings]`, `[display]`, `[input]` (controllers) when
+  they change, `[notice]` and `[menu]` (what the game told the player), `[music]`, `[perf]` every 30 s, `[slow]` for each
+  frame over 100 ms with where its time went. F9 writes a `[mark]` with the place.
+- `[stall]`: a second thread sees when no frame came for 250 ms, and writes what the main thread was at (on Windows, its calls).
+- At the end: `exit:` and why. A log without it is of a game that crashed or was stopped.
+- `[crash]`: the exception or signal, the place in the game, and the calls as module + offset. The package scripts keep each
+  release's programs with their symbols in `dist/symbols`: `nm -n` on them says which function an offset is in (on Windows,
+  after adding the image base, `$140000000`).
+
+`RONDO_TEST_CRASH=<frame>` and `RONDO_TEST_STALL=<frame>` make a test run crash or stand still inside the game's code. The test
+runs write their results to `rondo.log` next to the game besides.
+
 ## Windowed frontend (`tools/frontend`, needs SDL3)
 
 ```sh
@@ -272,12 +294,12 @@ the ground to the 1/8 px; the sky at 3/8 speed glides at 4/8 px a frame instead 
 scrolling is unchanged (whole pixels). The compositor takes about 0.3 ms a frame (340 x 225,
 k 8). The window is high-DPI aware, so fullscreen renders at the display's
 native resolution (e.g. 3840x2160). Frames are paced at 59.83 Hz by the frame timer
-(`rondo.log` counts frames that came over 1.5 frame times after the last, `frames late`,
+(the log counts frames that came over 1.5 frame times after the last, `late`,
 for telling the game's pacing from a recorder's). VSync
 (on by default; `set_vsync`, `SDL_SetRenderVSync` 1, adaptive if that is refused) shows each
 on the screen's refresh, so it never tears; the timer still sets the pace, so on a 60 Hz
 screen about one frame in 350 is shown twice. Test runs turn it off to run uncapped.
-`rondo.log` records the renderer and whether VSync is on.
+The log has the renderer and whether VSync is on.
 
 The decompiled game (`decomp/`, `decomp/src/runtime.c`) is a program with a stack of its own (`runtime/util/coroutine.c`).
 `pce_run_frame` lets it go on until it has used the time of a line or waits for the next screen; the interrupts are
@@ -288,7 +310,7 @@ memory, measured), so busy scenes slow down where they did; Reduce slowdown leav
 
 A save state is made where the program rests, between frames, and is the same memory as ever. Older versions' states may be
 in the middle of a frame: the interpreter runs the original's code to that frame's end, and the C goes on from there.
-`rondo.log` has the number of instructions it ran, and code it met that isn't decompiled (none so far).
+The log ends with the number of instructions it ran, and code it met that isn't decompiled (none so far).
 
 Widescreen on the decompiled game (`widescreen.c`, `level.c`, `decomp/include/view.h`). Each
 time the game has moved its camera, `widescreen.c` works out which part of the room the
@@ -628,7 +650,7 @@ and "Playing as Richter / Maria" ("Paused" while the menu is open). A change goe
 most every 5 s (Discord takes 5 in 20 s); the elapsed time counts from the game's start.
 Turning it off clears it at once; closing the game clears it too. Test runs never start it.
 The picture is the application's Rich Presence art asset `icon`; `RONDO_DISCORD_APP_ID`
-names another application. `rondo.log` ends with how it went (`discord: shown on Discord
+names another application. The log ends with how it went (`[discord] shown on Discord
 (last: Stage 5 | Playing as Maria)`, `the Discord app isn't running on this computer`, ...).
 
 Start screen (`menu.c` page `PAGE_START`, the in-game menu's root swapped for one with Play

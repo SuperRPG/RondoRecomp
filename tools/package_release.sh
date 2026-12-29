@@ -18,7 +18,8 @@ cmake --build "$B"
 OUT=$DIST/RondoRecomp
 ZIP=$DIST/RondoRecomp-$VER-windows-x64.zip
 rm -rf "$OUT" "$ZIP"
-mkdir -p "$OUT/sdk"
+mkdir -p "$OUT/sdk" "$DIST/symbols"
+cp "$B/rondo.exe" "$DIST/symbols/rondo-$VER-windows-x64.exe"   # with its symbols, for the crash reports (docs/runtime.md, "The log")
 cp "$B/rondo.exe" "$B/RondoRecomp Setup.exe" "$B/rondo_setup.exe" "$B/SDL3.dll" "$B/libiconv-2.dll" "$OUT/"
 strip "$OUT/rondo.exe" "$OUT/RondoRecomp Setup.exe" "$OUT/rondo_setup.exe"
 # nothing from the toolchain but SDL3 and what it needs, and no path of this PC's in the programs

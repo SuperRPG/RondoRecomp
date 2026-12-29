@@ -477,6 +477,19 @@ for its .cue (or .chd) file once and remembers it. The Japanese story text uses 
 kanji font, which RondoRecomp supplies (Shinonome, a public-domain bitmap font), so no
 System Card image is needed.
 
+If something goes wrong
+-----------------------
+Report it at https://github.com/gminustwo/RondoRecomp/issues (New issue, Bug report), and
+attach the log of the session where it happened. Every start of the game writes a new log,
+RondoRecomp_<date>_<time>.log, and the newest 10 are kept: starting the game again does not
+overwrite the one you need, so pick the one from the time of the problem. They are in
+  Windows:           %APPDATA%\RondoRecomp\RondoRecomp\logs
+  Linux, Steam Deck: ~/.local/share/RondoRecomp/RondoRecomp/logs
+  macOS:             ~/Library/Application Support/RondoRecomp/RondoRecomp/logs
+  portable mode:     user/logs, next to the game (the AppImage, the app)
+F9 marks the moment in the log. Your home folder and your RetroAchievements name are not
+written there.
+
 Repair
 ------
 "Repair" in Setup's window checks the installed disc again, puts the game's program in
@@ -500,7 +513,7 @@ rondo_setup.exe --portable on|off         portable mode on or off, as Setup's ch
 
 Status
 ------
-Work in progress. Music, sound effects and voices all play.
+The whole game plays, from the logo to the credits, with either disc.
 
 RondoRecomp is under the MIT License: see LICENSE.txt.
 Third-party software: see THIRD_PARTY.txt.

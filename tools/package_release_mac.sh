@@ -62,6 +62,8 @@ APP=$P/RondoRecomp.app
 C=$APP/Contents
 mkdir -p "$C/MacOS" "$C/Frameworks" "$C/Resources"
 install -m 755 "$L/cmake/rondo" "$L/cmake/rondo_setup" "$L/cmake/RondoRecomp Setup" "$C/MacOS/"
+mkdir -p dist/symbols
+cp "$L/cmake/rondo" "dist/symbols/rondo-$VER-macos-arm64"   # with its symbols, for the crash reports (docs/runtime.md, "The log")
 strip -x "$C/MacOS/rondo" "$C/MacOS/rondo_setup" "$C/MacOS/RondoRecomp Setup"
 install -m 644 "$DEPS/lib/libSDL3.0.dylib" "$C/Frameworks/"
 # what versions up to 1.6, which built the game on the player's PC, want to see in an update
