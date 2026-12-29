@@ -20,6 +20,8 @@ def write_sums(name, lines):
     """of TIME lines: function, then the six sums"""
     sums = defaultdict(lambda: [0.0] * 6)
     for q in lines:
+        if q[0][0] == "-":                # (BETWEEN and SPLIT: for port.c)
+            continue
         sums[q[0]] = [a + float(b) for a, b in zip(sums[q[0]], q[1:])]
     (WORK / name).write_text("".join(f + "".join(f"\t{v:.0f}" for v in s) + "\n" for f, s in sorted(sums.items())), newline="\n")
     print(len(sums), "functions' times in", WORK / name)

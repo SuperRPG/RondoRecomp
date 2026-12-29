@@ -26,7 +26,7 @@ LIFTED = WORK / "gen" / "lifted"
 EXE = WORK / "bin" / "check.exe"
 RUNTIME = """runtime/cpu/huc6280.c runtime/cpu/huc6280_info.c runtime/pce/pce.c runtime/pce/video.c runtime/pce/disc.c runtime/pce/chd.c
     runtime/pce/discid.c runtime/pce/bios_hle.c runtime/pce/kanji_font.c runtime/pce/bram.c runtime/pce/sound.c runtime/pce/state.c
-    runtime/recomp/dispatch.c runtime/recomp/recomp_none.c runtime/util/png.c third_party/lzma/LzmaDec.c decomp/src/runtime.c""".split()
+    runtime/recomp/dispatch.c runtime/recomp/recomp_none.c runtime/util/png.c runtime/util/coroutine.c third_party/lzma/LzmaDec.c decomp/src/runtime.c""".split()
 
 
 def build(why=False, tool="check"):
@@ -50,7 +50,7 @@ def build(why=False, tool="check"):
             todo.append((f, o))
 
     def compile_one(q):
-        r = subprocess.run([CC, *flags, *(["-finstrument-functions"] if why and (q[0].parent == LIFTED or "src" in q[0].parts and q[0].name != "runtime.c") else []), "-c", str(q[0]), "-o", str(q[1])], cwd=ROOT, capture_output=True, text=True)
+        r = subprocess.run([CC, *flags, *(["-finstrument-functions"] if (why or tool != "check") and (q[0].parent == LIFTED or "src" in q[0].parts and q[0].name not in ("runtime.c", "port.c")) else []), "-c", str(q[0]), "-o", str(q[1])], cwd=ROOT, capture_output=True, text=True)
         return q[0].name, r.returncode, r.stderr
     with ThreadPoolExecutor(JOBS) as pool:
         bad = [r for r in pool.map(compile_one, sorted(todo, key=lambda q: -q[0].stat().st_size)) if r[1]]

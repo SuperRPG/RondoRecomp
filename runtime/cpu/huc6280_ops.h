@@ -13,7 +13,7 @@
 #include "huc6280.h"
 
 #if defined(__GNUC__) || defined(__clang__)
-#define HU_INLINE static inline __attribute__((always_inline))
+#define HU_INLINE static inline __attribute__((always_inline, no_instrument_function))
 #else
 #define HU_INLINE static inline
 #endif

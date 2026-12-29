@@ -6,7 +6,6 @@
  * 2. hits while playing are undone, before and after a stage's end
  * 3. hearts spent on sub-weapons come back
  * 4. the save file: the System Card's checksum (its name and data), 1.5.1's saves still read
- * 5. Maria's freeze (game_fixes): the calls sent to the landing's sound, other code left alone
  */
 #include <stdio.h>
 #include <string.h>
@@ -149,26 +148,10 @@ int main(void)
         CHECK(bram_write(&pce, (const uint8_t *)"BIG FILE    ", in, 0x7FF, 0) == 1, "a file with no room is not refused as the card does");
     }
 
-    /* 5. */
-    {
-        static const uint8_t loop[20] = {0xA9, 0x02, 0x8D, 0x30, 0x2E, 0x20, 0xF7, 0xB5, 0x80, 0xD4,
-                                         0xA9, 0x02, 0x8D, 0x30, 0x2E, 0x20, 0xF7, 0xB5, 0x80, 0xCA};
-        uint8_t *c = pce.superram + (0x6D - 0x68) * 0x2000 + 0x15F7;
-        pce.page[0x6D] = c - 0x15F7;
-        memcpy(c, loop, sizeof loop);
-        game_fixes(&pce);
-        int a = c[6] | c[7] << 8, b = c[16] | c[17] << 8;
-        CHECK(a == 0xB601 - 0x2C && b == a, "the calls go to %04X and %04X", a, b);
-        memcpy(c, loop, sizeof loop);
-        c[8] = 0x60;                        /* (other code there) */
-        game_fixes(&pce);
-        CHECK(c[6] == 0xF7 && c[7] == 0xB5, "other code was changed");
-    }
-
     if (failures) {
         printf("%d check(s) failed\n", failures);
         return 1;
     }
-    printf("cheats, save file, fixes: all checks passed\n");
+    printf("cheats, save file: all checks passed\n");
     return 0;
 }

@@ -101,6 +101,10 @@ static u8 picture_set_up(void)
  * next picture. */
 static void frame_works(void)
 {
+    if (port_sound >= 0 && !(game.sound_busy & 0x80)) {
+        play_sound(port_sound);
+        port_sound = -1;
+    }
     u8 y = picture_set_up();
     set_window(4, EFFECTS);
     set_window(5, EFFECTS_DATA);

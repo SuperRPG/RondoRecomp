@@ -329,6 +329,7 @@ static u16 cell_at(int x, int y) { return level_cell(machine, x >> 3, y >> 3); }
 
 void view_tell_sprites(void (*come)(int slot)) { sprites_come = come; }
 void view_tell_hero(void (*did)(void)) { hero_did = did; }
+void view_play_sound(int id) { port_sound = id; }
 
 int view_extent(double window_aspect, double picture_aspect)
 {
@@ -347,7 +348,6 @@ void view_start(void)
     pce_add_state_extra(&door_camera_now, sizeof door_camera_now);
     pce_add_state_extra(&view, sizeof view);
     pce_add_state_extra(rounds, sizeof rounds);
-    pce_timing_goes_with_states();
     vdc_sprites_go_with_states();
 }
 

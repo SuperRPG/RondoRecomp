@@ -41,6 +41,7 @@ add_library(pce STATIC
   runtime/pce/sound.c
   runtime/pce/state.c
   runtime/recomp/dispatch.c
+  runtime/util/coroutine.c
   runtime/util/png.c)
 target_include_directories(pce PUBLIC runtime)
 target_link_libraries(pce PUBLIC hucpu lzmacore)
@@ -85,6 +86,10 @@ add_library(decomp STATIC decomp/port/bindings.c ${RONDO_DECOMP_SOURCES} tools/f
   tools/frontend/symphony_page.c tools/frontend/symphony_disc.c)
 target_include_directories(decomp PUBLIC runtime decomp/include decomp/port)
 target_compile_options(decomp PRIVATE -O2 -w)
+# (port.c is told of the game's functions, for their time)
+set(RONDO_GAME_SOURCES ${RONDO_DECOMP_SOURCES})
+list(FILTER RONDO_GAME_SOURCES EXCLUDE REGEX "decomp/src/(port|runtime)\\.c$")
+set_source_files_properties(${RONDO_GAME_SOURCES} PROPERTIES COMPILE_OPTIONS "-finstrument-functions$<$<C_COMPILER_ID:GNU>:;-fno-ipa-icf>")
 target_link_libraries(decomp PUBLIC pce)
 target_link_libraries(rondo_headless PRIVATE decomp)
 
@@ -244,4 +249,4 @@ target_link_libraries(chd_test PRIVATE pce)
 # needs the disc: build/state_test <game.cue>
 add_executable(state_test tests/state_test.c runtime/recomp/recomp_none.c)
 target_include_directories(state_test PRIVATE tools)
-target_link_libraries(state_test PRIVATE pce)
+target_link_libraries(state_test PRIVATE decomp)

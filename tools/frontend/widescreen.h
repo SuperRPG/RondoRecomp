@@ -25,6 +25,9 @@ void view_tell_sprites(void (*come)(int slot));
 /* Run is told when the hero has done his part of the frame (view.h, hero_did). */
 void view_tell_hero(void (*did)(void));
 
+/* The game plays one of its sounds in the next frame. */
+void view_play_sound(int id);
+
 /* Is the game in play, or its last picture of it still up (GAME OVER over it): what view_frame shows wide? */
 bool view_in_play(const Pce *p);
 

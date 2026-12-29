@@ -195,7 +195,7 @@ int main(int argc, char **argv)
     bool log_bios = false, log_all = false;
     const char *bios_reset = NULL, *wav_path = NULL, *seeds_path = NULL, *misses_path = NULL;
     int verify = 0;
-    bool no_native = false, use_script = false, mute_cd = false;
+    bool no_native = false, use_script = false, mute_cd = false, in_c = false;
     Press presses[64];
     int n_press = 0;
     bool pause_menu_on = false;
@@ -272,8 +272,8 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--verify") && i + 1 < argc) verify = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--no-native")) no_native = true;
         else if (!strcmp(argv[i], "--decomp")) {   /* the decompiled game (decomp/) */
-            pce_set_native(decomp_call);
-            pce_set_patch_hook(decomp_patched);
+            in_c = true;
+            pce_set_program(&decomp_program);
             view_tell_sprites(building_sprites);
         }
         else if (!strcmp(argv[i], "--slowdown")) decomp_slows = true;   /* the C takes the original's time */
@@ -539,9 +539,8 @@ int main(int argc, char **argv)
         if (replay) pce.pad = replay_pad();
         if (secret_on) secret_frame(&pce, wide > 0);   /* (it needs widescreen, as in the game) */
         if (wide_off_at && f == wide_off_at) { wd.want = 0; wide_off(&wd, &pce); }
-        game_fixes(&pce);
         ViewOptions vo = {.keep_centered = !wide_edges, .walls_black = no_room_sides, .open_arenas = !no_open_arenas, .near_spawns = near_spawns};
-        if (pce_native() == decomp_call && wide_out(&wd, &pce)) {   /* (as the port: main.c, widen) */
+        if (in_c && wide_out(&wd, &pce)) {   /* (as the port: main.c, widen) */
             vo.side = wd.want = wide_off_at && f >= wide_off_at ? 0 : wide;
             view_frame(&pce, &vo);
             wide_screens(&wd, &pce);
@@ -555,7 +554,7 @@ int main(int argc, char **argv)
             last_shift = wd.shift;
         }
         moves_before_frame(&moves, &pce, &move_opts, true);
-        symphony_frame(&pce, symphony != NULL && pce_native() == decomp_call, run_held);
+        symphony_frame(&pce, symphony != NULL && in_c, run_held);
         running = run_taps && game_run_tapped(&gw, pce.pad);
         for (int i = 0; i < n_run; i++) running |= f >= run_at[i][0] && f < run_at[i][0] + run_at[i][1];
         view_tell_hero(hero_runs);
@@ -587,7 +586,7 @@ int main(int argc, char **argv)
         moves_after_frame(&moves, &pce, &move_opts, true);
         if (secret_on) secret_after_frame(&pce);
         game_apply_cheats(&pce, &cheats, &gw);
-        if (pce_native() != decomp_call) hero_runs();
+        if (!in_c) hero_runs();
         if (tell_pictures) {
             static int last = -1;
             int now = pictures_now(&pce);

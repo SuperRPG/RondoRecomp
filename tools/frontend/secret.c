@@ -8,6 +8,7 @@
 #include "pce/disc.h"
 #include "pce/sound.h"
 #include "pce/video.h"
+#include "widescreen.h"
 
 /* work RAM (offsets in bank $F8) */
 #define W_EVENT 0x38        /* an object's request to the main loop: 3 leaves the room */
@@ -403,31 +404,9 @@ static void orbs_step(Pce *p);
 static void grave_step(Pce *p);
 static void grave_reset(void);
 
-/* A sound effect of the game's own, played by its sound driver: before a frame, the CPU is
- * sent through a few bytes in free work RAM ($29E0) that ask for it as the game does (LDA #id,
- * JSR $401B: 69:4393, the driver's request) and return to where it was (its PC pushed as a
- * JSR would). Only while the game's usual banks are in (work RAM at $2000, bank $69 at $4000,
- * $401B a JMP), the driver not busy ($34 bit 7), and the CPU not in work RAM or the top of
- * bank 0. (Sound sets are the stage's: the id is the current stage's.) */
-#define SFX_TRAMP 0x09E0   /* work RAM offset ($29E0) */
-static int sfx_want = -1;
-static void sfx_request(int id) { sfx_want = id; }
-static void sfx_inject(Pce *p)
-{
-    if (sfx_want < 0) return;
-    HuC6280 *c = &p->cpu;
-    if (c->mpr[1] != 0xF8 || c->mpr[2] != 0x69 || pce_read8(p, 0x401B) != 0x4C || (p->wram[0x34] & 0x80)) return;
-    if ((c->pc >= 0x2000 && c->pc < 0x4000) || (c->pc >= 0xFA00 && c->mpr[7] == 0x00)) return;
-    static const uint8_t T[14] = {0x08, 0x48, 0xDA, 0x5A, 0xA9, 0x00, 0x20, 0x1B, 0x40, 0x7A, 0xFA, 0x68, 0x28, 0x60};
-    memcpy(&p->wram[SFX_TRAMP], T, sizeof T);
-    p->wram[SFX_TRAMP + 5] = (uint8_t)sfx_want;
-    uint16_t ret = (uint16_t)(c->pc - 1);
-    p->wram[0x100 + c->s] = (uint8_t)(ret >> 8), c->s--;
-    p->wram[0x100 + c->s] = (uint8_t)ret, c->s--;
-    c->pc = 0x2000 + SFX_TRAMP;
-    c->page_gen[0xF8]++;
-    sfx_want = -1;
-}
+/* A sound effect of the game's own, played by its sound driver. (Sound sets are the stage's: the id is the current
+ * stage's.) */
+static void sfx_request(int id) { view_play_sound(id); }
 
 void secret_frame(Pce *p, bool on)
 {
@@ -472,7 +451,6 @@ void secret_frame(Pce *p, bool on)
     if (in_hidden(p)) {
         fight_frame(p);
         scene_hits(p);
-        sfx_inject(p);
         s.open = true;   /* (it is open on this side, and stays open behind) */
         s.anim = T_OPEN;
         door_show(p, s.anim);

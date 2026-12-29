@@ -7,6 +7,9 @@
 enum { ZEROS = 0x4003 };
 static inline void clear_ram(u16 from, u16 bytes) { tai(ZEROS, from, bytes); }
 
+/* boot.c: what runs before all else. It doesn't come back. */
+void boot_program(void);
+
 /* The windows for code and data are of 8 KB: 4 is $8000, 5 $A000, 6 $C000. The banks are counted from game.first_bank.
  * The resident code is always at $4000-$7FFF (windows 2 and 3); what a mode of the game brings along is in window 4. */
 enum {

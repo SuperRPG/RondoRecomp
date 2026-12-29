@@ -1,131 +1,80 @@
-/* The decompiled code in the place of the original's, where the running machine comes to it. */
+/* The decompiled game as the program of the running machine.
+ *
+ * The console's program never ends. It waits, and the interrupts come in the middle of whatever it does: the picture's
+ * end, in which the whole game runs, and the splits while a picture is drawn, in the midst of the game's work. So the C
+ * has a stack of its own (runtime/util/coroutine.h). Where the original would have been busy for a time, or waited, the
+ * C leaves it for the machine, which draws its next line; when the time is over, or an interrupt is due, the C goes on.
+ *
+ * How long the original was busy is known for each function by itself (config/time.tsv). One that never waits does its
+ * work at once, with all that it calls, and then its time passes. The few that may wait, and the splits, take a little
+ * for each time they go to memory, and it has passed before they say anything to the hardware: there it matters in
+ * which line they do. */
+#include "pce/state.h"
 #include "port.h"
-#include "game.h"
 #include "objects.h"
-#include "recomp/recomp.h"
+#include "util/coroutine.h"
+#include "system/system.h"
 
-#include <setjmp.h>
-#include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
 
-/* What has to run on the machine now: functions the host has changed (pce_patch), and all that
- * call those by name, for a call in C would pass the change by. */
-static u8 *kept_back, *changed, *was_whole;
-
-static void settle(void)
-{
-    for (int f = 0; f < n_functions; f++) kept_back[f] = changed[f];
-    for (bool more = true; more;) {
-        more = false;
-        for (int f = 0; f < n_functions; f++)
-            for (int k = functions[f].calls; !kept_back[f] && k < functions[f + 1].calls; k++)
-                if (kept_back[calls[k]]) kept_back[f] = more = 1;
-    }
-    stays = kept_back;
-}
-
-static void start(void)
-{
-    kept_back = calloc((size_t)n_functions, 1);
-    changed = calloc((size_t)n_functions, 1);
-    was_whole = calloc((size_t)n_places, 1);
-    settle();
-}
-
-static bool is_whole(const Pce *p, const Place *k)
-{
-    const u8 *page = p->page[k->bank];
-    uint64_t h = 0xCBF29CE484222325ull;
-    if (!page) return false;
-    for (int s = 0; s < k->n_spans; s++) {
-        const Span *q = &spans[k->spans + s];
-        for (int i = 0; i < q->len; i++) {
-            u16 a = (u16)(k->pc + q->off + i);
-            if (a >> 13 != k->pc >> 13) return false;
-            h = (h ^ page[a & 0x1FFF]) * 0x100000001B3ull;
-        }
-    }
-    return h == k->hash;
-}
-
-static bool touches(const Place *k, int off, int len)
-{
-    for (int s = 0; s < k->n_spans; s++) {
-        const Span *q = &spans[k->spans + s];
-        int from = (k->pc + q->off) & 0x1FFF;
-        if (from < off + len && off < from + q->len) return true;
-    }
-    return false;
-}
-
-void decomp_patched(Pce *p, int bank, int off, int len, bool after)
-{
-    if (!stays) start();
-    if (bank < 0) {
-        places_changed();
-        return;
-    }
-    bool any = false;
-    for (int i = 0; i < n_places; i++) {
-        const Place *k = &places[i];
-        if (k->bank != bank || !touches(k, off, len)) continue;
-        bool whole = is_whole(p, k);
-        if (!after) was_whole[i] = whole;
-        else if (whole != was_whole[i]) {
-            changed[k->function] = !whole;
-            any = true;
-        }
-    }
-    if (any) settle();
-}
+/* tools/lockstep.c --times: 16ths of a cycle for each time in those, and in a split; cycles for an interrupt, before its C
+ * begins and after it */
+enum { BETWEEN = 137, IN_A_SPLIT = 106, BLANK_COMES = 60, BLANK_GOES = 193, SPLIT_COMES = 48, SPLIT_GOES = 80 };
 
 bool decomp_slows;
 void (*decomp_took)(int function, long accesses, long transfers);
+void (*decomp_frame)(Pce *p, bool starts);
+void (*decomp_enters)(int function);
 
-/* ---- the objects' loop ----
- *
- * What some objects do may wait for the next screen: they turn it off, to load. The loop over them (objects/update.c) is
- * run in C all the same, and so is their work, for that is rare. When one does get to a wait, the machine is put back
- * to how it was before that object's work and does it itself; then the C goes on with the next object. */
-enum { LOOP = 0xA000, WORK = 0xA313, BACK = 0xA115, NONE = 0xFF };       /* the original's: the loop, one's work, after it */
-static jmp_buf waited;
-static u8 left_to_machine;
+static Coroutine *stack;
+static bool running;                 /* what runs is the C, not the machine or the host */
+static bool waiting;                 /* the C only waits for an interrupt */
+static uint64_t until;               /* the master clock when it has to leave its stack */
+static int depth;                    /* the interrupts under way */
+static uint32_t interrupts;          /* that there have been */
 
-/* the machine before the work of an object that may wait, without the picture (the biggest part, and not the code's) */
-enum { PICTURE = offsetof(Pce, vdc.fb), PAST_PICTURE = offsetof(Pce, vdc.fb_w), DISC = offsetof(Pce, disc), PAST_DISC = offsetof(Pce, page) };
-static struct { u8 *machine, slot; long accesses, took, card, transfer; } before = {.slot = NONE};
+/* What is under way: an interrupt has its own. */
+static struct {
+    const Function *at_once;         /* the function that does its work at once. NULL: what is done now takes its time */
+    int calls;                       /* under way in that */
+    bool split;                      /* it is a split's interrupt */
+} now;
 
-static void copy(u8 *to, const u8 *from)
+/* ---- the clock ---- */
+
+static void set_now(const Function *at_once)
 {
-    memcpy(to, from, PICTURE);
-    memcpy(to + PAST_PICTURE, from + PAST_PICTURE, DISC - PAST_PICTURE);
-    memcpy(to + PAST_DISC, from + PAST_DISC, sizeof(Pce) - PAST_DISC);
+    now.at_once = at_once;
+    in_time = !at_once;
 }
 
-static void keep(u8 slot)
+static void leave(void)
 {
-    if (!before.machine) before.machine = malloc(sizeof(Pce));
-    copy(before.machine, (const u8 *)G);
-    before.slot = slot;
-    before.accesses = accesses;
-    before.took = objects_took;
-    before.card = card_cycles;
-    before.transfer = transfer_cycles;
+    running = false;
+    coroutine_leave();
+    running = true;
 }
 
-static void put_back(void)
+static void interrupt(void);
+
+static void pass(long cycles)
 {
-    copy((u8 *)G, before.machine);
-    accesses = before.accesses;
-    objects_took = before.took;
-    card_cycles = before.card;
-    transfer_cycles = before.transfer;
-    places_changed();
-    recomp_invalidate();
+    for (;;) {
+        while (G->master >= until) leave();
+        if (pce_interrupts_due(G)) {
+            interrupt();
+            continue;
+        }
+        if (cycles <= 0) return;
+        long rest = (long)((until - G->master + 2) / 3);
+        if (rest > cycles) rest = cycles;
+        cycles -= rest;
+        pce_time_passes(G, (int)rest * 3);
+    }
 }
 
-static void give_up(void) { longjmp(waited, 1); }
+static void count_anew(void) { card_cycles = accesses = transfer_cycles = objects_took = 0; }
 
 /* what the original took for it, but for block transfers and the System Card */
 static long time_of(const Function *f)
@@ -134,33 +83,84 @@ static long time_of(const Function *f)
     return cycles > 0 ? cycles : 0;
 }
 
-/* What the original does at WORK: goes to the code for the object's kind. False: that is for the machine to do. */
-static bool works_in_c(u8 x, Regs *r)
+/* (game.h) The time for what has been done since it was called last. */
+void time_goes_on(void)
 {
-    static const u8 START[] = {0xBD, 0x50, 0x27}, TABLE[] = {0x0A, 0xA8, 0xB9};          /* its kind; the table by it */
-    const u8 *code = G->cpu.page_ptr[G->cpu.mpr[WORK >> 13]] + (WORK & 0x1FFF), *table = NULL;
-    if (x == left_to_machine || memcmp(code, START, sizeof START)) return false;
-    for (int i = 3; i < 10 && !table; i++)
-        if (!memcmp(code + i, TABLE, sizeof TABLE)) table = code + i + 3;
-    if (!table) return false;
-    u8 number = ram[0x0750 + x] - 1, y = (u8)(number << 1);
-    u16 at = (u16)((table[0] | table[1] << 8) + y);
-    ram[0] = hu_rd(&G->cpu, at);
-    ram[1] = hu_rd(&G->cpu, (u16)(at + 1));
-    const Place *k = place_at(ram[0] | ram[1] << 8);
-    if (!k || !k->run || stays[k->function] || functions[k->function].flags & FN_RTI) return false;
-    const Function *f = &functions[k->function];
-    if (f->below) return false;                  /* (it ends the loop too) */
-    if (f->flags & FN_WAITS && before.slot == NONE) keep(x);
-    long until_now = accesses, transfers = transfer_cycles;
-    accesses = 0;
-    *r = (Regs){.a = ram[1], .x = x, .y = y, .c = number >> 7};
-    k->run(r);
-    objects_took += time_of(f);
-    if (decomp_took) decomp_took(k->function, accesses, transfer_cycles - transfers);
-    accesses = until_now;
-    return true;
+    long cycles = card_cycles;
+    if (decomp_took && !now.at_once) decomp_took(now.split ? DECOMP_SPLIT : DECOMP_BETWEEN, accesses, transfer_cycles + card_cycles);
+    if (now.split) cycles += transfer_cycles + accesses * IN_A_SPLIT / 16;
+    else if (decomp_slows) cycles += transfer_cycles + objects_took + accesses * (now.at_once ? now.at_once->per_access : BETWEEN) / 16;
+    count_anew();
+    pass(cycles);
 }
+
+/* ---- the interrupts ---- */
+
+enum { MAIN_LOOP = 0x4174 };             /* where the original waits for them, and nothing is under way */
+
+/* (game.h: idle) */
+static void wait(void)
+{
+    vdc_set_map_hook(NULL);          /* (an object that waits makes a new room, and what it draws from now on is that) */
+    time_goes_on();
+    if (depth == 0) G->cpu.pc = MAIN_LOOP;   /* (as a state shows the machine: to the CPU, too, it is one to go on from) */
+    for (uint32_t before = interrupts; interrupts == before;) {
+        waiting = true;
+        while (G->master >= until) leave();
+        waiting = false;
+        if (pce_interrupts_due(G)) interrupt();
+        else pce_time_passes(G, (int)(until - G->master));
+    }
+}
+
+static void interrupt(void)
+{
+    enum { ITS_VIDEO = 2, ITS_TIMER = 4 };               /* own_interrupts: whose the game sees to itself, not the System Card */
+    HuC6280 *c = &G->cpu;
+    const u8 s = c->s, flags = c->p;
+    const typeof(now) before = now;
+    const long counts[] = {card_cycles, accesses, transfer_cycles, objects_took};
+    bool (*const works)(u8, Regs *) = object_works;
+    const bool timer = pce_interrupts_due(G) & HU_TIRQ, blank = !timer && G->vdc.status & VDC_ST_VD;
+    const bool frame = blank && own_interrupts & ITS_VIDEO && game.busy == 0;
+
+    depth++;
+    interrupts++;
+    G->irq_taken[timer ? 2 : 1]++;
+    now.split = !timer && !blank;
+    now.calls = 0;
+    set_now(NULL);
+    count_anew();
+    c->s -= 3;
+    irq_off();
+    if (frame && decomp_frame) decomp_frame(G, true);
+    if (now.split || decomp_slows) pass(now.split ? SPLIT_COMES : BLANK_COMES);
+    if (own_interrupts & (timer ? ITS_TIMER : ITS_VIDEO)) {
+        u16 at = PTR(ram[timer ? 0x0204 : 0x0202]);
+        Regs r = {.a = c->a, .x = c->x, .y = c->y};
+        if (place_at(at)) call_regs(at, r);
+        else run_interrupt(at, r);
+    } else if (timer) {
+        hu_wr(&G->cpu, 0x1403, 0);
+    } else {
+        hu_rd(&G->cpu, 0x0000);
+    }
+    time_goes_on();
+    if (now.split || decomp_slows) pass(now.split ? SPLIT_GOES : BLANK_GOES);
+    if (frame && decomp_frame) decomp_frame(G, false);
+    c->s = s;
+    c->p = flags;
+    now = before;
+    set_now(before.at_once);
+    object_works = works;
+    card_cycles = counts[0];
+    accesses = counts[1];
+    transfer_cycles = counts[2];
+    objects_took = counts[3];
+    depth--;
+}
+
+/* ---- what is done at once ---- */
 
 /* (port.h) what an object draws on the map */
 bool (*decomp_object_draws)(int slot, int mx, int my, int wide, int high, uint16_t entry);
@@ -172,77 +172,167 @@ static bool draws(int cell, uint16_t entry)
     return cell < wide * high && decomp_object_draws(object_at_work, cell % wide, cell / wide, wide, high, entry);
 }
 
-/* The loop from slot x on, after the one whose work the machine has done; or from the first, as it is called. */
-static int run_objects(Pce *p, u8 x, bool called)
+/* The time of an object's work is known by its kind: this does what the original does at WORK, where it goes to the code
+ * for that. False: there is something else there. */
+static bool works_by_kind(u8 x, Regs *r)
 {
-    static u8 from;
-    static bool moved;
-    HuC6280 *c = &p->cpu;
-    from = x;
-    moved = false;
-    left_to_machine = before.slot = NONE;
-    card_cycles = accesses = transfer_cycles = objects_took = 0;
-    object_works = works_in_c;
-    would_wait = give_up;
-    if (decomp_object_draws) vdc_set_map_hook(draws);
-    if (setjmp(waited)) {
-        put_back();
-        from = before.slot;
-        moved = true;
-        left_to_machine = object_at_work;
+    enum { WORK = 0xA313 };
+    static const u8 START[] = {0xBD, 0x50, 0x27}, TABLE[] = {0x0A, 0xA8, 0xB9};          /* its kind; the table by it */
+    const u8 *code = G->cpu.page_ptr[G->cpu.mpr[WORK >> 13]] + (WORK & 0x1FFF), *table = NULL;
+    if (memcmp(code, START, sizeof START)) return false;
+    for (int i = 3; i < 10 && !table; i++)
+        if (!memcmp(code + i, TABLE, sizeof TABLE)) table = code + i + 3;
+    if (!table) return false;
+    u8 number = ram[0x0750 + x] - 1, y = (u8)(number << 1);
+    u16 at = (u16)((table[0] | table[1] << 8) + y);
+    ram[0] = hu_rd(&G->cpu, at);
+    ram[1] = hu_rd(&G->cpu, (u16)(at + 1));
+    const Place *k = place_at(ram[0] | ram[1] << 8);
+    if (!k || !k->run) return false;
+    const Function *loop = now.at_once, *f = &functions[k->function];
+    long the_loops = accesses, transfers = transfer_cycles;
+    set_now(f);
+    accesses = 0;
+    *r = (Regs){.a = ram[1], .x = x, .y = y, .c = number >> 7};
+    k->run(r);
+    objects_took += time_of(f);
+    if (decomp_took) decomp_took(k->function, accesses, transfer_cycles - transfers);
+    accesses = the_loops;
+    set_now(loop);
+    return true;
+}
+
+static bool is_loop(const Function *f) { return f->code == (void *)objects_all_work; }
+
+/* The compiler has every function of the game call these two as it starts and ends (-finstrument-functions). */
+#ifndef CHECK
+static const Function *function_at(void *code)
+{
+    enum { ROOM = 1 << 14 };
+    static const Function *known[ROOM];
+    static bool made;
+    #define FIRST_TRY(code) ((uintptr_t)(code) * 0x9E3779B97F4A7C15ull >> 50)
+    if (!made) {
+        made = true;
+        for (int f = 0; f < n_functions; f++) {
+            if (!functions[f].code) continue;
+            size_t at = FIRST_TRY(functions[f].code);
+            while (known[at] && known[at]->code != functions[f].code) at = (at + 1) % ROOM;
+            if (!known[at]) known[at] = &functions[f];
+        }
     }
-    x = objects_from(from, moved);
+    size_t at = FIRST_TRY(code);
+    while (known[at] && known[at]->code != code) at = (at + 1) % ROOM;
+    return known[at];
+}
+
+__attribute__((no_instrument_function)) void __cyg_profile_func_enter(void *code, void *from)
+{
+    if (!running) return;
+    if (decomp_enters && function_at(code)) decomp_enters((int)(function_at(code) - functions));
+    if (now.at_once) {
+        now.calls++;
+        return;
+    }
+    if (now.split) return;
+    const Function *f = function_at(code);
+    if (!f || f->flags & (FN_WAITS | FN_RTI) && !is_loop(f)) return;
+    time_goes_on();
+    set_now(f);
+    if (is_loop(f)) {
+        object_works = works_by_kind;
+        if (decomp_object_draws) vdc_set_map_hook(draws);
+    }
+}
+
+__attribute__((no_instrument_function)) void __cyg_profile_func_exit(void *code, void *from)
+{
+    if (!running || !now.at_once) return;
+    if (now.calls != 0) {
+        now.calls--;
+        return;
+    }
+    const Function *f = now.at_once;
+    if (decomp_took) decomp_took((int)(f - functions), accesses, is_loop(f) ? 0 : transfer_cycles);
+    long cycles = card_cycles + (decomp_slows ? transfer_cycles + objects_took + time_of(f) : 0);
+    if (is_loop(f)) {
+        object_works = NULL;
+        vdc_set_map_hook(NULL);
+    }
+    set_now(NULL);
+    count_anew();
+    pass(cycles);
+}
+#endif
+
+/* ---- for the machine (pce.h: PceProgram) ---- */
+
+static bool from_the_start;
+
+static void whole_game(void)
+{
+    running = true;
+    count_anew();
+    if (from_the_start) boot_program();
+    for (;;) wait();
+}
+
+static void forget(void)
+{
+    coroutine_delete(stack);
+    stack = NULL;
+    waiting = in_time = false;
+    depth = 0;
+    now.split = false;
+    now.calls = 0;
+    now.at_once = NULL;
     object_works = NULL;
     would_wait = NULL;
     vdc_set_map_hook(NULL);
-    if (called) push(c->x);
-    if (x == OBJECTS_END) {
-        c->x = pull();
-        c->pc = hu_rts(c);
-    } else {
-        c->x = x;
-        hu_push_return(c, BACK - 1);
-        c->pc = WORK;
-    }
-    const Function *f = &functions[place_at(LOOP)->function];
-    if (decomp_took && called && !moved) decomp_took((int)(f - functions), accesses, 0);
-    return (int)(card_cycles + (decomp_slows ? transfer_cycles + objects_took + time_of(f) : 0));
+    places_changed();
 }
 
-static bool is_loop(const Place *k)
+/* The CPU is at the start of the program that the disc starts with. */
+static bool at_the_start(Pce *p)
 {
-    return k && functions[k->function].code == (void *)objects_all_work && !changed[k->function];
+    enum { BOOT = 0x3000, BOOT_BYTES = 0x154 };
+    if (p->cpu.pc != BOOT) return false;
+    uint64_t h = 0xCBF29CE484222325ull;
+    for (int i = 0; i < BOOT_BYTES; i++) h = (h ^ hu_rd(&p->cpu, BOOT + i)) * 0x100000001B3ull;
+    return h == 0xAF3A1ED1E42BB9E3ull;
 }
 
-int decomp_call(Pce *p)
+/* The CPU is where the original waits. */
+static bool in_main_loop(const Pce *p)
 {
-    HuC6280 *c = &p->cpu;
-    if (c->p & (HU_FT | HU_FD) || c->pc >= 0xE000) return -1;
-    if (!stays) start();
-    G = p;
-    ram = p->wram;
-    if (c->pc == BACK && is_loop(place_at(LOOP))) return run_objects(p, (u8)(c->x + 1), false);
-    const Place *k = place_at(c->pc);
-    if (!k || !k->run) return -1;
-    if (is_loop(k)) return run_objects(p, OBJECTS_START, true);
-    if (changed[k->function]) {                  /* loaded anew since it was changed */
-        changed[k->function] = 0;
-        settle();
-    }
-    /* what may wait for the next screen keeps running on the machine, and calls what is here; so do the
-       interrupts' ends, whose time on the line counts */
-    if (stays[k->function] || functions[k->function].flags & (FN_WAITS | FN_RTI)) return -1;
-    Regs r = {c->a, c->x, c->y, c->p & HU_FC, c->p & HU_FZ, c->p & HU_FN, c->p & HU_FV, false};
-    card_cycles = accesses = transfer_cycles = 0;
-    k->run(&r);
-    c->a = r.a;
-    c->x = r.x;
-    c->y = r.y;
-    c->p = (u8)((c->p & (HU_FI | HU_FB)) | (r.c ? HU_FC : 0) | (r.z ? HU_FZ : 0) | (r.n ? HU_FN : 0) | (r.v ? HU_FV : 0));
-    if (r.leave) c->s += 2;
-    c->pc = hu_rts(c);
-    if (decomp_took) decomp_took(k->function, accesses, transfer_cycles);
-    if (!decomp_slows) return (int)card_cycles;
-    const Function *f = &functions[k->function];
-    return (int)(card_cycles + transfer_cycles + time_of(f));
+    static const u8 ITS_CODE[] = {0x4C, MAIN_LOOP & 0xFF, MAIN_LOOP >> 8};
+    const u8 *page = p->page[p->cpu.mpr[MAIN_LOOP >> 13]];
+    return p->cpu.pc == MAIN_LOOP && page && !memcmp(page + (MAIN_LOOP & 0x1FFF), ITS_CODE, sizeof ITS_CODE);
 }
+
+static bool run(Pce *p, uint64_t end)
+{
+    if (stack && p != G) forget();
+    if (!stack) {
+        from_the_start = at_the_start(p);
+        if (!from_the_start && !in_main_loop(p)) return false;
+        G = p;
+        ram = p->wram;
+        places_changed();
+        would_wait = wait;
+        set_now(NULL);
+        stack = coroutine_new(whole_game);
+        if (!stack) return false;
+        if (from_the_start) pce_state_keep(p);           /* (a state from before the game waits for the first time starts it) */
+        else if (decomp_frame) decomp_frame(p, false);        /* (the CPU has done that one) */
+    }
+    if (p->master >= end) return true;
+    until = end;
+    if (waiting && !pce_interrupts_due(p)) pce_time_passes(p, (int)(end - p->master));
+    else coroutine_enter(stack);
+    return true;
+}
+
+static bool rests(void) { return stack && waiting && depth == 0; }
+
+const PceProgram decomp_program = {run, MAIN_LOOP, rests, forget};
