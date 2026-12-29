@@ -6,6 +6,7 @@
 u8 guests_ready;
 u8 (*guest_stands)(int guest, int frames);
 u8 player_asked = NO_PLAYER;
+bool (*guest_says)(int guest, u8 what);
 
 static bool is_ready(int guest) { return guest >= 0 && guest < GUESTS && guests_ready >> guest & 1; }
 
@@ -32,6 +33,18 @@ u8 next_player(u8 player, bool maria, int way)
     return player;
 }
 
+/* ---- what they say ---- */
+
+bool guest_speaks(u8 what)
+{
+    u8 player = who_plays();
+    return is_guest(player) && guest_says && guest_says(player - PLAYS_GUEST, what);
+}
+void richter_says(u8 what)
+{
+    if (!guest_speaks(what)) play_sound(what);
+}
+
 /* ---- on a file's page ---- */
 
 /* Richter and Maria are one object there, whose pictures have both; they move up a little for the others. Those stand
@@ -41,7 +54,7 @@ enum { PAIR_MOVES = 8, ABOVE_PLATE = 31 };
 #define pair_is_dark obj.v1[PAIR]
 #define without_maria obj.v2[PAIR]
 #define chosen_for obj.v3[PAIR]                               /* so many frames */
-enum { LONG_AGO = 0xFF, SPEAKS_AT = 44, RICHTERS_VOICE = 0x79 };
+enum { LONG_AGO = 0xFF, SPEAKS_AT = 44 };
 enum { FIGURES = 4, PALETTE_FOR_ALL = 0x80 };                 /* the menu's sheet; obj.palette */
 enum { RICHTER_LIT = 2, RICHTER_DARK, MARIA_LIT, MARIA_DARK, PLATES };       /* the page's palettes */
 enum { RICHTER_WAITS = 0x23 };                                /* a picture of the two */
@@ -168,8 +181,9 @@ void file_page_guests_leave(void) { clears_places(); }
 /* In every frame of it. */
 void file_page_guests_move(void)
 {
-    if (file_page_guest_is_chosen() && chosen_for != LONG_AGO && ++chosen_for == SPEAKS_AT && chosen_guest() == 0)
-        play_sound(RICHTERS_VOICE);                           /* (the first of them is a Richter too) */
+    if (file_page_guest_is_chosen() && chosen_for != LONG_AGO && ++chosen_for == SPEAKS_AT &&
+        !(guest_says && guest_says(chosen_guest(), SAYS_HERE)) && chosen_guest() == 0)
+        play_sound(SAYS_HERE);                                /* (the first of them is a Richter too) */
     plate_turns();
     guests_stand();
 }

@@ -5,12 +5,14 @@
  * The player gives a disc image of their own copy of Symphony of the Night, once: the hero's pictures, their colors and
  * how long each is shown are read from it and kept in a file in the profile folder. The Saturn's disc has all three, the
  * PlayStation's (the American version) Richter and Alucard: Maria could not be played there.
+ * Their voices come from it as well: the Saturn's are the Japanese ones, the American PlayStation's the English ones.
  * Nothing of that game comes with the port. symphony_disc.c reads the disc, symphony.c draws, symphony_page.c has them to
- * choose from, and symphony_moves.c with a file for each of them moves them. */
+ * choose from, symphony_moves.c with a file for each of them moves them, and symphony_voice.c lets them speak. */
 #pragma once
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 
 #include "pce/pce.h"
 #include "symphony_heroes.h"
@@ -28,6 +30,11 @@ unsigned symphony_read_disc(const char *disc, const char *dir, int wanted, char 
 /* A hero's pictures from the file there; false: it isn't there, or isn't one. */
 bool symphony_load(int hero, const char *dir);
 bool symphony_loaded(int hero);
+/* Has the hero a voice of their own? Not from a file that version 2.0 wrote. */
+bool symphony_speaks(int hero);
+/* What they say, over the game's sound: after every pce_audio_render, 44.1 kHz stereo as that is. */
+enum { SYMPHONY_VOICE_RATE = 44100 };
+void symphony_voice_mix(int16_t *out, int frames);
 
 /* Before every frame: who can be chosen (a bit each), and is the Run control held? Whoever plays as one who can't is this
  * game's Richter. */
@@ -68,6 +75,10 @@ const SymphonyStep *symphony_act(int hero, int act);         /* symphony_acts.h 
  * a plate with the name from what is in video RAM: 64 by 16, in the page's colors. */
 uint8_t symphony_stands(int hero, int frames);
 const uint8_t *symphony_plate(const Pce *p, int hero, int which);
+
+/* symphony_voice.c: a hero's voices, from behind the pictures in the open file (NULL: none); nothing more is said just now */
+void symphony_voices_load(int hero, FILE *f);
+void symphony_quiet(void);
 
 /* symphony_moves.c: puts what the game's code asks for in place, or takes it away */
 void symphony_moves_on(Pce *p, unsigned ready, bool run_held);

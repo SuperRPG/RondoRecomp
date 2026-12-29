@@ -211,11 +211,14 @@ long as you haven't freed her), and Left and Right go through them there too. Th
 under them says BELMONT, RENARD or ALUCARD. With PLAYER CHANGE, in the pause menu or at GAME
 OVER, Left and Right choose who comes next.
 
-Their pictures come from your own disc image of that game: the first time you switch one on
-it asks for the .cue (or .chd) file. Richter and Alucard are read from the PlayStation game's
-American version (SLUS-00067) or from the Saturn game (T-9527G); Maria only from the Saturn
-game, the one she can be played in. The pictures are kept in files next to settings.ini
-(symphony_richter.bin and so on), so the disc image is needed only once.
+Their pictures and voices come from your own disc image of that game: the first time you
+switch one on it asks for the .cue (or .chd) file. Richter and Alucard are read from the
+PlayStation game's American version (SLUS-00067), where they speak English, or from the
+Saturn game (T-9527G), where they speak Japanese; Maria only from the Saturn game, the one
+she can be played in. All of it is kept in files next to settings.ini (symphony_richter.bin
+and so on), so the disc image is needed only once. For the voices of the other version,
+close the game, delete the hero's file, start again and switch the hero on. A Richter you
+set up with version 2.0 has this game's voice until you switch him off and on again.
 
 Below, Jump and Attack are your Jump and Attack controls, and "ahead" is the way the hero
 looks. Up and Attack, or the Sub-weapon control, throws the sub-weapon, as always.
@@ -252,8 +255,9 @@ Alucard
                    bounces off what it hits
   High jump        Down, Up, then Jump
 
-All of it hurts as much as the whip does. The rest stays this game's: the stairs, the
-sub-weapons and item crashes, the sounds, and what enemies do to them. Their magic from
+All of it hurts as much as the whip does. They have their own voices: when they strike,
+throw or are hit, for an item crash, and at the end. The rest stays this game's: the stairs,
+the sub-weapons and item crashes, all other sounds, and what enemies do to them. Their magic from
 Symphony of the Night (Alucard's spells and shapes, Maria's animals) isn't in. The Maria of
 this game isn't changed.
 

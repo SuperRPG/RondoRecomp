@@ -347,7 +347,7 @@ int main(int argc, char **argv)
             unsigned got = symphony_read_disc(argv[i + 1], argv[i + 2], SY_MARIA, err, sizeof err);
             if (!got) { fprintf(stderr, "%s\n", err); return 1; }
             for (int hero = 0; hero < SY_HEROES; hero++)
-                if (got >> hero & 1) printf("%s: %s\n", SYMPHONY[hero].file, symphony_load(hero, argv[i + 2]) ? "good" : "bad");
+                if (got >> hero & 1) printf("%s: %s\n", SYMPHONY[hero].file, !symphony_load(hero, argv[i + 2]) ? "bad" : symphony_speaks(hero) ? "good" : "good, without a voice");
             return 0;
         }
         else if (!strcmp(argv[i], "--no-room-sides")) no_room_sides = true;   /* Video > Room sides off */
@@ -506,6 +506,7 @@ int main(int argc, char **argv)
             int n = (int)audio_frac;
             audio_frac -= n;
             pce_audio_render(&pce, s, n);
+            symphony_voice_mix(s, n);
             fwrite(s, 4, (size_t)n, wav);
             wav_frames += (uint32_t)n;
         }

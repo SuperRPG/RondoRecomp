@@ -156,6 +156,8 @@ static void kicks(u8 doing, u8 state, u8 which)
 {
     begins_blow(doing, state, KICKS[which].act);
     which_kick = which;
+    if (which == RISING_KICK) sy_says(SV_ATTACK_D);
+    else sy_grunts();
 }
 
 static void shoots(u8 doing, u8 state, u8 how)
@@ -163,6 +165,7 @@ static void shoots(u8 doing, u8 state, u8 how)
     static const u8 ACTS[] = {MA_SHOOTS, MA_SHOOTS_LOW, MA_SHOOTS_IN_AIR, MA_SHOOTS_SLANTING};
     begins_blow(doing, state, ACTS[how]);
     aims = how;
+    sy_grunts();
     if (more.charged) charged_shot();
 }
 
@@ -559,6 +562,7 @@ static void dives(void)
     if (way) forward(0x480);
     set_speed_y(HERO, 0x600);
     play_sound(3);
+    sy_says(SV_DIVE);
 }
 
 /* Off what she has kicked: a jump like any other, and both the ones after it are hers again. */
@@ -587,6 +591,7 @@ static void flies(void)
     forward(FAST);
     set_speed_y(HERO, -0x200);
     play_sound(3);
+    sy_says(SV_ATTACK_B);
 }
 
 static void jumps_high(void)
@@ -605,6 +610,7 @@ static void jumps_high(void)
     set_speed_y(HERO, -0x780);
     richter_raises_dust();
     play_sound(3);
+    sy_says(SV_ATTACK_B);
 }
 
 static void lands(u8 foot)

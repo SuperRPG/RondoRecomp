@@ -69,6 +69,13 @@ extern bool (*port_picture)(u8 sheet, u8 picture, bool left, HeroLook *look);
 /* A plate: straight, and tilted away and towards us as it turns over */
 enum { PLATE_STRAIGHT, PLATE_LEAVES, PLATE_COMES, PLATES_OF_EACH };
 static inline u8 plate_picture(int guest, int which) { return 1 + guest * PLATES_OF_EACH + which; }
+/* What Richter says: these are the sounds, but for the last two, where he is silent. A guest has a voice of their own.
+ * guest_says, the port's: false: the guest has nothing to say there, and it is Richter who is heard. */
+enum { SAYS_HURT = 0x62, SAYS_THROWN, SAYS_DEAD, SAYS_CRASH, SAYS_HERE = 0x79,       /* SAYS_HERE: chosen, on a file's page */
+       SAYS_NOTHING = 0, SAYS_CURSED };                                              /* (he strikes) */
+extern bool (*guest_says)(int guest, u8 what);
+void richter_says(u8 what);
+bool guest_speaks(u8 what);                            /* only a guest does */
 /* What a guest looks like on a file's page, so many frames after they have been chosen; -1: they aren't. */
 extern u8 (*guest_stands)(int guest, int frames);
 /* That page has Richter and Maria as one object, which a guest takes the light from: is it that object, and the palette

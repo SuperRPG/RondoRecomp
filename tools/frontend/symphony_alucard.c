@@ -92,6 +92,7 @@ static void swings(u8 doing, u8 state, u8 which)
     sy_blade_away();
     sy_does(doing, state, ON_FOOT, SWINGS[which].act, state == CROUCHES ? LIKE_CROUCHING : state == STANDS ? LIKE_STANDING : LIKE_JUMPING);
     play_sound(3);
+    sy_grunts();
 }
 
 /* On stairs it is the game that strikes with its whip: with his sword, then. */
@@ -411,6 +412,7 @@ static void dives(void)
     if (way) forward(0x480);
     set_speed_y(HERO, 0x600);
     play_sound(3);
+    sy_says(SV_ATTACK_C);
 }
 
 /* Off what he has kicked: that is a jump like any other. */

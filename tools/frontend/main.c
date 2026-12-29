@@ -214,16 +214,16 @@ static bool choose_disc(SDL_Window *win, SDL_Renderer *ren, const char *arg, cha
     }
 }
 
-/* One of Symphony's heroes has been switched on (Gameplay page) for the first time: the pictures are read from the
- * player's disc image of that game (symphony.h) and kept in the profile folder, those of the others it has too. An image
- * that lies there already is taken without asking. False: there are none, `why` says it (empty: the player has changed
- * their mind). */
+/* One of Symphony's heroes has been switched on (Gameplay page) for the first time, or again with nothing there but the
+ * pictures that version 2.0 kept, without a voice: both are read from the player's disc image of that game (symphony.h)
+ * and kept in the profile folder, those of the others it has too. An image that lies there already is taken without
+ * asking. False: there is nothing, `why` says it (empty: the player has changed their mind). */
 static bool symphony_from_disc(SDL_Window *win, SDL_Renderer *ren, int hero, const char *dir, char *why, int why_len)
 {
     const char *name = SYMPHONY[hero].name;
     char disc[1200], ask[600];
     why[0] = 0;
-    if (symphony_load(hero, dir)) return true;
+    if (symphony_load(hero, dir) && symphony_speaks(hero)) return true;
     static const char *const KINDS[] = {"*.cue", "*.chd"};
     for (int k = 0; k < 2; k++) {
         int count = 0;
@@ -239,8 +239,8 @@ static bool symphony_from_disc(SDL_Window *win, SDL_Renderer *ren, int hero, con
     }
     log_stage(LOG_ASIDE);
     snprintf(ask, sizeof ask, "Select the .cue (or .chd) file of your Castlevania: Symphony of the Night disc image\n"
-             "(%s). The hero's pictures are read from it once and kept.",
-             hero == SY_MARIA ? "the Saturn version: Maria can't be played in the others" : "PlayStation, the American version, or Saturn");
+             "(%s). The hero's pictures and voice are read from it once and kept.",
+             hero == SY_MARIA ? "the Saturn version: Maria can't be played in the others" : "PlayStation, the American version, with English voices, or Saturn, with Japanese ones");
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, name, ask, win);
     for (;;) {
         if (!pick_file(win, ren, "Disc image (*.cue, *.chd)", disc, sizeof disc)) return false;
@@ -961,6 +961,8 @@ int main(int argc, char **argv)
         SDL_Log("%s is off: no pictures in %s", SYMPHONY[hero].name, SYMPHONY[hero].file);
         set.symphony[hero] = false;
     }
+    bool had_hero[SY_HEROES];                          /* switched on so far */
+    memcpy(had_hero, set.symphony, sizeof had_hero);
     secret_set_title_arts(arts, n_arts);
     if (showcase) {   /* the options it changes are kept next to the script, not in the profile */
         snprintf(settings_path, sizeof settings_path, "%s.settings.ini", showcase);
@@ -1637,12 +1639,15 @@ int main(int argc, char **argv)
         }
 
         for (int hero = 0; hero < SY_HEROES; hero++) {
-            if (!set.symphony[hero] || symphony_loaded(hero) || test_mode) continue;      /* switched on for the first time */
+            bool just_now = set.symphony[hero] && !had_hero[hero];
+            had_hero[hero] = set.symphony[hero];
+            if (!set.symphony[hero] || (symphony_loaded(hero) && !(just_now && !symphony_speaks(hero))) || test_mode) continue;
             char why[256];
-            bool there = set.symphony[hero] = symphony_from_disc(win, ren, hero, pref_dir, why, sizeof why);
+            bool there = symphony_from_disc(win, ren, hero, pref_dir, why, sizeof why) || symphony_loaded(hero);
+            had_hero[hero] = set.symphony[hero] = there;
             snprintf(menu.status, sizeof menu.status, there ? "%s is at PLAYER SELECT and PLAYER CHANGE now." : "%s is off: it needs your disc image of that game.",
                      SYMPHONY[hero].name);
-            SDL_Log("%s: %s", SYMPHONY[hero].name, there ? "pictures read from the disc" : why[0] ? why : "no disc chosen");
+            SDL_Log("%s: %s", SYMPHONY[hero].name, there ? symphony_speaks(hero) ? "read from the disc" : "without a voice" : why[0] ? why : "no disc chosen");
             settings_save(&set, settings_path);
             input_cancel_macros(&in);
             hold_input = true;
@@ -1837,6 +1842,7 @@ int main(int argc, char **argv)
             if (!skipping) {
                 music_enable(set.custom_music && !test_mode);   /* (as the menu last set it) */
                 pce_audio_render(&pce, samples, n);
+                symphony_voice_mix(samples, n);
                 if (rewinding) memset(samples, 0, (size_t)n * 4);
                 else if (set.volume < 10)
                     for (int i = 0; i < n * 2; i++) samples[i] = (int16_t)(samples[i] * set.volume / 10);

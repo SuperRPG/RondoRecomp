@@ -1,5 +1,5 @@
-/* Symphony's heroes, taken from the player's own disc of Symphony of the Night: their pictures, their colors and the acts
- * they are shown in. See symphony.h, and symphony_kept.h for what is written.
+/* Symphony's heroes, taken from the player's own disc of Symphony of the Night: their pictures, their colors, the acts
+ * they are shown in and their voices. See symphony.h, and symphony_kept.h for what is written.
  *
  * Two versions of the game are known, both with their files on an ordinary ISO 9660 disc:
  *
@@ -10,6 +10,8 @@
  * beside it, each packed on its own. They are the PlayStation's, but as this version shows 320 pixels a line instead of
  * 256, each was made 5/4 as wide by having every fifth column twice. Rondo shows 256 as well: those columns are left out
  * again. The acts are the same ones, step by step.
+ *
+ * What the heroes say is in the sound files of each version (see "what they say", below).
  *
  * The files are asked for by name, and the program has to be the one these places are known for. */
 #include "symphony_kept.h"
@@ -599,16 +601,155 @@ static const char *read_saturn(const Disc *disc, Place root, int hero, SymphonyK
     return why;
 }
 
+/* ---- what they say ----
+ *
+ * A disc whose sound files are others than these (some players have put the voices of one version into another) is no
+ * reason to refuse it: what can't be made sense of is left out, and without any of it the hero has no voice. */
+
+/* Room for one more; NULL: there is none. */
+static int16_t *new_voice(SymphonyKeptVoices *v, int16_t *samples, int what, uint32_t n, uint32_t rate)
+{
+    if (n == 0 || v->samples + n > SYMPHONY_VOICES_ROOM) return NULL;
+    v->voice[what].at = v->samples;
+    v->voice[what].n = n;
+    v->voice[what].rate = rate;
+    v->samples += n;
+    return samples + v->voice[what].at;
+}
+
+/* The Saturn: a bank of samples for each hero (behind the notes that play them), signed bytes; the longer ones are one
+ * after the other in a file of their own, bytes as well. */
+typedef struct {
+    uint8_t what;                    /* enum SymphonyVoice */
+    uint8_t program, note;           /* in the bank */
+    uint16_t rate;                   /* in the other file: not 0 */
+    uint32_t at, n;
+} SaturnVoice;
+static const struct { const char *bank, *more; SaturnVoice voice[SV_VOICES]; } SATURN_VOICES[SY_HEROES] = {
+    [SY_RICHTER] = {"SD_LIH.CRT", "SDD1.PCM", {
+        {SV_ATTACK_A, 0, 59}, {SV_ATTACK_B, 1, 59}, {SV_ATTACK_C, 2, 59}, {SV_CRASH, 3, 59},
+        {SV_CRASH_WATER, .rate = 7200, .at = 5012, .n = 11020}, {SV_CRASH_CROSS, .rate = 7200, .at = 16044, .n = 10244},
+        {SV_HURT_A, 4, 59}, {SV_HURT_B, 5, 59}, {SV_THROWN, .rate = 7200, .at = 26276, .n = 4648}, {SV_DEATH, 6, 59},
+    }},
+    [SY_MARIA] = {"SD_MARI.CRT", "SDE7.PCM", {
+        {SV_ATTACK_A, 0, 60}, {SV_ATTACK_B, 1, 60}, {SV_ATTACK_C, 2, 60}, {SV_ATTACK_D, 3, 60},
+        {SV_CRASH, .rate = 11025, .at = 48552, .n = 6148}, {SV_HURT_A, .rate = 11025, .at = 79520, .n = 1992},
+        {SV_HURT_B, .rate = 11025, .at = 89532, .n = 3808}, {SV_HURT_C, .rate = 11025, .at = 85068, .n = 4464},
+        {SV_THROWN, .rate = 11025, .at = 93340, .n = 6148}, {SV_DEATH, 5, 60}, {SV_DIVE, .rate = 11025, .at = 0, .n = 4424},
+    }},
+    [SY_ALUCARD] = {"SD_ALK.CRT", "SDD0.PCM", {
+        {SV_ATTACK_A, 8, 60}, {SV_ATTACK_B, 9, 59}, {SV_ATTACK_C, 10, 59}, {SV_ATTACK_D, 11, 59},
+        {SV_HURT_A, 0, 59}, {SV_HURT_B, 1, 59}, {SV_HURT_C, 2, 59}, {SV_HURT_D, 3, 59}, {SV_HURT_E, 4, 59},
+        {SV_THROWN, 6, 59}, {SV_DEATH, 7, 59}, {SV_CURSED, .rate = 6400, .at = 27044, .n = 4716},
+    }},
+};
+
+/* A bank: after its first four words, where each program is; a program: a byte more than it has layers, at 2, and from
+ * 4 on the first layer: its sample's place and how it is stored, its length, and the note at which it is 44100 Hz. */
+static bool find_in_bank(const uint8_t *b, uint32_t size, int program, int note, uint32_t *at, uint32_t *n, uint32_t *rate)
+{
+    enum { BANK = 0x878, PROGRAMS = 8, LAYER = 4, IS_BYTES = 0x10, SAMPLE = 2, LENGTH = 8, BASE = 25 };
+    /* 44100 Hz so many semitones lower */
+    static const uint16_t LOWER[] = {44100, 41625, 39289, 37084, 35002, 33038, 31183, 29433, 27781, 26222, 24751, 23362};
+    if (size < BANK + PROGRAMS + 2u * program + 2 || be16(b + BANK) < PROGRAMS + 2 * program + 2) return false;
+    uint32_t layer = BANK + be16(b + BANK + PROGRAMS + 2 * program) + LAYER;
+    if (layer + 32 > size || !(b[layer + 3] & IS_BYTES)) return false;
+    int down = b[layer + BASE] - note;
+    if (down < 0 || down >= 48) return false;
+    *at = BANK + ((b[layer + 3] & 15u) << 16 | be16(b + layer + SAMPLE + 2));
+    *n = be16(b + layer + LENGTH);
+    *rate = LOWER[down % 12] >> down / 12;
+    return true;
+}
+
+static void read_saturn_voices(const Disc *disc, Place root, int hero, SymphonyKeptVoices *v, int16_t *samples)
+{
+    Place dir, bank_at, more_at;
+    if (!find(disc, root, "SD", &dir) || !find(disc, dir, SATURN_VOICES[hero].bank, &bank_at) || !find(disc, dir, SATURN_VOICES[hero].more, &more_at)) return;
+    uint8_t *bank = read_file(disc, bank_at), *more = read_file(disc, more_at);
+    for (int i = 0; bank && more && i < SV_VOICES; i++) {
+        const SaturnVoice *s = &SATURN_VOICES[hero].voice[i];
+        uint32_t at = s->at, n = s->n, rate = s->rate;
+        if (rate == 0 && (s->note == 0 || !find_in_bank(bank, bank_at.size, s->program, s->note, &at, &n, &rate))) continue;
+        if ((uint64_t)at + n > (s->rate ? more_at.size : bank_at.size)) continue;
+        const uint8_t *from = (s->rate ? more : bank) + at;
+        int16_t *to = new_voice(v, samples, s->what, n, rate);
+        for (uint32_t k = 0; to && k < n; k++) to[k] = (int16_t)((int8_t)from[k] * 256);
+    }
+    free(bank);
+    free(more);
+}
+
+/* The PlayStation: VAB/SD_ALK.VH and the like have what is in the .VB beside them, one sample after the other, in the
+ * console's own ADPCM; all of them are played at the same speed. Which sample each voice is (0: there is none): */
+static const uint8_t PLAYSTATION_VOICES[SY_HEROES][SV_VOICES] = {
+    [SY_RICHTER] = {[SV_ATTACK_A] = 5, 6, 7, [SV_CRASH] = 8, [SV_CRASH_WATER] = 10, [SV_CRASH_CROSS] = 11, [SV_HURT_A] = 12, 13,
+                    [SV_THROWN] = 14, [SV_DEATH] = 9},
+    [SY_ALUCARD] = {[SV_ATTACK_A] = 8, 9, 10, 11, [SV_HURT_A] = 2, 3, 4, 5, 6, [SV_THROWN] = 7, [SV_DEATH] = 16, [SV_CURSED] = 14},
+};
+
+/* 28 samples from 16 bytes: how much each is shifted, and how it goes on from the two before */
+static void take_adpcm(const uint8_t *b, int blocks, int16_t *to)
+{
+    static const int8_t BEFORE[5][2] = {{0, 0}, {60, 0}, {115, -52}, {98, -55}, {122, -60}};     /* 64ths */
+    int one = 0, two = 0;
+    for (; blocks > 0; blocks--, b += 16) {
+        int shift = b[0] & 15, way = b[0] >> 4 < 5 ? b[0] >> 4 : 0;
+        for (int i = 0; i < 28; i++) {
+            int four = b[2 + i / 2] >> (i & 1 ? 4 : 0) & 15;
+            int s = ((four ^ 8) - 8) * 4096 / (1 << (shift > 12 ? 9 : shift)) + (one * BEFORE[way][0] + two * BEFORE[way][1]) / 64;
+            s = s < -32768 ? -32768 : s > 32767 ? 32767 : s;
+            two = one;
+            one = s;
+            *to++ = (int16_t)s;
+        }
+    }
+}
+
+static void read_playstation_voices(const Disc *disc, Place root, int hero, SymphonyKeptVoices *v, int16_t *samples)
+{
+    enum { PROGRAMS_N = 18, AFTER_PROGRAMS = 32 + 128 * 16, TONES = 512, SAMPLES = 256, RATE = 10406 };
+    static const char *const FILES[SY_HEROES][2] = {[SY_RICHTER] = {"SD_RIH.VH", "SD_RIH.VB"}, [SY_ALUCARD] = {"SD_ALK.VH", "SD_ALK.VB"}};
+    Place dir, what_at, all_at;
+    if (!FILES[hero][0] || !find(disc, root, "VAB", &dir) || !find(disc, dir, FILES[hero][0], &what_at) || !find(disc, dir, FILES[hero][1], &all_at)) return;
+    uint8_t *what = read_file(disc, what_at), *all = read_file(disc, all_at);
+    uint32_t sizes = what && what_at.size > AFTER_PROGRAMS ? AFTER_PROGRAMS + (uint32_t)TONES * le16(what + PROGRAMS_N) : UINT32_MAX;
+    if (all && sizes != UINT32_MAX && sizes + 2 * SAMPLES <= what_at.size && !memcmp(what, "pBAV", 4))
+        for (int n = 0; n < SV_VOICES; n++) {
+            uint32_t at = 0, size = 0;
+            int which = PLAYSTATION_VOICES[hero][n];
+            if (which == 0) continue;
+            for (int i = 0; i <= which; i++) {
+                at += size;
+                size = 8u * le16(what + sizes + 2 * i);      /* (the first says 0: they are counted from 1) */
+            }
+            if (at + size > all_at.size) continue;
+            int blocks = 0;
+            enum { LAST = 1 };                               /* a flag in the second byte */
+            while ((uint32_t)blocks < size / 16)
+                if (all[at + 16u * blocks++ + 1] & LAST) break;
+            int16_t *to = new_voice(v, samples, n, 28u * blocks, RATE);
+            if (to) take_adpcm(all + at, blocks, to);
+        }
+    free(what);
+    free(all);
+}
+
 /* ---- */
 
-static const char *write_kept(const SymphonyKept *k, const uint8_t *px, const char *dir, int hero)
+static bool write_voices(const SymphonyKeptVoices *v, const int16_t *samples, FILE *f)
+{
+    return v->samples == 0 || (fwrite(v, sizeof *v, 1, f) == 1 && fwrite(samples, sizeof *samples, v->samples, f) == v->samples);
+}
+
+static const char *write_kept(const SymphonyKept *k, const uint8_t *px, const SymphonyKeptVoices *v, const int16_t *samples, const char *dir, int hero)
 {
     char file[1200];
     snprintf(file, sizeof file, "%s%s", dir, SYMPHONY[hero].file);
     FILE *f = disc_fopen(file, "wb");
-    bool ok = f && fwrite(k, sizeof *k, 1, f) == 1 && fwrite(px, 1, k->pixels, f) == k->pixels;
+    bool ok = f && fwrite(k, sizeof *k, 1, f) == 1 && fwrite(px, 1, k->pixels, f) == k->pixels && write_voices(v, samples, f);
     if (f && fclose(f) != 0) ok = false;
-    return ok ? NULL : "The pictures could not be written to the profile folder.";
+    return ok ? NULL : "The hero could not be written to the profile folder.";
 }
 
 unsigned symphony_read_disc(const char *path, const char *dir, int wanted, char *err, int err_len)
@@ -619,9 +760,11 @@ unsigned symphony_read_disc(const char *path, const char *dir, int wanted, char 
     if (!disc_open(&disc, path, err, err_len)) return 0;
     SymphonyKept *k = malloc(sizeof *k);
     uint8_t *px = malloc(SYMPHONY_ROOM);
+    static SymphonyKeptVoices voices;
+    int16_t *samples = malloc(SYMPHONY_VOICES_ROOM * sizeof *samples);
     const DiscTrack *t = disc_track(&disc, 1);
     const char *why = NOT_THE_GAME;
-    if (k && px && t && t->data && disc_read_data(&disc, t->lba + 16, 1, s) && !memcmp(s + 1, "CD001", 5)) {
+    if (k && px && samples && t && t->data && disc_read_data(&disc, t->lba + 16, 1, s) && !memcmp(s + 1, "CD001", 5)) {
         Place root = {le32(s + 156 + 2), le32(s + 156 + 10)}, bin, prg;
         bool saturn = find(&disc, root, "RICHTER.PRG", &prg), playstation = !saturn && find(&disc, root, "BIN", &bin);
         for (int hero = 0; (saturn || playstation) && hero < SY_HEROES; hero++) {
@@ -629,7 +772,10 @@ unsigned symphony_read_disc(const char *path, const char *dir, int wanted, char 
             memcpy(k->magic, SYMPHONY_MAGIC, sizeof k->magic);
             k->hero = (uint32_t)hero;
             const char *not = saturn ? read_saturn(&disc, root, hero, k, px) : PLAYSTATION[hero](&disc, root, bin, k, px);
-            if (!not) not = write_kept(k, px, dir, hero);
+            memset(&voices, 0, sizeof voices);
+            memcpy(voices.magic, SYMPHONY_VOICES_MAGIC, sizeof voices.magic);
+            if (!not) (saturn ? read_saturn_voices : read_playstation_voices)(&disc, root, hero, &voices, samples);
+            if (!not) not = write_kept(k, px, &voices, samples, dir, hero);
             if (!not) got |= 1u << hero;
             if (hero == wanted) why = not;
         }
@@ -637,6 +783,7 @@ unsigned symphony_read_disc(const char *path, const char *dir, int wanted, char 
     disc_close(&disc);
     snprintf(err, (size_t)err_len, "%s", why ? why : "");
     free(px);
+    free(samples);
     free(k);
     return got;
 }

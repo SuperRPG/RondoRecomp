@@ -342,7 +342,7 @@ void richter_does_his_state(void)
         if (hit_is_deadly()) {
             game.leaving = LEAVES_HIT_DEAD;
             hero.goes_out = 0;
-            play_sound(0x64);
+            richter_says(SAYS_DEAD);
             return;
         }
         safe_for[HERO] = 0x30;

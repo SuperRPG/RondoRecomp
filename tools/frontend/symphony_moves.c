@@ -563,6 +563,8 @@ void symphony_moves_on(Pce *p, unsigned ready, bool run)
     guests_ready = (u8)ready;
     guest_stands = ready ? symphony_stands : NULL;
     port_picture = ready ? own_picture : NULL;
+    guest_says = ready ? symphony_guest_says : NULL;
+    if (game.holds & 1) symphony_quiet();                    /* (the pause: the game's own voices end with it, too) */
     if (game.mode <= DEMO) guest_plays = 0;                  /* the title, and the recordings it plays, are for the others */
     on = guest_plays >= 1 && guest_plays <= SY_HEROES && ready >> (guest_plays - 1) & 1;
     if (on) sy_who = guest_plays - 1;

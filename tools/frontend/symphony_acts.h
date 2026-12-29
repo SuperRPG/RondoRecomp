@@ -39,3 +39,11 @@ enum AlucardAct {
     AL_LETS_GO, AL_BACKDASHES, AL_SWINGS, AL_SWINGS_LOW, AL_SWINGS_SLANTING, AL_SWINGS_RISING, AL_SWINGS_FALLING,
     AL_SWINGS_DOWN, SY_ALUCARD_ACTS
 };
+
+/* What the heroes say. Not each of them has all of it. */
+enum SymphonyVoice {
+    SV_ATTACK_A, SV_ATTACK_B, SV_ATTACK_C, SV_ATTACK_D,      /* grunts, with a blow or a move */
+    SV_CRASH, SV_CRASH_WATER, SV_CRASH_CROSS,                /* an item crash (without one of its own: the first) */
+    SV_HURT_A, SV_HURT_B, SV_HURT_C, SV_HURT_D, SV_HURT_E, SV_THROWN, SV_DEATH,
+    SV_DIVE, SV_CURSED, SV_VOICES
+};

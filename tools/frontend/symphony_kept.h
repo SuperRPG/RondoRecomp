@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 #include "symphony.h"
+#include "symphony_acts.h"
 
 #define SYMPHONY_MAGIC "RondoSy2"
 enum {
@@ -24,6 +25,17 @@ typedef struct {
     struct { int16_t x, y; uint8_t w, h, set, light; uint32_t at; } frame[SYMPHONY_PICTURES];     /* light: VdcPainting */
     SymphonyStep act[SYMPHONY_ACTS][SYMPHONY_STEPS];         /* one without steps: not there */
 } SymphonyKept;
+
+/* Behind the pixels: what the hero says. A file without it is from before there were voices, or from a disc whose sound
+ * files are others: then this game's Richter speaks for the hero. */
+#define SYMPHONY_VOICES_MAGIC "RondoVo1"
+enum { SYMPHONY_VOICES = 16, SYMPHONY_VOICES_ROOM = 0x40000, SYMPHONY_FASTEST_VOICE = 48000 };
+typedef struct {
+    char magic[8];
+    uint32_t samples;                /* how many follow, 16 bits each */
+    struct { uint32_t at, n, rate; } voice[SYMPHONY_VOICES];                 /* enum SymphonyVoice; n 0: there is none */
+} SymphonyKeptVoices;
+_Static_assert(SV_VOICES <= SYMPHONY_VOICES, "the file has no place for them all");
 
 /* The file of version 2.0, which had Richter only */
 #define SYMPHONY_MAGIC_2_0 "RondoSy1"

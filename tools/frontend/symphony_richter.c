@@ -103,6 +103,7 @@ static void dashes(void)
     forward(FAST);
     richter_raises_dust();
     play_sound(3);
+    sy_says(SV_ATTACK_C);
 }
 
 /* a throw, a crash, the whip, or the dash */
@@ -345,6 +346,7 @@ static void kicks(void)
     forward(FAST);
     set_speed_y(HERO, -0x200);
     play_sound(3);
+    sy_says(SV_ATTACK_B);
 }
 
 static void rises(void)
@@ -362,6 +364,7 @@ static void rises(void)
     set_speed_y(HERO, -0x780);
     richter_raises_dust();
     play_sound(3);
+    sy_says(SV_ATTACK_C);
 }
 
 /* His feet touch the ground. */
