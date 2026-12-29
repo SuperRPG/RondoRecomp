@@ -11,6 +11,8 @@ B=${BUILD:-build}
 DIST=${DIST:-dist}
 LIC=/c/msys64/ucrt64/share/licenses
 
+# (first gone: one left from before must not pass for one that was built)
+rm -f "$B/rondo.exe" "$B/rondo_setup.exe" "$B/RondoRecomp Setup.exe"
 cmake --build "$B"
 
 OUT=$DIST/RondoRecomp

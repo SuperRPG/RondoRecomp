@@ -20,7 +20,7 @@ if [ "$MODE" = github ]; then   # the real release on GitHub, as if this were 0.
     RONDO_UPDATE_FROM=0.9 $R/rondo_setup --update 2>&1 | tr '\r' '\n' | grep -v '^\s*$' | awk '!/%$/ || /100%$/' | tail -32
     echo "== exit ${PIPESTATUS[0]} after $(( $(date +%s) - START ))s"
     rm -f $R/rondo.log; timeout 300 $R/rondo --autotest >/dev/null 2>&1
-    grep -E "^version|^frames|autotest" $R/rondo.log
+    grep -E "^version|^frames:|^instructions|decompiled|autotest" $R/rondo.log
     ls -l $R/rondo $R/rondo_setup "$R/RondoRecomp Setup" | cut -c1-10,40-
     exit 0
 fi
@@ -44,7 +44,7 @@ if grep -q "UPDATE DID NOT INSTALL\|NO UPDATE\|TIMED OUT" $R/rondo_update.log; t
     timeout 300 $R/rondo --autotest >/dev/null 2>&1
 fi
 echo "-- --autotest:"
-grep -E "^version|^frames|autotest" $R/rondo.log
+grep -E "^version|^frames:|^instructions|decompiled|autotest" $R/rondo.log
 [ -f $R/update_marker.txt ] && echo "marker: $(cat $R/update_marker.txt)" || echo "no marker"
 ls $R/update 2>/dev/null && echo "UPDATE FOLDER LEFT" || echo "no update/ folder"
 ls -l $R/rondo $R/rondo_setup "$R/RondoRecomp Setup" $R/libSDL3.so.0 | cut -c1-10,40-

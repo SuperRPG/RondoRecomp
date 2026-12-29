@@ -4,8 +4,8 @@
  * An object feels at four places around it (probes.kind and so on). The area has lists of them, for objects of all
  * sizes: arg[4] is the list for the floor, the one after it is for the walls. In the floor's, 0 is the middle, 1
  * the left and 2 the right; in the walls', 0 and 1 are on the left, 2 and 3 on the right. */
-#include "../hero/hero.h"
 #include <stdlib.h>
+#include "../hero/hero.h"
 
 enum { FEEL = 0x800C, FEEL_TOPS = 0x800F };                          /* the area's routines */
 enum { OUT_OF_WALL = 0x62C3 };                                       /* how far to the right, by how deep it is */

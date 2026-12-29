@@ -27,7 +27,7 @@ if [ "$MODE" = github ]; then
     RONDO_UPDATE_FROM=0.9 $R/rondo_setup.exe --update 2>&1 | tr '\r' '\n' | grep -v '^\s*$' | awk '!/%$/ || /100%$/' | tail -32
     echo "== exit ${PIPESTATUS[0]} after $(( $(date +%s) - START ))s"
     rm -f $R/rondo.log; timeout 300 $R/rondo.exe --autotest >/dev/null 2>&1
-    grep -E "^version|^frames|autotest" $R/rondo.log
+    grep -E "^version|^frames:|^instructions|decompiled|autotest" $R/rondo.log
     exit 0
 fi
 python "$REPO/tools/updtest/make_server.py" srv $PORT "$VER" "$MODE" "$DIST/RondoRecomp-$VER-windows-x64.zip"
@@ -48,7 +48,7 @@ if grep -q "UPDATE DID NOT INSTALL\|NO UPDATE\|TIMED OUT" $R/rondo_update.log; t
     ls $R/update 2>/dev/null && echo "(update/ left)"
     rm -f $R/rondo.log
     timeout 300 $R/rondo.exe --autotest >/dev/null 2>&1
-    grep -E "^version|^frames|autotest" $R/rondo.log
+    grep -E "^version|^frames:|^instructions|decompiled|autotest" $R/rondo.log
     exit 0
 fi
 # the game restarted as a new process: its --autotest writes rondo.log
@@ -56,7 +56,7 @@ for i in $(seq 1 150); do [ -f $R/rondo.log ] && grep -q "^frames" $R/rondo.log 
 sleep 3
 kill $SERVER
 echo "-- the restarted game's --autotest:"
-grep -E "^version|^frames|autotest" $R/rondo.log
+grep -E "^version|^frames:|^instructions|decompiled|autotest" $R/rondo.log
 [ -f $R/update_marker.txt ] && echo "marker: $(cat $R/update_marker.txt)" || echo "MARKER MISSING"
 ls $R/update 2>/dev/null && echo "UPDATE FOLDER LEFT" || echo "update/ cleaned up"
 ls -d $R/sdk $R/zig $R/build/gen $R/misses.txt 2>/dev/null && echo "THE OLD BUILDER LEFT" || echo "nothing of an old builder left"
