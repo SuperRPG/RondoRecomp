@@ -207,8 +207,8 @@ Symphony's Richter
 Menu, Gameplay, Symphony's Richter adds a third hero beside Richter and Maria: Richter with
 his looks and his moves from Castlevania: Symphony of the Night. PLAYER SELECT on your
 file's page goes on to him after Maria (or after Richter, as long as you haven't freed
-her), and with PLAYER CHANGE, in the pause menu or at GAME OVER, Left and Right choose who
-comes next. His pictures come from your own disc image of that game: the first
+her), and Left and Right go through them there too. With PLAYER CHANGE, in the pause menu or
+at GAME OVER, Left and Right choose who comes next. His pictures come from your own disc image of that game: the first
 time you switch it on it asks for the .cue (or .chd) file. It has to be the PlayStation
 game's American version (SLUS-00067) or the Saturn game (T-9527G). The pictures are kept in symphony_richter.bin, next to
 settings.ini, so the disc image is needed only once.
