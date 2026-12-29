@@ -13870,6 +13870,9 @@ const Place places[] = {
     {0x81C8, 3984, 1, 2423, 0x6B, 0x5D81E2C3F45754A0ull, g_2423_1},
     {0x81CA, 6344, 1, 4512, 0x6B, 0xF307C47EA24F411Full, g_4512_0},
     {0x81CD, 1104, 1, 458, 0x6C, 0x283B7063B7F1A966ull, g_458_0},
+    {0x81CD, 1104, 1, 458, 0x6C, 0x2D252437ABCF2FD4ull, g_458_0},
+    {0x81CD, 1104, 1, 458, 0x6C, 0x564EA9927912E92Aull, g_458_0},
+    {0x81CD, 1104, 1, 458, 0x6C, 0xD7B250F7A839A6B2ull, g_458_0},
     {0x81CF, 6607, 1, 4765, 0x6B, 0x10E2BF680F80A6ADull, g_4765_0},
     {0x81D2, 3985, 1, 2423, 0x6B, 0x5DD93EC3F4A0B3CAull, g_2423_2},
     {0x81D6, 3986, 1, 2423, 0x6B, 0x5DE7D6C3F4ADF36Eull, g_2423_3},
@@ -14790,6 +14793,7 @@ const Place places[] = {
     {0xA024, 6487, 1, 4647, 0x6F, 0x6761DA1A2FDA0301ull, g_4647_0},
     {0xA027, 1164, 1, 482, 0x6D, 0x5C470730FB211A31ull, g_482_0},
     {0xA027, 2213, 1, 1191, 0x6D, 0xD9DF9B7C4554E998ull, g_1191_0},
+    {0xA049, 6488, 1, 4648, 0x6F, 0x8E0DF59249BAA5F3ull, g_4648_0},
     {0xA049, 6488, 1, 4648, 0x6F, 0x94FBD132B44061E8ull, g_4648_0},
     {0xA067, 1633, 1, 815, 0x6F, 0xC2BEB543028216E7ull, g_815_0},
     {0xA073, 1636, 1, 816, 0x6F, 0x1CA9518F8AF88B1Eull, g_816_0},
@@ -15723,6 +15727,7 @@ const Place places[] = {
     {0xB01D, 6128, 1, 4308, 0x70, 0xEF971C34B9D7550Bull, g_4308_0},
     {0xB01E, 5279, 1, 3527, 0x70, 0x241E63848A80BD2Aull, g_3527_0},
     {0xB022, 2710, 1, 1595, 0x70, 0x1767BD856A2B313Full, g_1595_0},
+    {0xB022, 2710, 1, 1595, 0x70, 0xC8AC513021342002ull, g_1595_0},
     {0xB026, 3799, 1, 2321, 0x70, 0xDE007B09ACD91445ull, g_2321_1},
     {0xB027, 6542, 1, 4701, 0x6F, 0x316334BC5CC2FB37ull, g_4701_0},
     {0xB028, 1295, 1, 571, 0x6D, 0x4D1A42AAFCA937BEull, g_571_1},
@@ -19497,6 +19502,7 @@ const Place places[] = {
     {0xDAB4, 5893, 1, 4099, 0x71, 0x7E46A850CD0CB7C9ull, g_4099_0},
     {0xDABD, 4563, 1, 2887, 0x74, 0x27E83EE1999DB2D3ull, g_2887_0},
     {0xDAC6, 2711, 1, 1595, 0x74, 0x41088853EB5C431Full, g_1595_1},
+    {0xDAC6, 2711, 1, 1595, 0x74, 0xBAD7293E36F68DF4ull, g_1595_1},
     {0xDAC6, 3069, 1, 1782, 0x71, 0x651067025AF20CFBull, g_1782_0},
     {0xDAD0, 2514, 1, 1464, 0x6E, 0x3276688A9A0DBBE6ull, g_1464_0},
     {0xDAE9, 4564, 1, 2888, 0x74, 0x4320817A2B0D4182ull, g_2888_0},
@@ -19575,7 +19581,7 @@ const Place places[] = {
     {0xDF18, 4577, 1, 2901, 0x74, 0xFA7F45A2050C54B9ull, g_2901_0},
     {0xDFF8, 2677, 1, 1586, 0x74, 0xC6D6A6FC4061A4D0ull, g_1586_1},
 };
-const int n_places = 6376, n_functions = 4958;
+const int n_places = 6382, n_functions = 4958;
 const Function functions[] = {
     {"game_start", 0, 6, 0, 6, 0, (void *)game_start, 0, 12, 70, 0x3FFFFFFF},
     {"screen_start_over", 0, 1, 0, 6, 0, (void *)screen_start_over, 1, 12, 70, 0x3C000000},

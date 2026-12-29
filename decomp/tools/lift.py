@@ -1659,10 +1659,12 @@ def for_wide(f, c, found):
 WIDE_PLACES = [r.split("\t") for r in (Path(__file__).resolve().parents[1] / "config/wide.tsv").read_text().split("\n") if r and r[0] != "#"]
 
 
+ENGLISH = Path(__file__).resolve().parents[1] / "config/english.tsv"
 TIMES = Path(__file__).resolve().parents[1] / "config/time.tsv"      # by times.py
 USUAL_TIME = "12, 70"
 
-
+
+
 def call_form(q):
     """the helper that calls the routine at an address with values in the registers `q`"""
     return f"#define call_at_{q}(at, {', '.join('v' + r for r in q)}) ((void)call_regs(at, (Regs){{{', '.join(f'.{r} = v{r}' for r in q)}}}))"
@@ -1767,6 +1769,11 @@ def write(fs, names, out, files=16, port=False):
             glue.append(f"static void g_{n}_{j}(Regs *r) {{ {was}{f'r->{ret} = ' if ret else ''}{names.function(f)}({', '.join(a)});{''.join(lost)} }}")
             places.append((p[0], len(spans), len(sp), n, fnv(b"".join(b for _, b in code)), f"g_{n}_{j}", min(f.raw[p]["banks"])))
             spans += sp
+    for row in ENGLISH.read_text().split("\n"):             # the same functions as the English patch has them
+        if row and row[0] != "#":
+            place, h, of = row.split("\t")
+            bank, pc = (int(q, 16) for q in place.split(":"))
+            places += [(pc, *p[1:4], int(h, 16), *p[5:]) for p in places if p[0] == pc and p[6] == bank and fs[p[3]].id == of][:1]
     places.sort()
     twice = Counter((p[0], p[4]) for p in places)
     twice = [k for k, v in twice.items() if v > 1]

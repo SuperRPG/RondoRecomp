@@ -8,7 +8,8 @@
 --mine: only what these files of decomp/src define, with the drafts (draft.py) for all else: in the recorded states, and in ones that
 are made up. What fails in the draft in the same state isn't told: states can be made up that the game never has. (draft.py --all comes first.)
 --quick N: only N states of a function in each part. --times: for times.py, how long the original's functions took. --learn: registers.tsv gets what was found out about registers (program.py's
-registers()); program.py and lift.py --write come next, and then another check. JOBS at a time (10). Results: work/decomp/check/<part>.txt, all together in work/decomp/check.tsv."""
+registers()); program.py and lift.py --write come next, and then another check. PATCHED=<cue> in
+the environment: the states get the data of that disc, the game with a patch such as the English one (config/english.tsv). JOBS at a time (10). Results: work/decomp/check/<part>.txt, all together in work/decomp/check.tsv."""
 import os
 import re
 import subprocess
@@ -26,7 +27,7 @@ LIFTED = WORK / "gen" / "lifted"
 EXE = WORK / "bin" / "check.exe"
 RUNTIME = """runtime/cpu/huc6280.c runtime/cpu/huc6280_info.c runtime/pce/pce.c runtime/pce/video.c runtime/pce/disc.c runtime/pce/chd.c
     runtime/pce/discid.c runtime/pce/bios_hle.c runtime/pce/kanji_font.c runtime/pce/bram.c runtime/pce/sound.c runtime/pce/state.c
-    runtime/recomp/dispatch.c runtime/recomp/recomp_none.c runtime/util/png.c runtime/util/coroutine.c third_party/lzma/LzmaDec.c decomp/src/runtime.c""".split()
+    runtime/util/png.c runtime/util/coroutine.c third_party/lzma/LzmaDec.c decomp/src/runtime.c""".split()
 
 
 def build(why=False, tool="check"):

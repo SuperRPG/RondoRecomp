@@ -2,6 +2,7 @@
  * picture, with a shadow. A line is an object, and its text is drawn into the object's tiles while it can't be seen
  * yet, a letter a frame, from the font of the System Card. Then it rises a little as it gets brighter, stays, and sinks
  * as it goes. */
+#include "english.h"
 #include "objects.h"
 
 /* the slot of the line that has the colors; the other's is the next */
@@ -73,7 +74,7 @@ void subtitle_gets_letter(u8 x)
     bios.al = rd(letter + (u8)(at + 1));
     SET16(bios.bl, LETTER + FONT_ROW * 2);
     bios.dh = SIZE_12;
-    card_32();
+    if (!english_letters(ENGLISH_OPENING)) card_32();
     for (int row = 0; row < ROWS; row++) {
         if (row >= FONT_ROW && row < FONT_ROW + FONT_ROWS) continue;
         left_half[row * 2] = 0;

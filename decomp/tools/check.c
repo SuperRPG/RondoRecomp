@@ -11,6 +11,9 @@
  * With MADE_UP=n in the environment, instead: the functions named (with commas between) from n states each that are made up,
  * a part's own with the objects, the hero's place and the like changed at random, wherever the function's code is in memory.
  *
+ * With PATCHED=<cue> in the environment what a state has of the game's disc in memory is that disc's (the same with a
+ * patch on it, such as the English one) wherever the two differ.
+ *
  * (and prints each state that fails, after BAD). Prints a line a function: name, states tried, failed, not finished (it waits for an interrupt), and
  * the first difference. A hang or a crash in the C ends the program with 3 after "HANG function state". */
 #include <setjmp.h>
@@ -21,7 +24,6 @@
 
 #include "game.h"
 #include "pce/state.h"
-#include "recomp/recomp.h"
 
 typedef struct { uint16_t pc; uint8_t bank, len, b[7], n_mpr; uint32_t image, called; uint8_t takes, gives, entered, changed;
                  uint64_t count; uint16_t mpr[6]; } Insn;
@@ -410,6 +412,72 @@ static Regs make_up(uint32_t seed)
     return (Regs){.a = some(), .x = x, .y = r & 1 ? (u8)(0x10 + (r >> 1) % 0x44) : some(), .c = r >> 8 & 1, .z = r >> 9 & 1, .n = r >> 10 & 1, .v = r >> 11 & 1};
 }
 
+/* ---- the same states with a patched disc ---- */
+
+enum { SECTOR = 2048, SECTORS = 3000, PIECE = 32, PIECES = SECTOR / PIECE, HASHED = 1 << 18,
+       SLOTS = (sizeof ((Pce *)0)->cdram + sizeof ((Pce *)0)->superram) / SECTOR };
+static struct Changed { u8 was[SECTOR], is[SECTOR]; } *changed;
+static int n_changed;
+static int first_with[HASHED], next_with[SECTORS * PIECES];      /* the pieces of the sectors by what is in them (their numbers + 1) */
+
+static unsigned hash_of(const u8 *q, int which)
+{
+    uint64_t h = (unsigned)which + 1, v;
+    for (int i = 0; i < PIECE; i += 8) memcpy(&v, q + i, 8), h = (h ^ v) * 0x9E3779B97F4A7C15ull, h ^= h >> 29;
+    return (unsigned)(h % HASHED);
+}
+static bool all_the_same(const u8 *q) { return !memcmp(q, q + 1, PIECE - 1); }
+
+static void find_changed(const char *cue)
+{
+    static Disc d;
+    char err[256];
+    if (!disc_open(&d, cue, err, sizeof err)) { fprintf(stderr, "%s\n", err); exit(2); }
+    changed = calloc(SECTORS, sizeof *changed);
+    for (int i = 0; i < G->disc.n_tracks; i++) {
+        const DiscTrack *t = &G->disc.tracks[i];
+        for (int n = 0; t->data && n < t->sectors && n_changed < SECTORS; n++) {
+            struct Changed *c = &changed[n_changed];
+            if (disc_read_data(&G->disc, t->lba + n, 1, c->was) && disc_read_data(&d, t->lba + n, 1, c->is) && memcmp(c->was, c->is, SECTOR)) n_changed++;
+        }
+    }
+    for (int n = 0; n < n_changed * PIECES; n++) {
+        const u8 *q = changed[n / PIECES].was + n % PIECES * PIECE;
+        if (all_the_same(q)) continue;
+        int *first = &first_with[hash_of(q, n % PIECES)];
+        next_with[n] = *first;
+        *first = n + 1;
+    }
+    disc_close(&d);
+}
+
+/* What is in memory of a sector may have changed since: the one that has most in common with it, if that is enough. */
+static void patch_memory(u8 *state)
+{
+    static int alike[SECTORS];
+    for (int slot = 0; slot < SLOTS; slot++) {
+        u8 *at = slot * SECTOR < (int)sizeof G->cdram ? G->cdram + slot * SECTOR : G->superram + slot * SECTOR - sizeof G->cdram;
+        memset(alike, 0, sizeof alike);
+        int best = -1, most = PIECES / 8;
+        for (int p = 0; p < PIECES; p++) {
+            const u8 *q = at + p * PIECE;
+            if (all_the_same(q)) continue;
+            for (int n = first_with[hash_of(q, p)]; n; n = next_with[n - 1])
+                if ((n - 1) % PIECES == p && !memcmp(changed[(n - 1) / PIECES].was + p * PIECE, q, PIECE) && ++alike[(n - 1) / PIECES] > most)
+                    most = alike[best = (n - 1) / PIECES];
+        }
+        for (int i = 0; best >= 0 && i < SECTOR; i++) if (at[i] == changed[best].was[i]) at[i] = changed[best].is[i];
+    }
+    pce_state_capture(G, state);
+}
+
+/* whether a function that is asked for may be at an address */
+static bool asked_for(const char *only, u16 pc)
+{
+    for (int i = 0; i < n_places; i++) if (places[i].pc == pc && strstr(only, functions[places[i].function].name)) return true;
+    return false;
+}
+
 int main(int argc, char **argv)
 {
     if (argc < 3) { fprintf(stderr, "check <game.cue> <trace part> [first state] [function]\n"); return 2; }
@@ -419,10 +487,10 @@ int main(int argc, char **argv)
     AddVectoredExceptionHandler(1, on_crash);
     G = calloc(1, sizeof *G);
     if (!pce_init(G, argv[1], err, sizeof err) || !pce_boot(G, err, sizeof err)) { fprintf(stderr, "%s\n", err); return 2; }
-    recomp_set_enabled(false);
     G->mute_cdda = true;
     ram = G->wram;
     original_stuck = on_stuck;
+    if (getenv("PATCHED")) find_changed(getenv("PATCHED"));
     size_t n_insn, n_idx, n_dat;
     const Insn *ins = load(argv[2], "insns.bin", &n_insn);
     for (size_t i = 0; i < n_insn / sizeof *ins; i++) { int n = place_in_ran(ins[i].bank, ins[i].pc); ran[n >> 3] |= 1 << (n & 7); }
@@ -480,6 +548,7 @@ int main(int argc, char **argv)
                 const uint32_t *q = idx + (size_t)k * rec;
                 for (size_t i = 0; i < chunks; i++) memcpy(base + i * CHUNK, dat + (size_t)q[1 + i] * CHUNK, CHUNK);
                 pce_state_restore(G, base);
+                if (changed) patch_memory(base);
                 places_changed();
                 for (int j = 0; j < n_chosen; j++) {       /* where they are in it, before anything runs */
                     there[j] = NULL;
@@ -500,8 +569,10 @@ int main(int argc, char **argv)
             if (++k >= count) break;
             const uint32_t *q = idx + (size_t)k * rec;
             pc = ins[q[0]].pc;
+            if (only && !asked_for(only, pc)) continue;
             for (size_t i = 0; i < chunks; i++) memcpy(st + i * CHUNK, dat + (size_t)q[1 + i] * CHUNK, CHUNK);
             pce_state_restore(G, st);
+            if (changed) patch_memory(st);
             places_changed();
             at = place_at(pc);
             if (!at) { unknown++; continue; }
