@@ -252,7 +252,7 @@ void stage_map_line_grows(void)
 void stage_map_shows_title(void)
 {
     text_put(nth(STAGE_NUMBERS, chosen_stage()));
-    text_put(nth(rd(FILE_HERO + game.file) == 0 ? TITLES : TITLES_MARIA, chosen_stage()));
+    text_put(nth(rd(FILE_HERO + game.file) == PLAYS_MARIA ? TITLES_MARIA : TITLES, chosen_stage()));
 }
 
 /* ---- back to the menu: a piece of it in each step ---- */
@@ -284,7 +284,7 @@ void stage_map_puts_menu_back(void)
 void stage_map_puts_list_back(void)
 {
     file_list_shows();
-    tiles_put_0(file_has_maria(file_starts()) ? 0x13 : 0x12);
+    tiles_put_0(file_has_choice(file_starts()) ? 0x13 : 0x12);
     menu_next_substep();
 }
 
@@ -299,14 +299,15 @@ void stage_map_puts_page_back(void)
     file_page_puts_number();
     file_name_put(game.file + PAGE_ENTRY);
     file_percent_put(game.file + PAGE_ENTRY);
-    menu_puts_figures(file_has_maria(file_starts()) ? 3 : 5);
+    menu_puts_figures(file_has_choice(file_starts()) ? 3 : 5);
     u8 who = rd(FILE_HERO + game.file);
     obj.param[BOTH_HEROES] = who;
     obj.timer[BOTH_HEROES] = who;
-    if (file_has_maria(file_starts())) obj.picture[PLATE] = rd(PLATE_PICTURES + who);
+    if (file_has_choice(file_starts())) obj.picture[PLATE] = rd(PLATE_PICTURES + who);
     for (int n = 0; n < 4; n++)
         if ((rd(FILE_MAIDENS + file_starts()) >> n & 1) == 0) obj.picture[maidens[n]] = 0;
     for (int x = 0x10; x < 0x40; x++) obj.x_page[x]--;
+    if (third_hero_ready) file_page_third_starts();
     layers.x_high[0]++;
     menu_goes_to(FILE_PAGE);
 }

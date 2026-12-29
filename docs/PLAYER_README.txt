@@ -209,10 +209,13 @@ hold it.
 
 Symphony's Richter
 ------------------
-Menu, Gameplay, Symphony's Richter gives Richter his looks and his moves from Castlevania:
-Symphony of the Night. His pictures come from your own disc image of that game: the first
+Menu, Gameplay, Symphony's Richter adds a third hero beside Richter and Maria: Richter with
+his looks and his moves from Castlevania: Symphony of the Night. PLAYER SELECT on your
+file's page goes on to him after Maria (or after Richter, as long as you haven't freed
+her), and with PLAYER CHANGE, in the pause menu or at GAME OVER, Left and Right choose who
+comes next. His pictures come from your own disc image of that game: the first
 time you switch it on it asks for the .cue (or .chd) file. It has to be the PlayStation
-game's American version (SLUS-00067). The pictures are kept in symphony_richter.bin, next to
+game's American version (SLUS-00067) or the Saturn game (T-9527G). The pictures are kept in symphony_richter.bin, next to
 settings.ini, so the disc image is needed only once.
 
   Run              tap a direction twice, or hold the Run control (LB / S)
@@ -340,8 +343,9 @@ Gameplay   Skip cinematics: Press START, Automatically, or Never. During the log
            them without holding Up (Up is held for you while you come down, unless you
            attack or hold Down; after a whip in the jump too, once the whip is put away).
            Not in RetroAchievements hardcore mode
-           Symphony's Richter (off by default): Richter looks and moves as in Symphony of
-           the Night (see Symphony's Richter below). Not in RetroAchievements hardcore
+           Symphony's Richter (off by default): a third hero at PLAYER SELECT and PLAYER
+           CHANGE, Richter as he looks and moves in Symphony of the Night (see Symphony's
+           Richter above). Not in RetroAchievements hardcore
            mode, and only with Decompiled code on
            Run (on by default): holding the Run control (LB / S) runs, as in Symphony of
            the Night (see Controls above); off, it does nothing

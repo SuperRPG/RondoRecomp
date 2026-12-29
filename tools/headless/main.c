@@ -564,6 +564,7 @@ int main(int argc, char **argv)
         subpix_after_frame(&pce);
         if (prompt_dev >= 0) prompt_after_frame(&tp, &pce);
         if (pause_menu_on) {
+            game_over_draw_name(&pce);
             if (!pause_menu_draw(&pm, &pce)) printf("pause menu: the game's letters not found on the disc\n");
             if (pm.want_exit) {
                 pm.want_exit = false;

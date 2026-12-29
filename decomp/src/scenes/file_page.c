@@ -167,6 +167,8 @@ u8 count_set_bits(u8 a)
 void file_page_heroes_move(void)
 {
     if (obj.y[BOTH_HEROES] == 0) return;
+    if (third_hero_ready) file_page_third_moves();
+    if (third_hero_ready && file_page_third_is_chosen()) return;
     file_page_hero_changes(BOTH_HEROES);
     u8 x = PLATE;
     if (name_changes[x] == 0) return;
@@ -181,7 +183,7 @@ void file_page_heroes_move(void)
 /* The one who is chosen gets the light, and stands with it when that is done. */
 void file_page_hero_changes(u8 x)
 {
-    enum { MARIA_SPEAKS = 0x31, RICHTER_SPEAKS = 0x37 };      /* pictures with a sound */
+    enum { RICHTER_SPEAKS = 0x31, MARIA_SPEAKS = 0x37 };      /* pictures with a sound */
     u8 what = hero_shown[x], going_on;
     if (what != hero_was[x]) {
         obj.anim_wait[x] = 0;
@@ -198,7 +200,7 @@ void file_page_hero_changes(u8 x)
         hero_shown[x] = stands;
         hero_was[x] = stands;
     } else if (changed) {
-        if (obj.picture[x] == MARIA_SPEAKS) play_sound(0x79);
-        else if (obj.picture[x] == RICHTER_SPEAKS) play_sound(0x78);
+        if (obj.picture[x] == RICHTER_SPEAKS) play_sound(0x79);
+        else if (obj.picture[x] == MARIA_SPEAKS) play_sound(0x78);
     }
 }

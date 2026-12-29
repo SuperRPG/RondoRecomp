@@ -162,7 +162,7 @@ ISO/WAV/BIN tracks); everything derived from it goes to `work/`, which is git-ig
 - A pause menu on the game's own pause screen (RUN / START): CONTINUE, SAVE & END (saves your progress without using a continue) and, with Maria unlocked, PLAYER CHANGE, in the game's own letters and heart cursor read from your disc
 - Super Castlevania IV moves (Gameplay page): 8-way whipping and dove throwing, and a limp whip, after Pizzano's Super Rondo of Blood hack (RondoRecomp's own version)
 - **Reduce slowdown** (Gameplay page, off by default): busy scenes such as Death's fight, scythes flying and blood splashing, keep full speed: the game's CPU gets half a frame of extra time each frame, the picture and sound waiting meanwhile. Not in RetroAchievements hardcore mode
-- **Symphony's Richter** (Gameplay page, off by default): Richter with his looks and moves from Symphony of the Night: the run, the slide and its kick, the spinning dash, the rising uppercut, the higher jump and the shadows behind him. His pictures are read from **your own** disc image of that game (PlayStation, the American version, `.cue` or `.chd`), which it asks for once; none of them are part of this project. Not in RetroAchievements hardcore mode
+- **Symphony's Richter** (Gameplay page, off by default): a third hero beside Richter and Maria at PLAYER SELECT and PLAYER CHANGE: Richter with his looks and moves from Symphony of the Night: the run, the slide and its kick, the spinning dash, the rising uppercut, the higher jump and the shadows behind him. His pictures are read from **your own** disc image of that game (the PlayStation's American version or the Saturn's, `.cue` or `.chd`), which it asks for once; none of them are part of this project. Not in RetroAchievements hardcore mode
 - Sticky stairs (Gameplay page, off by default): a jump comes down onto stairs without Up held
 - RetroAchievements
 - Discord status: your Discord profile shows the stage you're in (Stage 0 to 7, the other routes' 2' to 5', the final stage), the title screen or the start screen, and for how long; Gameplay page turns it off. Only the Discord app on the same computer is talked to
@@ -205,8 +205,8 @@ Findings so far: [docs/findings.md](docs/findings.md).
   as WASD, alongside the arrows), and a Japanese option (with your Japanese disc).
 - The original Japanese disc and the English translation, installed side by side (the
   Japanese story text uses a bundled public-domain kanji font in place of the System Card's).
-- Richter's run from Symphony of the Night (hold LB; on by default, Gameplay page turns it off; Double tap to run there adds tapping left or right twice), all of his moves and looks
-  from there with your own disc of it (Symphony's Richter, Gameplay page), and Maria cheats (unlocked; play as her
+- Richter's run from Symphony of the Night (hold LB; on by default, Gameplay page turns it off; Double tap to run there adds tapping left or right twice), the Richter from
+  there as a third hero to choose, with your own disc of it (Symphony's Richter, Gameplay page), and Maria cheats (unlocked; play as her
   from the Prologue on). See [docs/runtime.md](docs/runtime.md).
 - [RetroAchievements](https://retroachievements.org/game/4855): achievements, leaderboards and
   hardcore mode through RetroAchievements' own client library (rcheevos), for both discs.

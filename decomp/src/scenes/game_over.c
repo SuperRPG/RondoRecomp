@@ -6,7 +6,8 @@
 #include "objects.h"
 
 enum { LETTERS = 8, LAST_LETTER = 7, CURSOR = 8 };
-enum { BUTTON_I = 1, SELECT = 4, RUN = 8, UP = 0x10, DOWN = 0x40 };
+enum { BUTTON_I = 1, SELECT = 4, RUN = 8, UP = 0x10, RIGHT = 0x20, DOWN = 0x40, LEFT = 0x80 };
+enum { PLAYER_CHANGE = 2 };                                  /* game.choice */
 enum { MUSIC = 0x61, SILENCE = 0xFF, CURSOR_MOVES = 1 };
 
 enum { RICHTER_PHASES = 0x800B, MARIA_PHASES = 0x801A };
@@ -347,9 +348,26 @@ enum { MOVES_OF_TWO = 0x8492, MOVES_OF_THREE = 0x8496 };
 enum { CURSOR_Y = 0x849B, CHOSEN_SOUNDS = 0x849E, CURSOR_COLORS = 0x84BE, GLOW_STEPS = 10 };
 enum { LINE_COLORS = 0x0E };                                 /* the first line lit; the next number, the second */
 
-static bool can_change_hero(void)
+static bool can_be_maria(void)
 {
     return game.stage != 0 && progress[0] & 1;
+}
+static bool can_change_hero(void)
+{
+    return can_be_maria() || third_hero_ready;
+}
+
+/* With a third hero (view.h) PLAYER CHANGE has a choice too: LEFT and RIGHT go through the others. */
+static void another_player(int way)
+{
+    do player_wanted = next_player(player_wanted, can_be_maria(), way);
+    while (player_wanted == who_plays());
+}
+/* (mode_game_over turns Richter into Maria then, and her into him.) */
+static void player_is_the_wanted(void)
+{
+    plays_now(player_wanted);
+    game.character ^= 1;
 }
 
 void continue_menu_set_up(void)
@@ -370,6 +388,7 @@ void continue_menu_set_up(void)
     obj.sheet[CURSOR] = 3;
     obj.x[CURSOR] = 0x4F;
     game.choice = 0;
+    if (third_hero_ready) player_wanted = who_plays();
     continue_cursor_placed();
 }
 
@@ -394,8 +413,14 @@ void continue_menu_works(void)
     if (pads_pressed[0] & (RUN | BUTTON_I)) {
         play_sound(rd(CHOSEN_SOUNDS + game.character));
         play_sound(SILENCE);                                 /* (at once: nobody hears the one before) */
+        if (third_hero_ready && game.choice == PLAYER_CHANGE) player_is_the_wanted();
         game.step++;
         return;
+    }
+    if (third_hero_ready && (player_wanted >= PLAYERS || player_wanted == who_plays())) another_player(1);
+    if (third_hero_ready && game.choice == PLAYER_CHANGE && pads_pressed[0] & (LEFT | RIGHT)) {
+        another_player(pads_pressed[0] & RIGHT ? 1 : -1);
+        play_sound(CURSOR_MOVES);
     }
     u8 way = pads_pressed[0] & (UP | DOWN | SELECT);
     if (way == 0) return;

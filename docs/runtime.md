@@ -542,13 +542,21 @@ exact values in the facing direction are scaled by 2.3 / 1.25 (SotN's run agains
 which equals Rondo's), and the walk animation's frame timer gets an extra step on 5 frames
 of 6. The game's own movement code then handles walls, stairs and the camera.
 
-Symphony's Richter (`symphony.c`, `symphony_moves.c`; Gameplay page, off by default, off in hardcore mode and with
-the original code): Richter as in Symphony of the Night.
+Symphony's Richter (`symphony.c`, `symphony_disc.c`, `symphony_moves.c`, `symphony_page.c`; Gameplay page, off by default,
+off in hardcore mode and with the original code): Richter as in Symphony of the Night, as a third hero to choose.
 
-- The pictures: `symphony_read_disc` opens the player's image of that disc (American version; the file with Richter in it is
-  known by its hash), unpacks his sprites, their palettes and the order they are shown in, and writes
-  `symphony_richter.bin` to the profile folder. Nothing of it is in this repository. `rondo_headless --symphony-disc DISC
-  FILE` does the same.
+- The pictures: `symphony_read_disc` opens the player's image of that disc (the PlayStation's American version or the
+  Saturn's; the files with Richter in them are known by their hashes), unpacks his sprites, their palettes and the order
+  they are shown in, and writes `symphony_richter.bin` to the profile folder. Nothing of it is in this repository.
+  `rondo_headless --symphony-disc DISC FILE` does the same. The Saturn's sprites are the PlayStation's with every fifth
+  column doubled, for its 320 pixels a line; those columns are left out again.
+- Choosing him: for the game he is Richter (`game.character` 0) with a flag beside it, `third_hero` (view.h), in RAM the
+  game doesn't use, so it goes with save states. The decompiled menus ask `who_plays`, `next_player` and `plays_now`
+  (`decomp/src/scenes/third_hero.c`); while `third_hero_ready` is off they are the original's. On a file's page he stands
+  beside the other two, drawn from his own pictures (`PORT_SHEET`: an object whose picture is the port's), and the plate
+  under them turns over to his name, put together from the game's own plate and letters in video memory. The pause menu's
+  and GAME OVER's PLAYER CHANGE go through all who can be chosen, with Left and Right. He is only ever chosen there: the
+  title screen's recordings and Tactics are the others'.
 - The moves are the port's own code. The game's Richter stays in RAM with a state and picture of his own at all times, so
   enemies, doors, scenes and the camera need to know nothing. Once a frame, in the decompiled routine that runs his state,
   `hero_does` lets the port do it instead for standing, walking, crouching, jumping and falling; `obj.act` has bit 7 set

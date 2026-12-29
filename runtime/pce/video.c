@@ -655,7 +655,7 @@ static void render_painting(int y, int sy, int sx, uint16_t n, uint16_t attr, in
     int r = y - sy;
     if (r < 0 || r >= p->h) return;
     const uint8_t *px = p->pixels + r * p->w;
-    look |= (uint16_t)(PAINTED_PX | 0x100 | (attr & 0xF) << 4 | ((attr & 0x80) ? 0x8000 : 0));
+    look |= (uint16_t)((p->plain ? 0 : PAINTED_PX) | 0x100 | (attr & 0xF) << 4 | ((attr & 0x80) ? 0x8000 : 0));
     for (int c = 0; c < p->w; c++) {
         int x = sx - x0 + c, col = px[attr & 0x0800 ? p->w - 1 - c : c];
         if (!col || x < 0 || x >= w || out[x]) continue;
