@@ -39,11 +39,13 @@
 #include <sys/stat.h>
 #include <sys/utsname.h>
 #include <time.h>
-#include <ucontext.h>
 #include <unistd.h>
 #include <unwind.h>
 #ifdef __APPLE__
 #include <sys/sysctl.h>
+#include <sys/ucontext.h>
+#else
+#include <ucontext.h>
 #endif
 #endif
 
@@ -470,6 +472,7 @@ static void crash_place(const char *what, uintptr_t pc)
     } else crash_line("[crash]   %s 0x%lx", what, (unsigned long)pc);
 }
 
+#ifndef __APPLE__
 static _Unwind_Reason_Code crash_call(struct _Unwind_Context *c, void *n)
 {
     uintptr_t pc = (uintptr_t)_Unwind_GetIP(c);
@@ -479,6 +482,7 @@ static _Unwind_Reason_Code crash_call(struct _Unwind_Context *c, void *n)
     crash_place(what, pc);
     return _URC_NO_REASON;
 }
+#endif
 
 static void on_crash(int sig, siginfo_t *si, void *context)
 {
@@ -488,20 +492,36 @@ static void on_crash(int sig, siginfo_t *si, void *context)
     if (!once) {
         once = 1;
         static const char *const names[] = {"SIGSEGV", "SIGBUS", "SIGILL", "SIGFPE", "SIGABRT"};
+        signal(SIGALRM, SIG_DFL);             /* (the game ends, whatever becomes of its report) */
+        alarm(3);
         go_direct();
         crash_line("[crash] the game crashed: %s (code %d), address %p", names[which], si->si_code, si->si_addr);
         crash_state();
         const ucontext_t *u = context;
 #if defined(__APPLE__) && defined(__aarch64__)
         crash_place("at", (uintptr_t)u->uc_mcontext->__ss.__pc);
+        crash_place("called from", (uintptr_t)u->uc_mcontext->__ss.__lr);
+        /* by the frame pointers, which everything there keeps (the system's own walk never ends at the bottom of the
+         * game's stack, runtime/util/coroutine.c) */
+        const uintptr_t *f = (const uintptr_t *)u->uc_mcontext->__ss.__fp;
+        for (int i = 0; i < 32 && f && !((uintptr_t)f & 7) && f[1]; i++) {
+            char what[16];
+            snprintf(what, sizeof what, "#%d", i);
+            crash_place(what, f[1]);
+            if (f[0] <= (uintptr_t)f) break;
+            f = (const uintptr_t *)f[0];
+        }
 #elif defined(__linux__) && defined(__x86_64__)
         crash_place("at", (uintptr_t)u->uc_mcontext.gregs[REG_RIP]);
 #else
         (void)u;
 #endif
+#ifndef __APPLE__
         int n = 0;
         crash_line("[crash] called from (this report's own calls first):");
         _Unwind_Backtrace(crash_call, &n);
+#endif
+        alarm(0);
     }
     sigaction(sig, &signals_before[which], NULL);        /* the system's own handling next */
     if (si->si_code <= 0 || sig == SIGABRT) raise(sig);
