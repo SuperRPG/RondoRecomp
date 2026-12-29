@@ -80,7 +80,8 @@ endif()
 
 # The decompiled game (decomp/), and the port's way to a wide picture of it
 file(GLOB_RECURSE RONDO_DECOMP_SOURCES CONFIGURE_DEPENDS decomp/src/*.c)
-add_library(decomp STATIC decomp/port/bindings.c ${RONDO_DECOMP_SOURCES} tools/frontend/changes.c tools/frontend/level.c tools/frontend/widescreen.c)
+add_library(decomp STATIC decomp/port/bindings.c ${RONDO_DECOMP_SOURCES} tools/frontend/changes.c tools/frontend/level.c tools/frontend/widescreen.c
+  tools/frontend/symphony.c tools/frontend/symphony_moves.c)
 target_include_directories(decomp PUBLIC runtime decomp/include decomp/port)
 target_compile_options(decomp PRIVATE -O2 -w)
 target_link_libraries(decomp PUBLIC pce)

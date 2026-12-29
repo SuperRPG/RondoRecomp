@@ -54,6 +54,7 @@ typedef struct Settings {
     bool decompiled;       /* the decompiled game (decomp/) runs where it has the routine; off: the original code */
     bool reduce_slowdown;  /* extra CPU time so busy scenes do not slow down (pce.h; off by default) */
     bool sticky_stairs;    /* jumps land on stairs without Up held (moves.h; off by default) */
+    bool symphony;         /* Richter as in Symphony of the Night, from the player's disc of it (symphony.h) */
     bool run;              /* the Run control (hold LB) runs, as in Symphony of the Night (game.h) */
     bool discord;          /* the Discord app on this computer shows the stage on the player's profile (discord.h) */
     int slot;              /* save-state slot 1-9 */

@@ -98,6 +98,7 @@ void settings_load(Settings *s, const char *path)
         else if (!strcmp(key, "decompiled")) s->decompiled = n != 0;
         else if (!strcmp(key, "reduce_slowdown")) s->reduce_slowdown = n != 0;
         else if (!strcmp(key, "sticky_stairs")) s->sticky_stairs = n != 0;
+        else if (!strcmp(key, "symphony_richter")) s->symphony = n != 0;
         else if (!strcmp(key, "run")) s->run = n != 0;
         else if (!strcmp(key, "discord_status")) s->discord = n != 0;
         else if (!strcmp(key, "disc_en")) snprintf(s->disc_en, sizeof s->disc_en, "%s", val);
@@ -128,14 +129,14 @@ bool settings_save(const Settings *s, const char *path)
             "screen_effect = %d\neffect_strength = %d\nsides = %d\n"
             "torch_glow = %d\ncandle_glow = %d\nalcove_glow = %d\nmoon_glow = %d\nshield_shine = %d\nsail_sway = %d\nnight_sky = %d\n"
             "skip_cinematics = %d\nrewind = %d\nvolume = %d\ncustom_music = %d\nsubtitles = %d\nslot = %d\nstart_screen = %d\n"
-            "eight_way = %d\nlimp_whip = %d\ndecompiled = %d\nreduce_slowdown = %d\nsticky_stairs = %d\nrun = %d\ndiscord_status = %d\n"
+            "eight_way = %d\nlimp_whip = %d\ndecompiled = %d\nreduce_slowdown = %d\nsticky_stairs = %d\nsymphony_richter = %d\nrun = %d\ndiscord_status = %d\n"
             "cheat_health = %d\ncheat_hearts = %d\ncheat_lives = %d\n"
             "maria_unlocked = %d\nplay_maria = %d\n"
             "language = %d\ndisc_ja = %s\ndisc_en = %s\n",
             s->fullscreen, s->vsync, s->smooth_scroll, s->widescreen, s->wide_edges, s->wide_menus, s->room_sides, s->open_arenas, s->near_spawns, s->title_art, s->aspect, s->scaling, s->filter, s->effect, s->effect_strength, s->sides,
             s->torch_glow, s->candle_glow, s->alcove_glow, s->moon_glow, s->shield_shine, s->sail_sway, s->night_sky,
             s->skip, s->rewind, s->volume, s->custom_music, s->subtitles, s->slot, s->start_screen,
-            s->eight_way, s->limp_whip, s->decompiled, s->reduce_slowdown, s->sticky_stairs, s->run, s->discord,
+            s->eight_way, s->limp_whip, s->decompiled, s->reduce_slowdown, s->sticky_stairs, s->symphony, s->run, s->discord,
             s->cheat_health, s->cheat_hearts, s->cheat_lives,
             s->maria_unlocked, s->play_maria,
             s->language, s->disc_ja, s->disc_en);

@@ -56,6 +56,7 @@
 #include "subpix.h"
 #include "subdraw.h"
 #include "subtitles.h"
+#include "symphony.h"
 
 #define FRAME_RATE (7159090.0 / (455.0 * 263.0))   /* 59.826 Hz */
 #define AUDIO_RATE 44100
@@ -139,10 +140,11 @@ static void SDLCALL on_pick(void *userdata, const char *const *files, int filter
     SDL_SetAtomicInt(&p->done, 1);
 }
 
-static bool pick_file(SDL_Window *win, SDL_Renderer *ren, char *out, size_t n)
+static bool pick_file(SDL_Window *win, SDL_Renderer *ren, const char *kind, char *out, size_t n)
 {
     static Pick pick;
-    static const SDL_DialogFileFilter filters[] = {{"PC Engine CD image (*.cue, *.chd)", "cue;chd"}};
+    static SDL_DialogFileFilter filters[] = {{NULL, "cue;chd"}};
+    filters[0].name = kind;
     SDL_SetAtomicInt(&pick.done, 0);
     pick.path[0] = 0;
     SDL_ShowOpenFileDialog(on_pick, &pick, win, filters, 1, NULL, false);
@@ -161,6 +163,7 @@ static bool pick_file(SDL_Window *win, SDL_Renderer *ren, char *out, size_t n)
 }
 
 /* Command line, then the remembered path, then a search near the executable, then ask. */
+#define RONDO_IMAGE "PC Engine CD image (*.cue, *.chd)"
 static bool choose_disc(SDL_Window *win, SDL_Renderer *ren, const char *arg, char *out, size_t n)
 {
     if (arg) {
@@ -174,7 +177,7 @@ static bool choose_disc(SDL_Window *win, SDL_Renderer *ren, const char *arg, cha
                              "Select the .cue (or .chd) file of your Castlevania: Rondo of Blood disc image.\n"
                              "It will be remembered for next time.", win);
     for (;;) {
-        if (!pick_file(win, ren, out, n)) return false;
+        if (!pick_file(win, ren, RONDO_IMAGE, out, n)) return false;
         DiscKind kind = discid_identify(out, NULL);
         if (kind == DISC_RONDO) { locate_remember(out); return true; }
         if (kind == DISC_PCE_UNKNOWN) {
@@ -197,6 +200,46 @@ static bool choose_disc(SDL_Window *win, SDL_Renderer *ren, const char *arg, cha
     }
 }
 
+/* Gameplay > Symphony's Richter has been switched on for the first time: his pictures are read from the player's disc
+ * image of that game (symphony.h) and kept in the profile folder. An image that lies there already is taken without
+ * asking. False: there are none, `why` says it (empty: the player has changed their mind). */
+static bool symphony_from_disc(SDL_Window *win, SDL_Renderer *ren, const char *dir, char *why, int why_len)
+{
+    char file[1200], disc[1200];
+    why[0] = 0;
+    snprintf(file, sizeof file, "%s" SYMPHONY_FILE, dir);
+    if (symphony_load(file)) return true;
+    static const char *const KINDS[] = {"*.cue", "*.chd"};
+    for (int k = 0; k < 2; k++) {
+        int count = 0;
+        bool found = false;
+        char **names = SDL_GlobDirectory(dir, KINDS[k], SDL_GLOB_CASEINSENSITIVE, &count);
+        for (int i = 0; names && i < count && !found; i++) {
+            snprintf(disc, sizeof disc, "%s%s", dir, names[i]);
+            found = symphony_read_disc(disc, file, why, why_len) && symphony_load(file);
+        }
+        SDL_free(names);
+        why[0] = 0;
+        if (found) return true;
+    }
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "Symphony's Richter",
+                             "Select the .cue (or .chd) file of your Castlevania: Symphony of the Night disc image\n"
+                             "(PlayStation, the American version). Richter's pictures are read from it once and kept.", win);
+    for (;;) {
+        if (!pick_file(win, ren, "PlayStation disc image (*.cue, *.chd)", disc, sizeof disc)) return false;
+        if (symphony_read_disc(disc, file, why, why_len) && symphony_load(file)) return true;
+        const SDL_MessageBoxButtonData buttons[] = {
+            {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Choose another"},
+            {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Cancel"},
+        };
+        const SDL_MessageBoxData box = {SDL_MESSAGEBOX_ERROR, win, "Symphony's Richter",
+                                        why[0] ? why : "That file could not be read.", 2, buttons, NULL};
+        int id = 0;
+        SDL_ShowMessageBox(&box, &id);
+        if (id != 1) return false;
+    }
+}
+
 /* ---- the running game ---------------------------------------------------------------- */
 
 static Pce pce;
@@ -209,6 +252,8 @@ static char music_dir[1100]; /* custom music's folder (music.h): the profile's m
 static TitlePrompt prompt;   /* the title's PUSH RUN BUTTON! as this PC's button (pad set per frame) */
 static Moves moves;          /* the Gameplay page's 8-way whip and limp whip (moves.h) */
 static MoveOptions move_opts;   /* this frame's: off in hardcore mode and the tests */
+static bool symphony_on;     /* Gameplay > Symphony's Richter (symphony.h), this frame */
+static bool run_held;        /* ... and the Run control, which he has a run of his own for */
 static Wide wide;            /* 16:9 widescreen (wide.h): decided before every frame */
 static bool smooth_on;       /* Video > Smooth scrolling (subpix.h), as the menu last set it */
 /* the player's art beside still screens (titleart.h): every *_sides.png in the profile folder
@@ -288,6 +333,7 @@ static void run_frame_as(bool live)
     subpix_frame(&pce, smooth_on);
     prompt_before_frame(&prompt, &pce);
     moves_before_frame(&moves, &pce, &move_opts, live);
+    symphony_frame(&pce, symphony_on, live && run_held);
     pce_run_frame(&pce);
     pictures_after_frame(&pce);
     subpix_after_frame(&pce);
@@ -358,6 +404,7 @@ static bool start_game(Session *ss, const char *disc_arg, char *err, int err_len
     flush_bram(ss);
     pce_close(&pce);
     view_start();
+    symphony_start();
     if (!pce_init(&pce, disc, err, err_len) || !pce_boot(&pce, err, err_len)) return false;
     snprintf(ss->disc, sizeof ss->disc, "%s", disc);
     int language = disc_language(disc);
@@ -399,7 +446,7 @@ static void switch_language(Session *ss, Settings *set, const char *main_disc, b
                 : "The English patch is its own disc image (the fan translation).\nSelect its .cue (or .chd) file; "
                   "it will be remembered.\n(Running Setup with its zip installs it next to the Japanese "
                   "original.)", win);
-        if (!pick_file(win, ren, disc, sizeof disc)) problem = "No disc chosen";
+        if (!pick_file(win, ren, RONDO_IMAGE, disc, sizeof disc)) problem = "No disc chosen";
         else if (discid_identify(disc, NULL) == DISC_INVALID) problem = "That is not a PC Engine CD image";
         else if (disc_language(disc) != want)
             problem = want == LANG_JA ? "That is the English patch" : "That is the Japanese original";
@@ -821,6 +868,14 @@ int main(int argc, char **argv)
     Settings set;
     settings_load(&set, settings_path);
     load_title_art(pref_dir);
+    if (set.symphony) {                       /* (his pictures were read from the player's disc when it was switched on) */
+        char file[1200];
+        snprintf(file, sizeof file, "%s" SYMPHONY_FILE, pref_dir);
+        if (!symphony_load(file)) {
+            SDL_Log("Symphony's Richter is off: no pictures in %s", SYMPHONY_FILE);
+            set.symphony = false;
+        }
+    }
     secret_set_title_arts(arts, n_arts);
     if (showcase) {   /* the options it changes are kept next to the script, not in the profile */
         snprintf(settings_path, sizeof settings_path, "%s.settings.ini", showcase);
@@ -1459,6 +1514,16 @@ int main(int argc, char **argv)
             }
         }
 
+        if (set.symphony && !symphony_loaded() && !test_mode) {       /* switched on for the first time */
+            char why[256];
+            set.symphony = symphony_from_disc(win, ren, pref_dir, why, sizeof why);
+            snprintf(menu.status, sizeof menu.status, "%s", set.symphony ? "Richter's pictures were read from your disc image."
+                                                                         : "Symphony's Richter is off: it needs your disc image of that game.");
+            SDL_Log("Symphony's Richter: %s", set.symphony ? "pictures read from the disc" : why[0] ? why : "no disc chosen");
+            settings_save(&set, settings_path);
+            input_cancel_macros(&in);
+            hold_input = true;
+        }
         if (ach_update() && !test_mode) settings_save(&set, settings_path);   /* a login's token */
         if (ach_take_reset()) {               /* hardcore switched on: from power-on */
             if (start_game(&ss, ss.disc, err, sizeof err) && !menu_on_start_screen(&menu)) show_osd("Hardcore mode: the game restarted");
@@ -1490,6 +1555,8 @@ int main(int argc, char **argv)
         {   /* the decompiled game. Its hook for patches is always in: it has to know of them when it is
              * switched on */
             bool in_c = set.decompiled && !hardcore;
+            symphony_on = in_c && set.symphony && !test_mode;
+            run_held = set.run && !test_mode && input_run_held(&in);
             pce_set_patch_hook(decomp_patched);
             pce_set_native(in_c ? decomp_call : NULL);
             decomp_slows = !set.reduce_slowdown;
@@ -1626,7 +1693,7 @@ int main(int argc, char **argv)
                 run_frame();
                 pause_font_ok = pause_menu_draw(&pause_menu, &pce);
                 game_apply_cheats(&pce, &cheats, &gw);
-                game_apply_run(&pce, set.run && !test_mode && !hardcore && input_run_held(&in), &gw);
+                game_apply_run(&pce, run_held && !hardcore && !symphony_on, &gw);
                 ach_frame();
                 ran_frame = true;
                 if (have_rewind && set.rewind) rewind_record(&rw, &pce, pce.pad);

@@ -9,6 +9,8 @@
 enum { RICHTER_TILES = 0xBE8E, RICHTER_BOX_OF = 0xBF08, RICHTER_BOXES = 0xBF84, RICHTER_STATES = 0xA27E };
 enum { MARIA_TILES = 0xC1A8, MARIA_BOX_OF = 0xC200, MARIA_BOXES = 0xC258, MARIA_STATES = 0xA2E3 };
 
+bool (*hero_does)(void);                                     /* (the port's: view.h) */
+
 enum { FULL_HEALTH = 0x5C, OWN_WEAPONS_END = 0x10, WATER_DROP = 0x9A, DROPS = 6 };
 enum { LEAVES_HIT_DEAD = 4, LEAVES_FALLEN = 5 };             /* game.leaving */
 /* layers.background: a room to go down in, where nothing crushes them */
@@ -349,6 +351,7 @@ void richter_does_his_state(void)
     }
     if (is_stone()) return;
     no_buttons_above_screen();
+    if (hero_does && hero_does()) return;
     /* 0 richter_stands, 1 richter_walks, 2 richter_crouch_steps, 3, 11 and 12 richter_jump_steps, 4 richter_falling,
        5 and 6 richter_goes_up_stairs, 7 and 8 richter_goes_down_stairs, 9 richter_is_hurt, 10 richter_landing */
     call_at(nth(RICHTER_STATES, obj.state[HERO]));

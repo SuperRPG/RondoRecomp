@@ -204,6 +204,8 @@ bool subpix_compose(const Pce *p, const uint32_t *src, int x_off, int w, int h, 
             if (valid && e[x] < 64) {
                 uint8_t c = t[T_CLASS + e[x]];
                 sh = c < 8 ? shift[c] : c == SCREEN ? screen : 0;
+            } else if (valid && e[x] == VDC_ENTRY_SHADE) {
+                sh = shift[0];               /* (it stays where it is in the level) */
             }
             moved |= sh != 0;
             fill(o, x * k - sh, x * k - sh + k, W, s[x]);

@@ -120,8 +120,8 @@ Japanese original are the same game there. To earn them:
    earn pops up as it unlocks, and leaderboard attempts show their progress at the top right.
    The page shows your account and the game's progress.
 Hardcore mode (off by default) is RetroAchievements' stricter way to play: while it is on,
-loading save states, rewind, the cheats, Richter's run (hold LB) and the 8-way and limp
-whip are off, and unlocks
+loading save states, rewind, the cheats, Richter's run (hold LB), Symphony's Richter and
+the 8-way and limp whip are off, and unlocks
 count as hardcore. Switching it on restarts the game. Without a connection the game plays
 as usual; unlocks made offline are sent when it is back.
 
@@ -203,6 +203,26 @@ Run is Richter's run from Symphony of the Night: hold LB while walking to go abo
 times as fast (his run there is 2.3 pixels a frame against a 1.25 walk; Rondo's walk is the
 same 1.25). Jumps started while running keep the speed. Maria runs too. It is on by
 default; Menu, Gameplay, Run turns it off for the game as it was made.
+
+Symphony's Richter
+------------------
+Menu, Gameplay, Symphony's Richter gives Richter his looks and his moves from Castlevania:
+Symphony of the Night. His pictures come from your own disc image of that game: the first
+time you switch it on it asks for the .cue (or .chd) file. It has to be the PlayStation
+game's American version (SLUS-00067). The pictures are kept in symphony_richter.bin, next to
+settings.ini, so the disc image is needed only once.
+
+  Run              tap a direction twice, or hold the Run control (LB / S)
+  Slide            hold Down and press Jump
+  Slide kick       press Jump again during the slide
+  Spinning dash    Up, Down, Down and ahead, then Attack
+  Rising uppercut  Down, Up, then Jump
+  Backflip         press Jump twice quickly, standing still
+  Jump             higher than in this game; let go early for a short hop
+
+The slide, the kick, the dash and the uppercut hurt what they touch, as much as the whip
+does. The rest stays this game's: the stairs, the sub-weapons and item crashes, the sounds,
+and what enemies do to him. Maria isn't changed.
 
 Start screen
 ------------
@@ -317,6 +337,9 @@ Gameplay   Skip cinematics: Press START, Automatically, or Never. During the log
            them without holding Up (Up is held for you while you come down, unless you
            attack or hold Down; after a whip in the jump too, once the whip is put away).
            Not in RetroAchievements hardcore mode
+           Symphony's Richter (off by default): Richter looks and moves as in Symphony of
+           the Night (see Symphony's Richter below). Not in RetroAchievements hardcore
+           mode, and only with Decompiled code on
            Run (on by default): holding the Run control (LB / S) runs, as in Symphony of
            the Night (see Controls above); off, it does nothing
            Discord status (on by default): while the Discord app runs on the same

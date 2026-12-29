@@ -16,7 +16,7 @@ typedef struct DiscTrack {
     char path[1008];
     long data_offset;     /* byte offset of the file's first sector */
     int sector_size;      /* 2048 or 2352 */
-    int user_offset;      /* 16 for MODE1/2352 */
+    int user_offset;      /* 16 for MODE1/2352, 24 for MODE2/2352 (the PlayStation's: symphony.h) */
     int file_index;       /* INDEX 01 position in the file (in a .chd: in the track), sectors */
     int sectors;
     int lba;              /* absolute LBA of INDEX 01 */
