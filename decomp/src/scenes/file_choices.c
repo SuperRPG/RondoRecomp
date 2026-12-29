@@ -220,10 +220,10 @@ static void file_starts_game(void)
     menu_goes_to(MENU_ENDS);
 }
 
-static void other_hero(void)
+static void other_hero(int way)
 {
     enum { HEROES = 0x33, HERO_NAME = 0x34, NAME_TURNS = 2 };
-    u8 before = rd(FILE_HERO + game.file), player = next_player(before, file_has_maria(file_starts()), 1);
+    u8 before = rd(FILE_HERO + game.file), player = next_player(before, file_has_maria(file_starts()), way);
     wr(FILE_HERO + game.file, player);
     if (third_hero_ready) file_page_changes_hero(before, player);
     if (player == PLAYS_THIRD) return;
@@ -251,7 +251,7 @@ void file_page_works(void)
             file_starts_game();
             return;
         case OTHER_HERO:
-            other_hero();
+            other_hero(1);
             return;
         case STAGE_SELECT:
             menu_goes_to(STAGE_SELECT_PAGE);
@@ -265,6 +265,11 @@ void file_page_works(void)
             menu_goes_to(TO_THIRD_PAGE);
             return;
         }
+    }
+    /* With a third hero (view.h) LEFT and RIGHT go through them too, as they do at GAME OVER. */
+    if (third_hero_ready && item_at == OTHER_HERO && pads_pressed[0] & (PAD_LEFT | PAD_RIGHT)) {
+        other_hero(pads_pressed[0] & PAD_RIGHT ? 1 : -1);
+        return;
     }
     menu_item_up_or_down(FILE_ITEMS);
     menu_flames_move();
