@@ -9,15 +9,15 @@
  * work at once, with all that it calls, and then its time passes. The few that may wait, and the splits, take a little
  * for each time they go to memory, and it has passed before they say anything to the hardware: there it matters in
  * which line they do. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include "pce/state.h"
 #include "port.h"
 #include "objects.h"
 #include "util/coroutine.h"
 #include "system/system.h"
 
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
 
 /* tools/lockstep.c --times: 16ths of a cycle for each time in those, and in a split; cycles for an interrupt, before its C
  * begins and after it */
@@ -101,7 +101,7 @@ void time_goes_on(void)
 enum { MAIN_LOOP = 0x4174 };             /* where the original waits for them, and nothing is under way */
 
 /* (game.h: idle) */
-static void wait(void)
+static void wait_for_next(void)
 {
     vdc_set_map_hook(NULL);          /* (an object that waits makes a new room, and what it draws from now on is that) */
     time_goes_on();
@@ -284,7 +284,7 @@ static void whole_game(void)
     running = true;
     count_anew();
     if (from_the_start) boot_program();
-    for (;;) wait();
+    for (;;) wait_for_next();
 }
 
 static void forget(void)
@@ -329,7 +329,7 @@ static bool run(Pce *p, uint64_t end)
         G = p;
         ram = p->wram;
         places_changed();
-        would_wait = wait;
+        would_wait = wait_for_next;
         set_now(NULL);
         stack = coroutine_new(whole_game);
         if (!stack) return false;

@@ -47,11 +47,11 @@ if [ ! -f "$DEPS/lib/libSDL3.0.dylib" ]; then
     rm -rf "$W"
 fi
 
-# the game and Setup (and the developer tools, unused here)
+# the game and Setup (and the developer tools, unused here), from nothing: what an older
+# build left must not pass for something that was built
+rm -rf "$L/cmake"
 cmake -S . -B "$L/cmake" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$DEPS" \
     -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
-# (first gone: one left from before must not pass for one that was built)
-rm -f "$L/cmake/rondo" "$L/cmake/rondo_setup" "$L/cmake/RondoRecomp Setup"
 cmake --build "$L/cmake" -j"$JOBS"
 for t in rondo rondo_setup "RondoRecomp Setup"; do
     [ -f "$L/cmake/$t" ] || { echo "mac: $t was not built"; exit 1; }
