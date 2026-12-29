@@ -240,7 +240,7 @@ static void file_page_shows_people(u8 number)
     for (int n = 0; n < 4; n++) {
         if (!(free >> n & 1)) obj.picture[MAIDENS[n]] = 0;
     }
-    if (third_hero_ready) file_page_third_starts();
+    if (guests_ready) file_page_guests_come();
 }
 
 void second_page_filled(void)
@@ -271,7 +271,7 @@ void second_page_filled(void)
     menu_puts_figures(figures);
     if (rd(NO_STAGE_SELECT)) obj.picture[STAGE_SELECT_SIGN] = 0;
     if (shows_people) file_page_shows_people(item);
-    else if (third_hero_ready) file_page_third_leaves();
+    else if (guests_ready) file_page_guests_leave();
     scroll_stands();
     menu_flames_move();
     menu_next_substep();

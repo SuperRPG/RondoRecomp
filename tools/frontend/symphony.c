@@ -1,4 +1,4 @@
-/* Symphony's Richter: his pictures, as symphony_disc.c took them from the player's own disc, and how they get into
+/* Symphony's heroes: their pictures, as symphony_disc.c took them from the player's own disc, and how they get into
  * Rondo's picture. See symphony.h. */
 #include "symphony_kept.h"
 
@@ -7,64 +7,104 @@
 #include <string.h>
 
 #include "pce/disc.h"
+#include "pce/state.h"
 #include "pce/video.h"
 
-enum { THIRD_PLATE_AT = 0xF0 };      /* the number of his plates' pictures (view.h, THIRD_PLATE) */
-enum { FRAMES_N = SYMPHONY_FRAMES, COLORS = SYMPHONY_COLORS, STEPS = SYMPHONY_STEPS, LONGEST = SYMPHONY_LONGEST };
+const SymphonyHero SYMPHONY[SY_HEROES] = {
+    {"symphony_richter.bin", "Symphony's Richter", "BELMONT"},
+    {"symphony_maria.bin", "Symphony's Maria", "RENARD"},
+    {"symphony_alucard.bin", "Alucard", "ALUCARD"},
+};
 
-static SymphonyKept kept;
-static uint8_t *pixels;
-static SymphonyPicture pictures[FRAMES_N];
-static VdcPainting paintings[THIRD_PLATE_AT + SYMPHONY_PLATES];
+enum { COLORS = SYMPHONY_COLORS, PICTURES = SYMPHONY_PICTURES, LONGEST = SYMPHONY_LONGEST };
+
+static struct {
+    SymphonyKept kept;
+    uint8_t *pixels;                 /* NULL: not loaded */
+    SymphonyPicture picture[PICTURES];
+} heroes[SY_HEROES];
+_Static_assert(SY_HEROES * SYMPHONY_SETS <= VDC_PAINT_SETS, "the chip has too few sets of colors");
+static VdcPainting paintings[SYMPHONY_PAINTINGS];
+static VdcPaint paint;
 
 /* ---- the file ---- */
 
-bool symphony_load(const char *file)
+static bool read_2_0(FILE *f, SymphonyKept *k)
 {
+    static SymphonyKept2_0 old;
+    if (fread(&old, sizeof old, 1, f) != 1) return false;
+    memset(k, 0, sizeof *k);
+    k->hero = SY_RICHTER;
+    k->pixels = old.pixels;
+    memcpy(k->colors[0], old.colors, sizeof old.colors);
+    memcpy(k->act, old.act, sizeof old.act);
+    for (int n = 0; n < SYMPHONY_FRAMES_2_0; n++) {
+        k->frame[n].x = old.frame[n].x;
+        k->frame[n].y = old.frame[n].y;
+        k->frame[n].w = old.frame[n].w;
+        k->frame[n].h = old.frame[n].h;
+        k->frame[n].at = old.frame[n].at;
+    }
+    return true;
+}
+
+static bool act_is_whole(const SymphonyStep *s)
+{
+    int i = 0;
+    while (i < SYMPHONY_STEPS && s[i].frames != 0 && s[i].frames != SYMPHONY_STAYS && s[i].picture < PICTURES) i++;
+    if (i == 0) return s[0].frames == 0 && s[0].picture == 0;                /* not there */
+    return i < SYMPHONY_STEPS && (s[i].frames == SYMPHONY_STAYS || (s[i].frames == 0 && s[i].picture < i));
+}
+
+bool symphony_load(int hero, const char *dir)
+{
+    char file[1200], magic[8];
+    snprintf(file, sizeof file, "%s%s", dir, SYMPHONY[hero].file);
     FILE *f = disc_fopen(file, "rb");
     if (!f) return false;
     static SymphonyKept k;
     uint8_t *px = NULL;
-    bool ok = fread(&k, sizeof k, 1, f) == 1 && !memcmp(k.magic, SYMPHONY_MAGIC, sizeof k.magic) && k.pixels > 0 &&
-              k.pixels <= SYMPHONY_ROOM && (px = malloc(k.pixels)) && fread(px, 1, k.pixels, f) == k.pixels;
+    bool ok = fread(magic, sizeof magic, 1, f) == 1 && fseek(f, 0, SEEK_SET) == 0;
+    if (ok && hero == SY_RICHTER && !memcmp(magic, SYMPHONY_MAGIC_2_0, sizeof magic)) ok = read_2_0(f, &k);
+    else ok = ok && !memcmp(magic, SYMPHONY_MAGIC, sizeof magic) && fread(&k, sizeof k, 1, f) == 1 && k.hero == (uint32_t)hero;
+    ok = ok && k.pixels > 0 && k.pixels <= SYMPHONY_ROOM && (px = malloc(k.pixels)) && fread(px, 1, k.pixels, f) == k.pixels;
     fclose(f);
-    for (int n = 0; ok && n < FRAMES_N; n++)
-        ok = k.frame[n].w <= LONGEST && k.frame[n].h <= LONGEST && k.frame[n].at + (uint32_t)k.frame[n].w * k.frame[n].h <= k.pixels;
-    for (int a = 0; ok && a < SY_ACTS; a++) {
-        int i = 0;
-        while (i < STEPS && k.act[a][i].frames != 0 && k.act[a][i].frames != SYMPHONY_STAYS && k.act[a][i].picture < FRAMES_N) i++;
-        ok = i > 0 && i < STEPS && (k.act[a][i].frames == SYMPHONY_STAYS || (k.act[a][i].frames == 0 && k.act[a][i].picture < i));
-    }
+    for (int n = 0; ok && n < PICTURES; n++)
+        ok = k.frame[n].w <= LONGEST && k.frame[n].h <= LONGEST && k.frame[n].set < SYMPHONY_SETS &&
+             (uint64_t)k.frame[n].at + (uint32_t)k.frame[n].w * k.frame[n].h <= k.pixels;
+    for (int a = 0; ok && a < SYMPHONY_ACTS; a++) ok = act_is_whole(k.act[a]);
     if (!ok) {
         free(px);
         return false;
     }
     vdc_set_paint(NULL);
-    free(pixels);
-    kept = k;
-    pixels = px;
-    for (int n = 0; n < FRAMES_N; n++) {
-        pictures[n] = (SymphonyPicture){kept.frame[n].x, kept.frame[n].y, kept.frame[n].w, kept.frame[n].h};
-        paintings[n] = (VdcPainting){kept.frame[n].w, kept.frame[n].h, false, pixels + kept.frame[n].at};
+    free(heroes[hero].pixels);
+    heroes[hero].kept = k;
+    heroes[hero].pixels = px;
+    for (int n = 0; n < PICTURES; n++) {
+        heroes[hero].picture[n] = (SymphonyPicture){k.frame[n].x, k.frame[n].y, k.frame[n].w, k.frame[n].h};
+        paintings[symphony_painting(hero, n)] =
+            (VdcPainting){k.frame[n].w, k.frame[n].h, false, (uint8_t)(hero * SYMPHONY_SETS + k.frame[n].set), k.frame[n].light != 0, px + k.frame[n].at};
     }
+    paint.known = false;
     return true;
 }
 
-bool symphony_loaded(void) { return pixels != NULL; }
+bool symphony_loaded(int hero) { return heroes[hero].pixels != NULL; }
 
-const SymphonyPicture *symphony_picture(int n)
+const SymphonyPicture *symphony_picture(int hero, int n)
 {
-    return pixels && n > 0 && n < FRAMES_N && pictures[n].w ? &pictures[n] : NULL;
+    return heroes[hero].pixels && n > 0 && n < PICTURES && heroes[hero].picture[n].w ? &heroes[hero].picture[n] : NULL;
 }
 
-const SymphonyStep *symphony_act(int act) { return kept.act[act]; }
+const SymphonyStep *symphony_act(int hero, int act) { return heroes[hero].kept.act[act]; }
 
-/* ---- his colors ----
+/* ---- their colors ----
  *
- * He has the sixteen of his own game, but the game he is in still has its way with him: it takes the screen to black
- * and back, turns him to stone, colors him blue in the water, flashes. All that it does to the hero's palette. So
- * each of his colors goes by the one of this game's Richter that is most like it: as that one is now to what it
- * usually is, so is his to its own (video.c). What the palette usually is the game's own table says. */
+ * They have the sixteen of their own game, but the game they are in still has its way with them: it takes the screen to
+ * black and back, turns them to stone, colors them blue in the water, flashes. All that it does to the hero's palette. So
+ * each of their colors goes by the one of this game's Richter that is most like it: as that one is now to what it
+ * usually is, so is theirs to its own (video.c). What the palette usually is the game's own table says. */
 
 enum { COLORS_BANK = 0x6C, ANIMATIONS = 0x1400, AS_USUAL = 9, FIRST_OF_HERO = 0x100 };
 /* In the file menu the bank has the menu's: a list with all the background's palettes and all the sprites', of which
@@ -114,38 +154,57 @@ static int nearest(uint32_t to, const uint32_t *of)
     return best;
 }
 
-static VdcPaint paint;
-
-static void match_colors(const Pce *p)
+/* who plays: whose colors what is left of the game's Richter has (his pieces on stairs) */
+static void match_colors(const Pce *p, int who)
 {
+    static int recolored_for = -1;
     uint32_t usual[COLORS];
-    if (!usual_colors(p, usual) || (paint.known && !memcmp(usual, paint.usual, sizeof usual))) return;
+    if (!usual_colors(p, usual) || (paint.known && who == recolored_for && !memcmp(usual, paint.usual, sizeof usual))) return;
     memcpy(paint.usual, usual, sizeof usual);
-    for (int i = 1; i < COLORS; i++) {
-        paint.like[i] = (uint8_t)nearest(kept.colors[i], usual);
-        paint.recolored[i] = kept.colors[nearest(usual[i], kept.colors)];
-    }
+    for (int hero = 0; hero < SY_HEROES; hero++)
+        for (int set = 0; set < SYMPHONY_SETS; set++) {
+            VdcPaintColors *c = &paint.set[hero * SYMPHONY_SETS + set];
+            for (int i = 1; i < COLORS; i++) c->like[i] = (uint8_t)nearest(c->own[i], usual);
+        }
+    for (int i = 1; i < COLORS; i++) paint.recolored[i] = heroes[who].kept.colors[0][nearest(usual[i], heroes[who].kept.colors[0])];
+    recolored_for = who;
     paint.known = true;
 }
 
 /* ---- */
 
+static unsigned ready_last;          /* symphony_frame's */
+static bool run_last;
+static void state_is_back(Pce *p)
+{
+    symphony_state_loaded(p);
+    symphony_frame(p, ready_last, run_last);
+}
+
 void symphony_start(void)
 {
     vdc_shades_go_with_states();
     symphony_moves_go_with_states();
+    pce_state_tell(state_is_back);
 }
 
-void symphony_frame(Pce *p, bool ready, bool run_held)
+void symphony_frame(Pce *p, unsigned ready, bool run_held)
 {
-    ready = ready && pixels != NULL;
+    ready_last = ready;
+    run_last = run_held;
+    int who = symphony_who_plays(p) - SY_PLAYERS;
+    for (int hero = 0; hero < SY_HEROES; hero++) {
+        if (!symphony_loaded(hero)) ready &= ~(1u << hero);
+        for (int set = 0; set < SYMPHONY_SETS; set++)
+            memcpy(paint.set[hero * SYMPHONY_SETS + set].own, heroes[hero].kept.colors[set], sizeof paint.set[0].own);
+        if (!(ready >> hero & 1) || p->wram[MODE] != FILE_MENU) continue;
+        for (int n = 0; n < SYMPHONY_PLATES; n++)
+            paintings[SYMPHONY_FIRST_PLATE + hero * SYMPHONY_PLATES + n] = (VdcPainting){64, 16, true, 0, false, symphony_plate(p, hero, n)};
+    }
     if (ready) {
-        memcpy(paint.own, kept.colors, sizeof paint.own);
         paint.list = paintings;
-        paint.n = THIRD_PLATE_AT + SYMPHONY_PLATES;
-        if (p->wram[MODE] == FILE_MENU)
-            for (int n = 0; n < SYMPHONY_PLATES; n++) paintings[THIRD_PLATE_AT + n] = (VdcPainting){64, 16, true, symphony_plate(p, n)};
-        match_colors(p);
+        paint.n = SYMPHONY_PAINTINGS;
+        match_colors(p, who < 0 ? 0 : who);
     }
     vdc_set_paint(ready ? &paint : NULL);
     symphony_moves_on(p, ready, run_held);

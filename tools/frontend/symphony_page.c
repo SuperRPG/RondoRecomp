@@ -1,37 +1,41 @@
-/* Symphony's Richter among those to choose from: how he stands on a file's page (PLAYER SELECT) and the plate with his
- * name there. See symphony.h; when he is shown and which way the plate turns is with the page itself, in
- * decomp/src/scenes/third_hero.c.
+/* Symphony's heroes among those to choose from: how they stand on a file's page (PLAYER SELECT) and the plates with their
+ * names there. See symphony.h; when they are shown and which way the plate turns is with the page itself, in
+ * decomp/src/scenes/guests.c.
  *
  * The page's own plates say RICHTER and MARIA, in marble with golden letters, straight and tilted each way for when they
- * turn over. His is put together from what is in video RAM with the page: the marble of the two plates where no
+ * turn over. Theirs are put together from what is in video RAM with the page: the marble of the two plates where no
  * letter is on it, and the menu's font, which has the shapes of the plates' letters. */
 #include "symphony.h"
+#include "symphony_acts.h"
 
 #include <string.h>
 
 #include "pce/video.h"
 
-/* ---- how he stands ---- */
+/* ---- how they stand ---- */
 
-/* He waits as he stands in play; chosen, he throws out his arm and then folds his arms, as the other Richter has. */
-static const struct { uint8_t until, picture; } CHOSEN[] = {
-    {5, 164}, {30, 168}, {36, 164}, {44, 177}, {50, 176}, {56, 175}, {62, 174}, {68, 173}
-};
-enum { WAITS = 1, ARMS_FOLDED = 172 };
+typedef struct { uint8_t until, picture; } Pose;             /* so many frames after they were chosen; the last: 0, it stays */
 
-uint8_t symphony_stands(int frames)
+/* Richter waits as he stands in play; chosen, he throws out his arm and then folds his arms, as the other Richter has. */
+static const Pose RICHTER[] = {{5, 164}, {30, 168}, {36, 164}, {44, 177}, {50, 176}, {56, 175}, {62, 174}, {68, 173}, {0, 172}};
+/* Maria turns around once and throws up her arm. */
+static const Pose MARIA[] = {{5, MA(258)}, {10, MA(259)}, {15, MA(260)}, {20, MA(261)}, {25, MA(262)}, {30, MA(263)}, {37, MA(264)}, {0, MA(265)}};
+/* Alucard throws his cape open. */
+static const Pose ALUCARD[] = {{8, AL(142)}, {12, AL(143)}, {16, AL(144)}, {20, AL(145)}, {26, AL(146)}, {33, AL(147)}, {37, AL(148)}, {0, AL(149)}};
+static const struct { uint8_t waits; const Pose *chosen; } POSES[SY_HEROES] = {{1, RICHTER}, {MA(47), MARIA}, {1, ALUCARD}};
+
+uint8_t symphony_stands(int hero, int frames)
 {
-    if (frames < 0) return WAITS;
-    for (int n = 0; n < (int)(sizeof CHOSEN / sizeof *CHOSEN); n++)
-        if (frames < CHOSEN[n].until) return CHOSEN[n].picture;
-    return ARMS_FOLDED;
+    if (frames < 0) return POSES[hero].waits;
+    const Pose *p = POSES[hero].chosen;
+    while (p->until != 0 && frames >= p->until) p++;
+    return p->picture;
 }
 
-/* ---- his plate ---- */
+/* ---- their plates ---- */
 
-enum { W = 64, H = 16, LETTERS = 8, GLYPH = 8, GLYPH_ROWS = 7, MOST_ROWS = 8 };
-static const char NAME[LETTERS + 1] = "SYMPHONY";
-static uint8_t plates[SYMPHONY_PLATES][H][W];
+enum { W = 64, H = 16, MOST_LETTERS = 8, GLYPH = 8, GLYPH_ROWS = 7, MOST_ROWS = 8 };
+static uint8_t plates[SY_HEROES][SYMPHONY_PLATES][H][W];
 
 /* video RAM: the plates' two halves by pattern (32 by 16 each), RICHTER's and MARIA's; the font's A */
 typedef struct { uint16_t left, right; } Halves;
@@ -79,22 +83,22 @@ static int touches(bool a[GLYPH_ROWS][GLYPH], bool b[GLYPH_ROWS][GLYPH], int aft
 }
 
 /* Where each letter goes, a pixel between them; where that is too wide, those stand closer that touch least. */
-static void set_letters(bool glyph[LETTERS][GLYPH_ROWS][GLYPH], int x[LETTERS])
+static void set_letters(int letters, bool glyph[][GLYPH_ROWS][GLYPH], int x[])
 {
-    int apart[LETTERS - 1], width, last = 0;
-    for (int n = 0; n < LETTERS - 1; n++) {
+    int apart[MOST_LETTERS] = {0}, width, last = 0;
+    for (int n = 0; n < letters - 1; n++) {
         apart[n] = 0;
         while (apart[n] < GLYPH + 1 && touches(glyph[n], glyph[n + 1], apart[n])) apart[n]++;
     }
     for (int y = 0; y < GLYPH_ROWS; y++)
-        if (last_ink(glyph[LETTERS - 1][y]) >= last) last = last_ink(glyph[LETTERS - 1][y]) + 1;
-    bool closer[LETTERS - 1] = {false};
+        if (last_ink(glyph[letters - 1][y]) >= last) last = last_ink(glyph[letters - 1][y]) + 1;
+    bool closer[MOST_LETTERS] = {false};
     for (;;) {
         width = last;
-        for (int n = 0; n < LETTERS - 1; n++) width += apart[n];
+        for (int n = 0; n < letters - 1; n++) width += apart[n];
         if (width <= W - 3) break;
         int best = -1, least = GLYPH_ROWS + 1;
-        for (int n = 0; n < LETTERS - 1; n++) {
+        for (int n = 0; n < letters - 1; n++) {
             int t = touches(glyph[n], glyph[n + 1], apart[n] - 1);
             if (!closer[n] && t < least) {
                 best = n;
@@ -106,12 +110,12 @@ static void set_letters(bool glyph[LETTERS][GLYPH_ROWS][GLYPH], int x[LETTERS])
         apart[best]--;
     }
     x[0] = 1 + (W - 2 - width) / 2;
-    for (int n = 1; n < LETTERS; n++) x[n] = x[n - 1] + apart[n - 1];
+    for (int n = 1; n < letters; n++) x[n] = x[n - 1] + apart[n - 1];
 }
 
-static void make_plate(const uint16_t *vram, int which, bool glyph[LETTERS][GLYPH_ROWS][GLYPH], const int at[LETTERS])
+static void make_plate(const uint16_t *vram, uint8_t (*out)[W], int which, int letters, bool glyph[][GLYPH_ROWS][GLYPH], const int at[])
 {
-    uint8_t from[2][H][W], (*out)[W] = plates[which];
+    uint8_t from[2][H][W];
     for (int n = 0; n < 2; n++) {
         read_half(vram, FROM[which].plate[n].left, from[n], 0);
         read_half(vram, FROM[which].plate[n].right, from[n], W / 2);
@@ -143,9 +147,9 @@ static void make_plate(const uint16_t *vram, int which, bool glyph[LETTERS][GLYP
                 out[y][x] = c;
                 break;
             }
-    /* and his on, their shadows first */
+    /* and the new ones on, their shadows first */
     for (int pass = 0; pass < 2; pass++)
-        for (int n = 0; n < LETTERS; n++)
+        for (int n = 0; n < letters; n++)
             for (int r = 0; r < rows; r++)
                 for (int c = 0; c < GLYPH; c++) {
                     if (!glyph[n][FROM[which].rows[r]][c]) continue;
@@ -163,7 +167,7 @@ static void make_plate(const uint16_t *vram, int which, bool glyph[LETTERS][GLYP
 }
 
 /* Made again when what they are made of has changed (another disc's font). */
-const uint8_t *symphony_plate(const Pce *p, int which)
+const uint8_t *symphony_plate(const Pce *p, int hero, int which)
 {
     enum { SPRITES = 0x280 / 2 * 64, SPRITES_N = (0x2B8 - 0x280) / 2 * 64, FONT = FONT_A * 16, FONT_N = 26 * 16 };
     static uint16_t made_of[SPRITES_N + FONT_N];
@@ -173,11 +177,14 @@ const uint8_t *symphony_plate(const Pce *p, int which)
         memcpy(made_of, vram + SPRITES, SPRITES_N * 2);
         memcpy(made_of + SPRITES_N, vram + FONT, FONT_N * 2);
         made = true;
-        static bool glyph[LETTERS][GLYPH_ROWS][GLYPH];
-        int at[LETTERS];
-        for (int n = 0; n < LETTERS; n++) read_glyph(vram, NAME[n], glyph[n]);
-        set_letters(glyph, at);
-        for (int n = 0; n < SYMPHONY_PLATES; n++) make_plate(vram, n, glyph, at);
+        for (int h = 0; h < SY_HEROES; h++) {
+            static bool glyph[MOST_LETTERS][GLYPH_ROWS][GLYPH];
+            const char *name = SYMPHONY[h].plate;
+            int at[MOST_LETTERS], letters = (int)strlen(name);
+            for (int n = 0; n < letters; n++) read_glyph(vram, name[n], glyph[n]);
+            set_letters(letters, glyph, at);
+            for (int n = 0; n < SYMPHONY_PLATES; n++) make_plate(vram, plates[h][n], n, letters, glyph, at);
+        }
     }
-    return plates[which][0];
+    return plates[hero][which][0];
 }

@@ -96,7 +96,9 @@ void settings_load(Settings *s, const char *path)
         else if (!strcmp(key, "limp_whip")) s->limp_whip = n != 0;
         else if (!strcmp(key, "reduce_slowdown")) s->reduce_slowdown = n != 0;
         else if (!strcmp(key, "sticky_stairs")) s->sticky_stairs = n != 0;
-        else if (!strcmp(key, "symphony_richter")) s->symphony = n != 0;
+        else if (!strcmp(key, "symphony_richter")) s->symphony[SY_RICHTER] = n != 0;
+        else if (!strcmp(key, "symphony_maria")) s->symphony[SY_MARIA] = n != 0;
+        else if (!strcmp(key, "symphony_alucard")) s->symphony[SY_ALUCARD] = n != 0;
         else if (!strcmp(key, "run")) s->run = n != 0;
         else if (!strcmp(key, "run_double_tap")) s->run_double_tap = n != 0;
         else if (!strcmp(key, "discord_status")) s->discord = n != 0;
@@ -128,14 +130,14 @@ size_t settings_text(const Settings *s, char *out, size_t n)
             "screen_effect = %d\neffect_strength = %d\nsides = %d\n"
             "torch_glow = %d\ncandle_glow = %d\nalcove_glow = %d\nmoon_glow = %d\nshield_shine = %d\nsail_sway = %d\nnight_sky = %d\n"
             "skip_cinematics = %d\nrewind = %d\nvolume = %d\ncustom_music = %d\nsubtitles = %d\nslot = %d\nstart_screen = %d\n"
-            "eight_way = %d\nlimp_whip = %d\nreduce_slowdown = %d\nsticky_stairs = %d\nsymphony_richter = %d\nrun = %d\nrun_double_tap = %d\ndiscord_status = %d\n"
+            "eight_way = %d\nlimp_whip = %d\nreduce_slowdown = %d\nsticky_stairs = %d\nsymphony_richter = %d\nsymphony_maria = %d\nsymphony_alucard = %d\nrun = %d\nrun_double_tap = %d\ndiscord_status = %d\n"
             "cheat_health = %d\ncheat_hearts = %d\ncheat_lives = %d\n"
             "maria_unlocked = %d\nplay_maria = %d\n"
             "language = %d\ndisc_ja = %s\ndisc_en = %s\n",
             s->fullscreen, s->vsync, s->smooth_scroll, s->widescreen, s->wide_edges, s->wide_menus, s->room_sides, s->open_arenas, s->near_spawns, s->title_art, s->aspect, s->scaling, s->filter, s->effect, s->effect_strength, s->sides,
             s->torch_glow, s->candle_glow, s->alcove_glow, s->moon_glow, s->shield_shine, s->sail_sway, s->night_sky,
             s->skip, s->rewind, s->volume, s->custom_music, s->subtitles, s->slot, s->start_screen,
-            s->eight_way, s->limp_whip, s->reduce_slowdown, s->sticky_stairs, s->symphony, s->run, s->run_double_tap, s->discord,
+            s->eight_way, s->limp_whip, s->reduce_slowdown, s->sticky_stairs, s->symphony[SY_RICHTER], s->symphony[SY_MARIA], s->symphony[SY_ALUCARD], s->run, s->run_double_tap, s->discord,
             s->cheat_health, s->cheat_hearts, s->cheat_lives,
             s->maria_unlocked, s->play_maria,
             s->language, s->disc_ja, s->disc_en);

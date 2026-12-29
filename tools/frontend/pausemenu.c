@@ -170,7 +170,7 @@ static void load(const Pce *p)
 
 static bool maria_unlocked(const Pce *p) { return (p->wram[0x1F40] & 1) != 0; }
 
-/* the menu's lines: the GAME OVER screen's, PLAYER CHANGE with Maria unlocked (or Symphony's Richter, symphony.h) */
+/* the menu's lines: the GAME OVER screen's, PLAYER CHANGE with Maria unlocked (or Symphony's heroes, symphony.h) */
 static int lines(const Pce *p) { return maria_unlocked(p) || symphony_can_be_chosen() ? 3 : 2; }
 
 /* who comes next, or before; never who plays */
@@ -260,6 +260,7 @@ static void put(Pce *p, int x, int y, uint32_t c)
 /* the letter that the names of those who play need besides, in the manner of the others, and which way there is
  * another name */
 static const struct { char letter; const char *row[8]; } MORE_LETTERS[] = {
+    {'B', {" CCCCC  ", " BC  CB ", " BCCCCA ", " 9C99CB ", " BB   BB", " BC   BC", " AAAAAA ", "        "}},
     {'M', {" CC   C9", " CBA ABC", " BCCACCB", " C9CCB9A", " BA 9 AC", " CC   CB", " BB   BB", " AA   AA"}},
     {'<', {"        ", "     C  ", "   CBC  ", " CB9BC  ", "   ABA  ", "     A  ", "        ", "        "}},
     {'>', {"        ", "  C     ", "  CBC   ", "  CB9BC ", "  ABA   ", "  A     ", "        ", "        "}},
@@ -281,12 +282,12 @@ static void text(Pce *p, int x, int y, const char *s, const uint16_t *pal)
     }
 }
 
-/* With Symphony's Richter to choose too, below PLAYER CHANGE: who comes next. The arrows: there is a choice. */
+/* With Symphony's heroes to choose too, below PLAYER CHANGE: who comes next. The arrows: there is a choice. */
 static void put_name(Pce *p, int x, int y, int who)
 {
     char s[16];
     bool choice = another(p, who, 1) != who;
-    snprintf(s, sizeof s, choice ? "< %s >" : "  %s", SYMPHONY_NAMES[who]);
+    snprintf(s, sizeof s, choice ? "< %s >" : "  %s", symphony_player(who));
     text(p, x, y, s, RED);
 }
 

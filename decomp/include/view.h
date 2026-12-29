@@ -34,11 +34,13 @@ extern void (*sprites_come)(int slot);
 /* And the port's for a Richter from another game (tools/frontend/symphony_moves.c): what the hero is drawn as, asked for
  * before his pieces, and before those of any object that has a picture of his (some scenes show one in his place).
  * False: as he is. `picture`: a picture of the port's own (runtime/pce/video.h, vdc_set_paint), with
- * its left edge and top so far from his place, and of his pieces only the whip's; 0: his own pieces, in the other's colors. */
-typedef struct { u16 picture; int x, y; } HeroLook;
+ * its left edge and top so far from his place, and of his pieces only the whip's (or not even that); 0: his own pieces, in the other's colors. */
+typedef struct { u16 picture; int x, y; bool without_whip; } HeroLook;
 extern bool (*hero_looks)(u8 x, HeroLook *look);
 /* what he does in this frame in place of his state's routine (hero/hero.c). False: that, then. */
 extern bool (*hero_does)(void);
+/* what his whip does in this frame, slot x, in place of whip_works (weapons/whip.c). False: that, then. */
+extern bool (*hero_whips)(u8 x);
 /* And the port's for the Run control (tools/frontend/game.h, game_apply_run): the hero has done his part of the frame, and
  * is moved next. */
 extern void (*hero_did)(void);
@@ -46,36 +48,42 @@ extern void (*hero_did)(void);
 /* One of the game's sounds, that the port wants to hear in the next frame. -1: none */
 extern int port_sound;
 
-/* A third hero to choose beside Richter and Maria: that Richter from the other game. For the game he is its own, and
- * game.character is 0 for him too; that it is he who plays is noted beside it. */
-extern bool third_hero_ready;                          /* the port has him, and he can be chosen */
-enum { PLAYS_RICHTER, PLAYS_MARIA, PLAYS_THIRD, PLAYERS };
-#define third_hero VIEW_RAM[VIEW_THIRD]                /* 1: he plays */
-#define player_wanted VIEW_RAM[VIEW_THIRD + 1]         /* GAME OVER's PLAYER CHANGE: who comes next */
+/* Heroes from another game to choose beside Richter and Maria: the port's guests (tools/frontend/symphony.h). For the
+ * game each of them is its own Richter, and game.character is 0 for them too; which of them plays is noted beside it. */
+enum { GUESTS = 3 };
+extern u8 guests_ready;                                /* a bit each: the port has them, and they can be chosen */
+enum { PLAYS_RICHTER, PLAYS_MARIA, PLAYS_GUEST, PLAYERS = PLAYS_GUEST + GUESTS };      /* (the first of them) */
+static inline bool is_guest(u8 player) { return player >= PLAYS_GUEST; }
+#define guest_plays VIEW_RAM[VIEW_GUEST]               /* which of them plays, counted from 1; 0: none */
+#define player_wanted VIEW_RAM[VIEW_GUEST + 1]         /* GAME OVER's PLAYER CHANGE: who comes next */
 /* The port's own PLAYER CHANGE, from the menu on its pause screen: who plays next, from the stage's start */
 enum { NO_PLAYER = 0xFF };
 extern u8 player_asked;
-u8 who_plays(void);                                    /* scenes/third_hero.c */
+u8 who_plays(void);                                    /* scenes/guests.c */
 void plays_now(u8 player);
 u8 next_player(u8 player, bool maria, int way);
-/* Pictures of the port's own as objects have them: with this sheet, obj.picture is the number. `look`: as above. */
-enum { PORT_SHEET = 0x7F };
-extern bool (*port_picture)(u8 picture, bool left, HeroLook *look);
-/* What he looks like on a file's page, so many frames after he has been chosen; -1: he isn't. And his name's plate there:
- * straight, and tilted away and towards us as it turns over. */
-extern u8 (*third_hero_stands)(int frames);
-enum { THIRD_PLATE = 0xF0, THIRD_PLATE_LEAVES, THIRD_PLATE_COMES };
-/* That page has Richter and Maria as one object, which a third one takes the light from: is it that object, and the palette
+/* Pictures of the port's own as objects have them: these sheets have each guest's, and the last one the plates with
+ * their names. obj.picture is the number. `look`: as above. */
+enum { GUEST_SHEET = 0x7C, PLATE_SHEET = GUEST_SHEET + GUESTS };
+extern bool (*port_picture)(u8 sheet, u8 picture, bool left, HeroLook *look);
+/* A plate: straight, and tilted away and towards us as it turns over */
+enum { PLATE_STRAIGHT, PLATE_LEAVES, PLATE_COMES, PLATES_OF_EACH };
+static inline u8 plate_picture(int guest, int which) { return 1 + guest * PLATES_OF_EACH + which; }
+/* What a guest looks like on a file's page, so many frames after they have been chosen; -1: they aren't. */
+extern u8 (*guest_stands)(int guest, int frames);
+/* That page has Richter and Maria as one object, which a guest takes the light from: is it that object, and the palette
  * one of its pieces has then. False: it isn't shown (Maria hasn't been freed). */
 bool file_page_has_pair(u8 x);
 bool file_page_shows_piece(u8 usual, u8 *palette);
+/* Before a frame, from the port: whoever is on such a page and can't be chosen any more goes. */
+void file_page_guests_go(void);
 
 /* What the wide picture has to remember goes with the save states: work RAM the game leaves alone. */
 #define VIEW_RAM (&ram[0x0600])
 enum {                                                 /* whose they are */
     VIEW_REACH = 0,                                    /* objects/spawn.c */
     VIEW_HITS = 0x10,                                  /* objects/hits.c */
-    VIEW_THIRD = 0x2C,                                 /* who plays: above */
+    VIEW_GUEST = 0x2C,                                 /* who plays: above */
     VIEW_ROOM = 0x30,                                  /* tools/frontend/widescreen.c */
     VIEW_LAYERS = 0x50,                                /* level/layers.c */
     VIEW_WAITING = 0x70,                               /* objects/spawn.c */

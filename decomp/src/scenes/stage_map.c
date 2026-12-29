@@ -307,7 +307,7 @@ void stage_map_puts_page_back(void)
     for (int n = 0; n < 4; n++)
         if ((rd(FILE_MAIDENS + file_starts()) >> n & 1) == 0) obj.picture[maidens[n]] = 0;
     for (int x = 0x10; x < 0x40; x++) obj.x_page[x]--;
-    if (third_hero_ready) file_page_third_starts();
+    if (guests_ready) file_page_guests_come();
     layers.x_high[0]++;
     menu_goes_to(FILE_PAGE);
 }

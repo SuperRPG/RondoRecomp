@@ -119,10 +119,10 @@ Japanese original are the same game there. To earn them:
    earn pops up as it unlocks, and leaderboard attempts show their progress at the top right.
    The page shows your account and the game's progress.
 Hardcore mode (off by default) is RetroAchievements' stricter way to play: while it is on,
-loading save states, rewind, the cheats, Richter's run (hold LB), Symphony's Richter and
-the 8-way and limp whip are off, and unlocks
-count as hardcore. Switching it on restarts the game. Without a connection the game plays
-as usual; unlocks made offline are sent when it is back.
+loading save states, rewind, the cheats, Richter's run (hold LB), the heroes from
+Symphony of the Night and the 8-way and limp whip are off, and unlocks count as hardcore.
+Switching it on restarts the game. Without a connection the game plays as usual; unlocks
+made offline are sent when it is back.
 
 Updates
 -------
@@ -202,17 +202,25 @@ default; Menu, Gameplay, Run turns it off for the game as it was made. With Game
 Double tap to run (off by default) you can also tap left or right, then press it again and
 hold it.
 
-Symphony's Richter
-------------------
-Menu, Gameplay, Symphony's Richter adds a third hero beside Richter and Maria: Richter with
-his looks and his moves from Castlevania: Symphony of the Night. PLAYER SELECT on your
-file's page goes on to him after Maria (or after Richter, as long as you haven't freed
-her), and Left and Right go through them there too. With PLAYER CHANGE, in the pause menu or
-at GAME OVER, Left and Right choose who comes next. His pictures come from your own disc image of that game: the first
-time you switch it on it asks for the .cue (or .chd) file. It has to be the PlayStation
-game's American version (SLUS-00067) or the Saturn game (T-9527G). The pictures are kept in symphony_richter.bin, next to
-settings.ini, so the disc image is needed only once.
+Heroes from Symphony of the Night
+---------------------------------
+Menu, Gameplay has three more heroes to switch on, with their looks and their moves from
+Castlevania: Symphony of the Night: Symphony's Richter, Symphony's Maria (grown up) and
+Alucard. PLAYER SELECT on your file's page goes on to them after Maria (or after Richter, as
+long as you haven't freed her), and Left and Right go through them there too. The plate
+under them says BELMONT, RENARD or ALUCARD. With PLAYER CHANGE, in the pause menu or at GAME
+OVER, Left and Right choose who comes next.
 
+Their pictures come from your own disc image of that game: the first time you switch one on
+it asks for the .cue (or .chd) file. Richter and Alucard are read from the PlayStation game's
+American version (SLUS-00067) or from the Saturn game (T-9527G); Maria only from the Saturn
+game, the one she can be played in. The pictures are kept in files next to settings.ini
+(symphony_richter.bin and so on), so the disc image is needed only once.
+
+Below, Jump and Attack are your Jump and Attack controls, and "ahead" is the way the hero
+looks. Up and Attack, or the Sub-weapon control, throws the sub-weapon, as always.
+
+Richter
   Run              tap a direction twice, or hold the Run control (LB / S)
   Slide            hold Down and press Jump
   Slide kick       press Jump again during the slide
@@ -221,9 +229,33 @@ settings.ini, so the disc image is needed only once.
   Backflip         press Jump twice quickly, standing still
   Jump             higher than in this game; let go early for a short hop
 
-The slide, the kick, the dash and the uppercut hurt what they touch, as much as the whip
-does. The rest stays this game's: the stairs, the sub-weapons and item crashes, the sounds,
-and what enemies do to him. Maria isn't changed.
+Maria
+  Ball of light    Attack; in the air with Down held too, slanting down
+  Kick             Attack with an enemy right in front of her
+  Stronger shots   hold Attack until her hand glows, then let go: a big ball, or after
+                   longer a disc; both go through enemies
+  Run              tap a direction twice, or hold the Run control
+  Flying kick      Attack while running or sliding; let go early to tumble back off
+                   what it hits
+  Slide            hold Down and press Jump
+  Step back        tap the Run control, standing still
+  Air jumps        press Jump in the air, twice
+  Dive kick        after both, Down and Jump, with a direction too to go slantwise; she
+                   jumps again off what it hits
+  High jump        Down, Up, then Jump; it hurts what her head meets
+
+Alucard
+  Sword            Attack, wherever he is; in the air with Down held, downward
+  Step back        tap the Run control, or hold Down and press Jump
+  Double jump      press Jump in the air
+  Dive kick        after it, Down and Jump, with a direction too to go slantwise; he
+                   bounces off what it hits
+  High jump        Down, Up, then Jump
+
+All of it hurts as much as the whip does. The rest stays this game's: the stairs, the
+sub-weapons and item crashes, the sounds, and what enemies do to them. Their magic from
+Symphony of the Night (Alucard's spells and shapes, Maria's animals) isn't in. The Maria of
+this game isn't changed.
 
 Start screen
 ------------
@@ -334,9 +366,10 @@ Gameplay   Skip cinematics: Press START, Automatically, or Never. During the log
            them without holding Up (Up is held for you while you come down, unless you
            attack or hold Down; after a whip in the jump too, once the whip is put away).
            Not in RetroAchievements hardcore mode
-           Symphony's Richter (off by default): a third hero at PLAYER SELECT and PLAYER
-           CHANGE, Richter as he looks and moves in Symphony of the Night (see Symphony's
-           Richter above). Not in RetroAchievements hardcore mode
+           Symphony's Richter, Symphony's Maria, Alucard (off by default): more heroes at
+           PLAYER SELECT and PLAYER CHANGE, as they look and move in Symphony of the Night
+           (see Heroes from Symphony of the Night above). Not in RetroAchievements
+           hardcore mode
            Run (on by default): holding the Run control (LB / S) runs, as in Symphony of
            the Night (see Controls above); off, it does nothing
            Double tap to run (off by default): left or right tapped, then pressed again

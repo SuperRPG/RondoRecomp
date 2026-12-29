@@ -24,6 +24,9 @@ void pce_state_unpack(uint8_t *snap);
 void pce_state_capture(const Pce *p, uint8_t *out);
 /* Restore a captured state into p, keeping p's host-side fields. */
 void pce_state_restore(Pce *p, const uint8_t *in);
+/* Called when a state is back, before the rest of its frame is played: for a host with a hand in what the program does,
+ * which the state may need otherwise than the frame before it did. */
+void pce_state_tell(void (*restored)(Pce *p));
 /* For the machine: this is such a moment; and there is none that counts any more. */
 void pce_state_keep(const Pce *p);
 void pce_state_keep_none(void);

@@ -114,16 +114,22 @@ enum { VDC_ATTR_PAINTED = 0x40, VDC_ATTR_RECOLORED = 0x20, VDC_PAINTED = 0x8000 
 typedef struct VdcPainting {
     uint8_t w, h;
     bool plain;             /* its colors are those of its sprite's palette, like any sprite's */
+    uint8_t set;            /* else which of the colors below are its own */
+    bool light;             /* it is added to what is behind it */
     const uint8_t *pixels;  /* a byte each, 0: nothing there */
 } VdcPainting;
+typedef struct VdcPaintColors {
+    uint32_t own[16];       /* the pictures' colors */
+    uint8_t like[16];       /* the game's color each goes by */
+} VdcPaintColors;
+enum { VDC_PAINT_SETS = 32 };                                /* (a power of two) */
 typedef struct VdcPaint {
     const VdcPainting *list;
     int n;
-    uint32_t own[16];       /* the pictures' colors */
-    uint8_t like[16];       /* the game's color each goes by */
+    VdcPaintColors set[VDC_PAINT_SETS];
     uint32_t usual[16];     /* the game's palette as it usually is */
     uint32_t recolored[16]; /* and what its colors are then in a sprite with VDC_ATTR_RECOLORED */
-    bool known;             /* the last three are */
+    bool known;             /* the last two are, and `like` */
 } VdcPaint;
 /* NULL: none. What it points to must stay valid. */
 void vdc_set_paint(const VdcPaint *paint);
