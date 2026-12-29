@@ -48,6 +48,6 @@ void titleart_layout(const Vdc *d, uint16_t out[TITLEART_ROWS][TITLEART_COLS]);
 void titleart_entries(const Vdc *d, uint16_t *out);
 
 /* If the last frame is t's screen, writes fb (the picture shown, 256 x h, `pitch` pixels a
- * row) with `ext` columns of art each side (ext <= TITLEART_SIDE) to out (256 + 2 ext wide,
+ * row) with `ext` columns of art each side (more than TITLEART_SIDE: mirrored on) to out (256 + 2 ext wide,
  * the same pitch) and returns true. */
 bool titleart_compose(TitleArt *t, const Pce *p, const uint32_t *fb, int h, int pitch, int ext, uint32_t *out);

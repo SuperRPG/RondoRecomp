@@ -11,13 +11,18 @@
 
 void changes_go_with_states(void);
 void changes_loaded(void);             /* one was loaded */
-/* From now on (off: no longer) for `p`. */
-void changes_keep(Pce *p, bool on);
+/* From now on (off: no longer) for `p`. as_the_game: they are only remembered, and the map in video RAM is left to
+ * the game (a demo). */
+void changes_keep(Pce *p, bool on, bool as_the_game);
 /* A room starts: it is as the level has it. (But where the game hasn't drawn it anew: the last bosses, one after
  * the other in the same room.) */
 void changes_room_starts(void);
 /* To be called at every vertical blank interrupt: `left`, `right`: how far the picture reaches past the game's screen. */
 void changes_at_blank(int left, int right);
+
+/* The game's own screen shows `entry` at column cx, row cy of the level, which has `plain` there: so it stays once it
+ * is only on the picture's sides. */
+void changes_seen(int cx, int cy, uint16_t entry, uint16_t plain);
 
 /* The entry an object has put at column cx, row cy of the level, or `entry` if none has. */
 uint16_t changes_cell(int cx, int cy, uint16_t entry);

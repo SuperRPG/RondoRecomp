@@ -50,6 +50,7 @@
 #include "widescreen.h"
 #include "port.h"
 #include "titleart.h"
+#include "pictures.h"
 #include "title_art_data.h"
 #include "secret.h"
 #include "subpix.h"
@@ -288,6 +289,7 @@ static void run_frame_as(bool live)
     prompt_before_frame(&prompt, &pce);
     moves_before_frame(&moves, &pce, &move_opts, live);
     pce_run_frame(&pce);
+    pictures_after_frame(&pce);
     subpix_after_frame(&pce);
     prompt_after_frame(&prompt, &pce);
     moves_after_frame(&moves, &pce, &move_opts, live);
@@ -1490,7 +1492,6 @@ int main(int argc, char **argv)
             bool in_c = set.decompiled && !hardcore;
             pce_set_patch_hook(decomp_patched);
             pce_set_native(in_c ? decomp_call : NULL);
-            decomp_in_play_only = true;
             decomp_slows = !set.reduce_slowdown;
             view_tell_sprites(building_sprites);
         }
@@ -1704,7 +1705,7 @@ int main(int argc, char **argv)
             /* Video > Title art: the player's art beside the title screen (titleart.h), while
              * the picture is not widened by the game itself */
             static uint32_t ta[PCE_FB_MAX_W * PCE_FB_MAX_H];
-            int ta_ext = wide.want < TITLEART_SIDE ? wide.want : TITLEART_SIDE;
+            int ta_ext = wide.want;
             /* (also when the game draws it wide: Wide menus keeps the file select wide for a
              * moment after it, and the stage map comes straight after it: the 256 in the
              * middle are compared) */

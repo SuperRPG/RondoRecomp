@@ -55,10 +55,16 @@ void titleart_entries(const Vdc *d, uint16_t *out)
         }
 }
 
+static uint32_t shaded(uint32_t c, int of_256)
+{
+    return of_256 >= 256 ? c : 0xFF000000u | ((c & 0xFF00FF) * (uint32_t)of_256 >> 8 & 0xFF00FF) | ((c & 0xFF00) * (uint32_t)of_256 >> 8 & 0xFF00);
+}
+
 bool titleart_compose(TitleArt *t, const Pce *p, const uint32_t *fb, int h, int pitch, int ext, uint32_t *out)
 {
+    enum { WHOLE = 110 };            /* (21:9 and a little more) */
     if (!t->loaded || h < 200 || ext <= 0 || p->vdc.fb_h < 200) return t->shown = false;
-    if (ext > TITLEART_SIDE) ext = TITLEART_SIDE;
+    if (ext > VDC_WIDE_MAX) ext = VDC_WIDE_MAX;
     if (h > TITLEART_H) h = TITLEART_H;
 
     /* the screen: its map entries stand where the file's do (most of them: a prompt
@@ -86,10 +92,14 @@ bool titleart_compose(TitleArt *t, const Pce *p, const uint32_t *fb, int h, int 
         o[ext] = o[ext + 1];
         /* (the colours this line was drawn with: the lightning changes them during the picture) */
         const uint32_t *pal = vdc_line_palette(y);
-        for (int x = 0; x < ext; x++) {
-            uint16_t l = t->side[y][TITLEART_SIDE - ext + x], r = t->side[y][TITLEART_SIDE + x];
-            o[x] = l == TITLEART_NONE || !lit ? 0xFF000000u : pal[l & 0x1FF];
-            o[w - ext + x] = r == TITLEART_NONE || !lit ? 0xFF000000u : pal[r & 0x1FF];
+        for (int k = 0; k < ext; k++) {
+            /* (wider than the art: mirrored at its outer edge; much wider, fading to black) */
+            int at = k % (2 * TITLEART_SIDE), shade = ext > WHOLE ? 256 * (ext - k) / (ext - TITLEART_SIDE) : 256;
+            if (at >= TITLEART_SIDE) at = 2 * TITLEART_SIDE - 1 - at;
+            if (shade > 256) shade = 256;
+            uint16_t l = t->side[y][TITLEART_SIDE - 1 - at], r = t->side[y][TITLEART_SIDE + at];
+            o[ext - 1 - k] = l == TITLEART_NONE || !lit ? 0xFF000000u : shaded(pal[l & 0x1FF], shade);
+            o[w - ext + k] = r == TITLEART_NONE || !lit ? 0xFF000000u : shaded(pal[r & 0x1FF], shade);
         }
     }
     return true;

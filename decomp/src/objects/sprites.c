@@ -20,14 +20,14 @@ static bool table_full;                              /* what follows goes to the
 enum { TO_THE_SIDES = 0x10, MOON = 0xA2 };
 /* the stage's title, and the letters of GAME OVER */
 static bool in_the_middle(u8 x) { return obj.kind[x] == 0 && (x > 4 || game.mode == GAME_OVER_MODE); }
-static bool of_the_picture(u8 x) { return view.on && (x >= BOSS_BAR || in_the_middle(x)); }
+static bool of_the_picture(u8 x) { return view_drawn.on && (x >= BOSS_BAR || in_the_middle(x)); }
 static int moved_out(u8 x)
 {
-    if (x == HUD || x == WEAPON_ICON) return -view.side_left;
-    if (x == BOSS_BAR && obj.sheet[x] == HUD_TYPE && AT_X(x) >= BAR_FROM - 8 && AT_X(x) < 256 + 64) return view.side_right;
-    if (in_the_middle(x)) return (view.side_right - view.side_left) / 2;
-    if ((obj.layer[x] & 0x7F) == 1) return view.riding;
-    if (obj.kind[x] == MOON) return -view.gone;
+    if (x == HUD || x == WEAPON_ICON) return -view_drawn.side_left;
+    if (x == BOSS_BAR && obj.sheet[x] == HUD_TYPE && AT_X(x) >= BAR_FROM - 8 && AT_X(x) < 256 + 64) return view_drawn.side_right;
+    if (in_the_middle(x)) return (view_drawn.side_right - view_drawn.side_left) / 2;
+    if ((obj.layer[x] & 0x7F) == 1) return view_drawn.riding;
+    if (obj.kind[x] == MOON) return -view_drawn.gone;
     return 0;
 }
 
@@ -50,13 +50,13 @@ static bool draw(u8 x)
 {
     const Round *r = &rounds[x];
     round_from = 0;
-    if (view.on && second_moon(x)) return false;
-    if (!view.on || r->every == 0 || r->kind != obj.kind[x]) return object_puts_sprites(x);
+    if (view_drawn.on && second_moon(x)) return false;
+    if (!view_drawn.on || r->every == 0 || r->kind != obj.kind[x]) return object_puts_sprites(x);
     int at = AT_X(x), camera = (layers.x_page[0] & 15) << 8 | layers.x[0];
     if (at + camera < r->end) object_puts_sprites(x);
     Spent spent = spent_so_far();                    /* (the others take the game no time) */
     for (int way = -1; way <= 1; way += 2)
-        for (int d = way * r->every; at + d >= -64 - view.left && at + d < 256 + 64 + view.right; d += way * r->every) {
+        for (int d = way * r->every; at + d >= -64 - view_drawn.left && at + d < 256 + 64 + view_drawn.right; d += way * r->every) {
             round_from = d;
             if (at + d + camera < r->end) object_puts_sprites(x);
         }
@@ -89,9 +89,10 @@ void sprites_build(void)
         game.self = x;
         Spent spent = spent_so_far();
         if (draw(x)) return;
-        if (table_full || beyond_the_game(x)) takes_no_more_than(spent);
+        if (table_full || (view_drawn.on && is_beyond_the_game(x))) takes_no_more_than(spent);
     }
-    if (table_full || arg[7] == 0) return;
+    /* (with one entry left the game keeps what it held before) */
+    if (table_full || (arg[7] == 0 && !view_drawn.on && !view_drawn.scene)) return;
     for (int left = arg[7]; left >= 0; left--)
         for (int word = 0; word < 4; word++) {
             io_wr(0x0002, 0);
@@ -104,9 +105,9 @@ void sprites_build(void)
 bool object_puts_sprites(u8 x)
 {
     if (sprites_come) sprites_come(x);
-    int at_y = AT_Y(x) + 0x40, at_x = AT_X(x) + 0x20 + (view.on ? moved_out(x) + round_from : 0);
+    int at_y = AT_Y(x) + 0x40, at_x = AT_X(x) + 0x20 + (view_drawn.on ? moved_out(x) + round_from : 0);
     bool negative, to_the_sides = of_the_picture(x);
-    int left = to_the_sides ? view.side_left : view.left, right = to_the_sides ? view.side_right : view.right;
+    int left = to_the_sides ? view_drawn.side_left : view_drawn.left, right = to_the_sides ? view_drawn.side_right : view_drawn.right;
     tmp[8] = at_y;
     tmp[9] = at_y >> 8;
     tmp[0xA] = at_x;
@@ -157,7 +158,7 @@ bool object_puts_sprites(u8 x)
                     arg[7]--;
                     negative = (s8)arg[7] < 0;
                     if (negative) {
-                        if (!view.on) return true;
+                        if (!view_drawn.on && !view_drawn.scene) return true;
                         table_full = true;
                     }
                 }

@@ -19,6 +19,7 @@ enum {
     LEFTMOST_PAGE = 0x1EBE, RIGHTMOST_PAGE = 0x1EC6, RIGHTMOST_LOW = 0x1EC7,         /* where the camera may go */
     PLAYING = 5, IN_ROOM = 1, LEAVING = 3,       /* the state; its substate: the picture scrolls on through a door */
     GAME_OVER = 7,                   /* (1-3: over the level as it was left) */
+    DEMO = 3, IS_LEVEL = 0x35,       /* a level played by itself, with the buttons that were pressed then; or the prologue */
     WORLD = 4096,                    /* the level is as wide, and its ends meet */
     SETTLING = 8,                    /* frames after a room's start in which its limits may still be put right */
     EASE = 6,                        /* pixels a frame the picture moves over when the walls change */
@@ -49,10 +50,11 @@ static int least(int a, int b) { return a < b ? a : b; }
 static int most(int a, int b) { return a > b ? a : b; }
 static int between(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 
+static bool in_demo(const uint8_t *r) { return r[STATE] == DEMO && r[IS_LEVEL]; }
 bool view_in_play(const Pce *p)
 {
     const uint8_t *r = p->wram;
-    return r[STATE] == PLAYING || (r[STATE] == GAME_OVER && r[SUBSTATE] <= 3);
+    return r[STATE] == PLAYING || (r[STATE] == GAME_OVER && r[SUBSTATE] <= 3) || in_demo(r);
 }
 static bool playing(void) { return wanted > 0 && view_in_play(machine); }
 
@@ -155,6 +157,9 @@ static int camera_at(const uint8_t *r)
     return page << 8 | low;
 }
 
+static View of_a_scene;              /* a story scene's: only how far its sprites are made */
+void view_of_scene(int side) { view = view_drawn = of_a_scene = (View){.scene = side > 0, .left = side, .right = side}; }
+
 static int door_camera_now;          /* while leaving: the camera's place at the last frame */
 
 static void camera_moved(bool room_starts)
@@ -164,7 +169,7 @@ static void camera_moved(bool room_starts)
     bool in_a_new_frame = machine->frame != frame;
     frame = machine->frame;
     if (!playing()) {
-        view = (View){0};
+        view = view_drawn = of_a_scene;
         next.side = 0;
         return;
     }
@@ -276,6 +281,8 @@ static void camera_moved(bool room_starts)
     next.left = camera - side;
     next.room_left = room->left;
     next.room_right = room->right;
+    view_drawn = view;
+    if (in_demo(r)) view = (View){0};
 }
 
 /* `shown`, as the video chip has it */
@@ -300,7 +307,7 @@ static void show(void)
 /* the picture that is made is the next one shown, from the vertical blank that hands it on */
 static void at_blank(Pce *p)
 {
-    if (!p->wram[BUSY] && playing()) changes_at_blank(view.left, view.right);
+    if (!p->wram[BUSY] && playing()) changes_at_blank(view_drawn.left, view_drawn.right);
     level_at_blank(p);
     if (p->wram[BUSY] || !playing()) return;
     shown = next;
@@ -343,11 +350,12 @@ void view_frame(Pce *p, const ViewOptions *o)
     bool on = o->side > 0;
     machine = p;
     options = *o;
+    if (in_demo(p->wram)) options.open_arenas = false;
     wanted = o->side;
     pce_set_blank_hook(on ? at_blank : NULL);
     pce_set_top_hook(on ? level_at_top : NULL);
     level_sides(p, on);
-    changes_keep(p, on);
+    changes_keep(p, on, in_demo(p->wram));
     view_camera_moved = on ? camera_moved : NULL;
     view_cell = on ? cell_at : NULL;
     vdc_set_walls_hide(on);
@@ -368,7 +376,7 @@ void view_frame(Pce *p, const ViewOptions *o)
     with_state = true;
     if (on && playing() && is_loaded) show();
     if (!playing()) {
-        view = (View){0};
+        view_of_scene(0);
         level_runs_round(false, 0, 0, 0);
         if (on) vdc_set_bg_dx(0, 0, 0, -1);
         p->vdc.wide = 0;

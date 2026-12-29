@@ -26,6 +26,10 @@ void view_tell_sprites(void (*come)(int slot));
 /* Is the game in play, or its last picture of it still up (GAME OVER over it): what view_frame shows wide? */
 bool view_in_play(const Pce *p);
 
+/* A story scene shown wide, before each of its frames: what its figures have past the screen's edges is made too, up to
+ * `side` pixels. */
+void view_of_scene(int side);
+
 /* The extra pixels on each side that fill a window of this shape, the game's 256 pixels being shown at
  * picture_aspect (4:3, or 256:224 with square pixels). */
 int view_extent(double window_aspect, double picture_aspect);

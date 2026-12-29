@@ -6,6 +6,7 @@
 
 typedef struct {
     bool on;
+    bool scene;                      /* not a room but a story scene or a menu: only `left` and `right` count */
     int left, right;                 /* how far past the game's 256 pixels the room is shown now */
     int side_left, side_right;       /* and where the picture itself ends (past the room's walls it is black) */
     int riding;                      /* what goes with layer 1 is drawn this far over: the carriage, coming and going */
@@ -15,7 +16,9 @@ typedef struct {
     int gone;                        /* the camera having gone this far */
     bool near;                       /* things are made where the 4:3 game makes them, not past the picture's edge */
 } View;
-extern View view;
+extern View view;                    /* what the game goes by */
+extern View view_drawn;              /* and what its sprites are made for: the same, but while a demo plays, which goes
+                                      * as in 4:3, for the buttons pressed in it are from there */
 
 /* The port's (tools/frontend/view.c). view_camera_moved: called when the camera has moved for the frame,
  * before anything is made, moved or drawn for where it is now, and as a room starts; sets `view`.
@@ -84,7 +87,8 @@ static inline void from_the_edge_(u8 *page, u8 *low)
 
 /* The game works on things up to 64 pixels past its screen. Those further out, there for the wide picture only, take
  * no time from it (game.h, accesses): put it back to what it was before them. */
-#define beyond_the_game(x) (view.on && (AT_X(x) < -64 || AT_X(x) >= 256 + 64))
+#define is_beyond_the_game(x) (AT_X(x) < -64 || AT_X(x) >= 256 + 64)
+#define beyond_the_game(x) (view.on && is_beyond_the_game(x))
 
 /* Is it past the picture's sides? In 4:3: is its X outside the 256 pixels, as the game asks with X's high byte. */
 static inline bool out_of_sight(int x) { return x < -view.left || x >= 256 + view.right; }

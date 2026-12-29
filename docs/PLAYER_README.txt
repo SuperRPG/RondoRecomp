@@ -306,10 +306,10 @@ Gameplay   Skip cinematics: Press START, Automatically, or Never. During the log
            from his hand; the d-pad swings it around (it still hurts what it touches) and
            letting go of Attack ends it. Ideas from Pizzano's Super Rondo of Blood hack,
            made anew for RondoRecomp (none of the hack is used)
-           Decompiled code (on by default): the levels run on the port's own source code,
-           a decompilation of the game. Off, they run on code recompiled from your disc,
-           as the intro, the story scenes and the menus always do; widescreen then ends
-           at 16:9. In RetroAchievements hardcore mode it is always off
+           Decompiled code (on by default): the game runs on the port's own source code,
+           a decompilation of it. Off, it runs on code recompiled from your disc;
+           widescreen then ends at 16:9, and most story scenes are 4:3. In
+           RetroAchievements hardcore mode it is always off
            Reduce slowdown (off by default): busy scenes (lots of enemies, Death's
            scythes) no longer slow down: the game gets extra CPU time each frame. Not in
            RetroAchievements hardcore mode
@@ -346,16 +346,18 @@ the score display moved to the left edge. Enemies and scenery come to life beyon
 picture's edges, so they come in from out of sight; enemies walking in from there reach you
 a moment later. With Gameplay > Decompiled code off, it ends at 16:9.
 Rooms the camera does not scroll through sideways (vertical shafts, boss rooms) keep the
-4:3 picture, as do cinematics and menus. At a level's start or end (where the camera stops
+4:3 picture, with the room mirrored at its sides (Video > Room sides). The logo, the opening,
+the story scenes and both endings fill the wide picture: patterns such as skies and walls go
+on, and a painting that ends is mirrored and fades out. The demos after the title screen are
+wide too. At a level's start or end (where the camera stops
 at the level's wall), Video > Level ends: Picture moves over (the default) puts all the
 extra width on the side the level goes on, so there is no black past the wall: the
 picture stays put until Richter has walked far enough for the camera to scroll, and
 enemies on that side come on and start moving further out, out of sight. Black shows
 the picture centered with black past the wall. Video > Wide menus (on by default) draws
 the file select menus wide as well, their wavy background carried on to the sides (a
-page sliding over passes behind them); screens whose picture does not repeat (the title
-screen, story scenes) stay 4:3, except the title screen and the stage map: with Video >
-Title art (on by default) they are widened with clouds built into the game, holding only the
+page sliding over comes in from the screen's edge). The title screen and the stage map: with
+Video > Title art (on by default) they are widened with clouds built into the game, holding only the
 sides, as the game's own color numbers, and the screen's tile layout to recognize it by:
 none of the game's picture. They appear with the screen from its first frame and fade and
 flash with it. Art of your own replaces them: files ending in _sides.png in your profile

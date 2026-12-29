@@ -1,5 +1,6 @@
 /* See wide.h. */
 #include "wide.h"
+#include "pictures.h"
 #include "widescreen.h"
 
 #include <math.h>
@@ -2437,11 +2438,12 @@ static int room_walled;   /* the sides room_sides carried on or laid out (not mi
 enum { ENDING_WIDE = 1, ENDING_ZOOM = 2 };
 static int credits_fill(Pce *p)
 {
+    enum { STAGE = 0x81, LAST_STAGE = 0x10 };
     static const int map_w[4] = {32, 64, 128, 128};
     const Vdc *d = &p->vdc;
     const uint8_t *r = p->wram;
     int mw = map_w[(d->reg[9] >> 4) & 3], mh = (d->reg[9] & 0x40) ? 64 : 32;
-    if (game_state(p) != RONDO_SCENE || r[AREA] != 0x2E || (r[ROOM] != 0x05 && r[ROOM] != 0x01) || mw != 64 || mh != 64) return 0;
+    if (game_state(p) != RONDO_SCENE || r[STAGE] != LAST_STAGE || mw != 64 || mh != 64) return 0;
     int grass = 0, full = 0;
     for (int q = 0; q < 64 * VDC_FILL_W; q++) hall_fill[q] = VDC_SIDE_NONE;
     /* (the scene's rows, 0-31: the credits' names are written below them; the grass is the
@@ -2450,8 +2452,9 @@ static int credits_fill(Pce *p)
     for (int row = 0; row < 32; row++) {
         const uint16_t *m = &d->vram[row * mw];
         bool blank = true, own = false;
-        for (int c = 33; c < 64; c++) if (m[c] != m[32]) blank = false;
-        for (int c = 0; c < 32; c++) if (m[c] != m[32]) own = true;
+        /* (Maria's grass goes on for one cell) */
+        for (int c = 33; c < 64; c++) if (m[c] != m[47]) blank = false;
+        for (int c = 0; c < 32; c++) if (m[c] != m[47]) own = true;
         if (own && !blank) full = row + 1;
         half[row] = blank && own;
     }
@@ -3099,14 +3102,22 @@ static bool menu_wide(Wide *w, Pce *p, uint8_t s, int ext)
 static void menu_slides(Wide *w, bool menu)
 {
     /* a menu sliding over to another page (its scroll moved in the last few frames): the
-     * pages themselves across the whole picture (vdc_set_side_real) */
+     * pages themselves across the whole picture (vdc_set_side_slide) */
+    static uint16_t ground[64 * VDC_SIDE_TILES];
+    static bool known;
     {
         int bxr = vdc_row_scroll()[0];
         if (bxr != w->menu_bxr) w->menu_moved = 0;
         else if (w->menu_moved < 255) w->menu_moved++;
         w->menu_bxr = bxr;
     }
-    vdc_set_side_real(menu && w->menu_moved < 4);
+    bool slides = menu && w->menu_moved < 4;
+    if (!menu) known = false;
+    if (menu && !slides && (vdc_row_scroll()[0] & 255) == 0) {
+        memcpy(ground, side_l, sizeof ground);
+        known = true;
+    }
+    vdc_set_side_slide(slides && known ? ground : NULL);
 }
 
 void wide_frame(Wide *w, Pce *p)
@@ -3831,7 +3842,7 @@ void wide_off(Wide *w, Pce *p)
     w->zoom = false;
     vdc_set_side_band_map(0, 0);
     vdc_set_side_tiles(NULL, NULL);
-    vdc_set_side_real(false);
+    vdc_set_side_slide(NULL);
     vdc_set_side_fade(0);
     vdc_set_side_flip(0);
     vdc_set_extra_sprites(NULL, 0);
@@ -3899,9 +3910,15 @@ void wide_screens(Wide *w, Pce *p)
     vdc_set_hide_corner(menu || (want && (s == RONDO_SAVE_MENU || s == RONDO_GAME_OVER)));
     menu_slides(w, menu);
     vdc_set_map_fill(ending ? hall_fill : NULL);
+    /* (wider than 16:9, zooming would cut off half of them) */
+    enum { ZOOM_TO = 56 };
+    if (ending == ENDING_ZOOM && ext > ZOOM_TO) ending = 0;
     w->zoom = ending == ENDING_ZOOM;
     if (view_in_play(p)) return;         /* (widescreen.h; GAME OVER over the level too) */
-    if (!menu && !ending) ext = 0;
+    vdc_set_side_source(NULL);           /* (the level's) */
+    bool sprites = false, picture = ext > 0 && !menu && !ending && pictures_wide(p, ext, w->room_sides, &sprites);
+    if (sprites || (menu && w->menu_moved < 4)) view_of_scene(ext);
+    if (!menu && !ending && !picture) ext = 0;
     p->vdc.wide = w->active = ext;
     p->vdc.wide_x0 = 0;
     p->vdc.wide_x1 = 256 + 2 * ext;
