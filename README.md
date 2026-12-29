@@ -277,3 +277,8 @@ covers the port, not the game or its code as written again in `decomp/`: the gam
 Konami's. Players supply their own copy, and none of its graphics, sound, text or levels are
 in this repository or the releases. The third-party code and fonts included keep their own licenses
 (`third_party/`, `tools/fonts/`, and `THIRD_PARTY.txt` in each release).
+
+## Trimui Brick (NextUI)
+
+[platforms/trimui-brick](platforms/trimui-brick/README.md) builds the game for the Trimui Brick handheld running
+NextUI, as a NextUI pak (`RONDOR.pak`) drawn by the Brick's GPU. You need your own disc image.
