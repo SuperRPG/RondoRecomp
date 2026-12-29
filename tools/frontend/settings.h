@@ -5,6 +5,7 @@
 #include <stddef.h>
 
 #include "binds.h"
+#include "symphony_heroes.h"
 
 enum { ASPECT_4_3, ASPECT_SQUARE, ASPECT_STRETCH, ASPECT_COUNT };
 enum { FILTER_SHARP, FILTER_NEAREST, FILTER_SMOOTH, FILTER_COUNT };
@@ -54,7 +55,7 @@ typedef struct Settings {
     bool limp_whip;        /* Richter's whip hangs while Attack is held (moves.h) */
     bool reduce_slowdown;  /* extra CPU time so busy scenes do not slow down (pce.h; off by default) */
     bool sticky_stairs;    /* jumps land on stairs without Up held (moves.h; off by default) */
-    bool symphony;         /* Richter as in Symphony of the Night, from the player's disc of it (symphony.h) */
+    bool symphony[SY_HEROES];      /* the heroes of Symphony of the Night, from the player's disc of it (symphony.h) */
     bool run;              /* the Run control (hold LB) runs, as in Symphony of the Night (game.h) */
     bool run_double_tap;   /* so does left or right tapped and then held (off by default) */
     bool discord;          /* the Discord app on this computer shows the stage on the player's profile (discord.h) */

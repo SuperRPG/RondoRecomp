@@ -204,7 +204,7 @@ int main(int argc, char **argv)
     int n_ram = 0, n_poke = 0, n_dump = 0;
     unsigned ram_addr[32];
     struct { unsigned addr, val; long from, to; } poke[16];   /* --poke ADDR=VAL[@FROM:TO] */
-    struct { long frame; char path[256]; } dump[16], save_at[4];
+    struct { long frame; char path[256]; } dump[16], save_at[8];
     int n_save_at = 0;
     struct { long frame; char path[256]; } mem_at[4];   /* --dump-mem: all 256 banks + MPRs */
     int n_mem = 0;
@@ -290,7 +290,7 @@ int main(int argc, char **argv)
             char *colon = strchr(c, ':');
             snprintf(dump[n_dump++].path, sizeof dump[0].path, "%s", colon ? colon + 1 : "work/ram.bin");
         }
-        else if (!strcmp(argv[i], "--save-state") && i + 1 < argc && n_save_at < 4) {
+        else if (!strcmp(argv[i], "--save-state") && i + 1 < argc && n_save_at < 8) {
             char *c = argv[++i];
             save_at[n_save_at].frame = atol(c);
             char *colon = strchr(c, ':');
@@ -343,9 +343,11 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--wide-menus")) wide_menus = true;   /* Video > Wide menus */
         else if (!strcmp(argv[i], "--symphony") && i + 1 < argc) symphony = argv[++i];
         else if (!strcmp(argv[i], "--run-held")) run_held = true;
-        else if (!strcmp(argv[i], "--symphony-disc") && i + 2 < argc) {   /* DISC FILE: his pictures from there to there */
-            if (!symphony_read_disc(argv[i + 1], argv[i + 2], err, sizeof err)) { fprintf(stderr, "%s\n", err); return 1; }
-            printf("%s: %s\n", argv[i + 2], symphony_load(argv[i + 2]) ? "good" : "bad");
+        else if (!strcmp(argv[i], "--symphony-disc") && i + 2 < argc) {   /* DISC DIR/: the pictures from there to there */
+            unsigned got = symphony_read_disc(argv[i + 1], argv[i + 2], SY_MARIA, err, sizeof err);
+            if (!got) { fprintf(stderr, "%s\n", err); return 1; }
+            for (int hero = 0; hero < SY_HEROES; hero++)
+                if (got >> hero & 1) printf("%s: %s\n", SYMPHONY[hero].file, symphony_load(hero, argv[i + 2]) ? "good" : "bad");
             return 0;
         }
         else if (!strcmp(argv[i], "--no-room-sides")) no_room_sides = true;   /* Video > Room sides off */
@@ -446,7 +448,9 @@ int main(int argc, char **argv)
     if (in_c) pce_set_program(&decomp_program);
     decomp_takes_over = wide_undo;
     view_tell_sprites(building_sprites);
-    if (symphony && !symphony_load(symphony)) { fprintf(stderr, "%s: not Symphony's Richter\n", symphony); return 1; }
+    unsigned symphony_heroes = 0;                            /* --symphony DIR/: those whose files are there */
+    for (int hero = 0; symphony && hero < SY_HEROES; hero++) symphony_heroes |= (unsigned)symphony_load(hero, symphony) << hero;
+    if (symphony) printf("Symphony's heroes: %u\n", symphony_heroes);
     if (!pce_init(&pce, argv[1], err, sizeof err) || !pce_boot(&pce, err, sizeof err)) {
         fprintf(stderr, "error: %s\n", err);
         return 1;
@@ -461,6 +465,7 @@ int main(int argc, char **argv)
     pce.log_bios_all = log_all;
     pce.mute_cdda = mute_cd;
     if (prof || n_watch || trace_left || n_ww || scroll_log || vw_count || pw_lo >= 0) pce.on_step = step_hook;
+    symphony_frame(&pce, in_c ? symphony_heroes : 0, false);     /* (so a state knows who is there) */
     if (load_state) {
         if (!pce_state_load(&pce, load_state, state_disc, err, sizeof err)) { fprintf(stderr, "load state: %s\n", err); return 1; }
         start_frame = (long)pce.frame;
@@ -524,9 +529,11 @@ int main(int argc, char **argv)
         if (in_c) wide_screens(&wd, &pce);
         subpix_frame(smooth_k > 0);
         moves_before_frame(&moves, &pce, &move_opts, true);
-        symphony_frame(&pce, symphony != NULL && in_c, run_held);
-        running = run_taps && game_run_tapped(&gw, pce.pad);
+        running = false;
         for (int i = 0; i < n_run; i++) running |= f >= run_at[i][0] && f < run_at[i][0] + run_at[i][1];
+        symphony_frame(&pce, in_c ? symphony_heroes : 0, run_held || running);
+        running |= run_taps && game_run_tapped(&gw, pce.pad);
+        if (symphony_who_plays(&pce) >= SY_PLAYERS) running = false;                 /* (as the port: they run by themselves) */
         view_tell_hero(hero_runs);
         pce_run_frame(&pce);
         pictures_after_frame(&pce);

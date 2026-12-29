@@ -11,9 +11,12 @@ enum { LONG_PICTURES = 0x8E, UNDER_STATUS_BAR = 0x28, OWN_PALETTE = 0x80, NO_ACT
 #define whip_longer obj.v2
 #define whip_has_held obj.v3
 
+bool (*hero_whips)(u8 x);                                    /* (the port's: view.h) */
+
 void whip_works(void)
 {
     u8 x = game.self;
+    if (hero_whips && hero_whips(x)) return;
     if (obj.state[x] == 0) {
         obj.weapon[x] = AS_WHIP;
         weapon_faces(x);

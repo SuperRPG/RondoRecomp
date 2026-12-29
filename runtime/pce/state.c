@@ -112,6 +112,9 @@ void pce_state_capture(const Pce *p, uint8_t *out)
     else take(p, out);
 }
 
+static void (*tell_restored)(Pce *p);
+void pce_state_tell(void (*restored)(Pce *p)) { tell_restored = restored; }
+
 void pce_state_restore(Pce *p, const uint8_t *in)
 {
     static Pce keep;
@@ -155,6 +158,7 @@ void pce_state_restore(Pce *p, const uint8_t *in)
     p->on_entry = keep.on_entry;
     p->on_entry_ctx = keep.on_entry_ctx;
     pce_restored(p);
+    if (tell_restored) tell_restored(p);
     if (pce_at_blank(p)) {
         p->pad = ((const Pce *)in)->pad;
         pce_state_keep(p);
@@ -260,20 +264,19 @@ typedef struct ExtraHeader {
     uint32_t size, code_len;
 } ExtraHeader;
 
-static bool write_extra(FILE *f)
+/* `all`: as it was at the same moment as the machine */
+static bool write_extra(FILE *f, const uint8_t *all)
 {
     if (!extra_size) return true;
-    uint8_t *zero = calloc(1, extra_size), *all = malloc(extra_size), *code = malloc(delta_bound(extra_size));
+    uint8_t *zero = calloc(1, extra_size), *code = malloc(delta_bound(extra_size));
     ExtraHeader h = {.size = (uint32_t)extra_size};
     memcpy(h.magic, EXTRA_MAGIC, sizeof EXTRA_MAGIC);
-    bool ok = zero && all && code;
+    bool ok = zero && code;
     if (ok) {
-        get_extras(all);
         h.code_len = (uint32_t)delta_encode(all, zero, extra_size, code);
         ok = fwrite(&h, sizeof h, 1, f) == 1 && fwrite(code, 1, h.code_len, f) == h.code_len;
     }
     free(zero);
-    free(all);
     free(code);
     return ok;
 }
@@ -292,10 +295,11 @@ static void read_extra(FILE *f, uint8_t *snap)
 bool pce_state_save(const Pce *p, const char *path, uint64_t disc_id, char *err, int err_len)
 {
     size_t n = sizeof(Pce);
-    uint8_t *snap = malloc(n), *zero = calloc(1, n), *code = malloc(delta_bound(n));
+    uint8_t *snap = malloc(n), *zero = calloc(1, n), *code = malloc(delta_bound(n)), *extra = malloc(extra_size + 1);
     bool ok = false;
-    if (snap && zero && code) {
+    if (snap && zero && code && extra) {
         pce_state_capture(p, snap);
+        memcpy(extra, extra_in(snap), extra_size);
         pce_state_pack(snap);
         n = FILE_SIZE;
         StateHeader h;
@@ -307,7 +311,7 @@ bool pce_state_save(const Pce *p, const char *path, uint64_t disc_id, char *err,
         h.code_len = delta_encode(snap, zero, n, code);
         FILE *f = fopen(path, "wb");
         if (f) {
-            ok = fwrite(&h, sizeof h, 1, f) == 1 && fwrite(code, 1, h.code_len, f) == h.code_len && write_extra(f);
+            ok = fwrite(&h, sizeof h, 1, f) == 1 && fwrite(code, 1, h.code_len, f) == h.code_len && write_extra(f, extra);
             ok = (fclose(f) == 0) && ok;
         }
         if (!ok) snprintf(err, (size_t)err_len, "cannot write %s", path);
@@ -317,6 +321,7 @@ bool pce_state_save(const Pce *p, const char *path, uint64_t disc_id, char *err,
     free(snap);
     free(zero);
     free(code);
+    free(extra);
     return ok;
 }
 

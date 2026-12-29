@@ -101,8 +101,8 @@ static void draw_banner(SDL_Renderer *ren, const char *text, bool bottom_right)
 
 static const char *player_name(const Pce *p)
 {
-    static const char *const names[] = {"Richter", "Maria", "Symphony's Richter"};
-    return names[symphony_who_plays(p)];
+    int who = symphony_who_plays(p);
+    return who >= SY_PLAYERS ? SYMPHONY[who - SY_PLAYERS].name : who ? "Maria" : "Richter";
 }
 
 /* What the player's Discord profile says (discord.h): the start screen, the game's own
@@ -214,15 +214,16 @@ static bool choose_disc(SDL_Window *win, SDL_Renderer *ren, const char *arg, cha
     }
 }
 
-/* Gameplay > Symphony's Richter has been switched on for the first time: his pictures are read from the player's disc
- * image of that game (symphony.h) and kept in the profile folder. An image that lies there already is taken without
- * asking. False: there are none, `why` says it (empty: the player has changed their mind). */
-static bool symphony_from_disc(SDL_Window *win, SDL_Renderer *ren, const char *dir, char *why, int why_len)
+/* One of Symphony's heroes has been switched on (Gameplay page) for the first time: the pictures are read from the
+ * player's disc image of that game (symphony.h) and kept in the profile folder, those of the others it has too. An image
+ * that lies there already is taken without asking. False: there are none, `why` says it (empty: the player has changed
+ * their mind). */
+static bool symphony_from_disc(SDL_Window *win, SDL_Renderer *ren, int hero, const char *dir, char *why, int why_len)
 {
-    char file[1200], disc[1200];
+    const char *name = SYMPHONY[hero].name;
+    char disc[1200], ask[600];
     why[0] = 0;
-    snprintf(file, sizeof file, "%s" SYMPHONY_FILE, dir);
-    if (symphony_load(file)) return true;
+    if (symphony_load(hero, dir)) return true;
     static const char *const KINDS[] = {"*.cue", "*.chd"};
     for (int k = 0; k < 2; k++) {
         int count = 0;
@@ -230,24 +231,26 @@ static bool symphony_from_disc(SDL_Window *win, SDL_Renderer *ren, const char *d
         char **names = SDL_GlobDirectory(dir, KINDS[k], SDL_GLOB_CASEINSENSITIVE, &count);
         for (int i = 0; names && i < count && !found; i++) {
             snprintf(disc, sizeof disc, "%s%s", dir, names[i]);
-            found = symphony_read_disc(disc, file, why, why_len) && symphony_load(file);
+            found = symphony_read_disc(disc, dir, hero, why, why_len) >> hero & 1 && symphony_load(hero, dir);
         }
         SDL_free(names);
         why[0] = 0;
         if (found) return true;
     }
     log_stage(LOG_ASIDE);
-    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "Symphony's Richter",
-                             "Select the .cue (or .chd) file of your Castlevania: Symphony of the Night disc image\n"
-                             "(PlayStation, the American version, or Saturn). Richter's pictures are read from it once and kept.", win);
+    snprintf(ask, sizeof ask, "Select the .cue (or .chd) file of your Castlevania: Symphony of the Night disc image\n"
+             "(%s). The hero's pictures are read from it once and kept.",
+             hero == SY_MARIA ? "the Saturn version: Maria can't be played in the others" : "PlayStation, the American version, or Saturn");
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, name, ask, win);
     for (;;) {
         if (!pick_file(win, ren, "Disc image (*.cue, *.chd)", disc, sizeof disc)) return false;
-        if (symphony_read_disc(disc, file, why, why_len) && symphony_load(file)) return true;
+        unsigned got = symphony_read_disc(disc, dir, hero, why, why_len);
+        if (got >> hero & 1 && symphony_load(hero, dir)) return true;
         const SDL_MessageBoxButtonData buttons[] = {
             {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Choose another"},
             {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Cancel"},
         };
-        const SDL_MessageBoxData box = {SDL_MESSAGEBOX_ERROR, win, "Symphony's Richter",
+        const SDL_MessageBoxData box = {SDL_MESSAGEBOX_ERROR, win, name,
                                         why[0] ? why : "That file could not be read.", 2, buttons, NULL};
         int id = 0;
         SDL_ShowMessageBox(&box, &id);
@@ -267,8 +270,8 @@ static char music_dir[1100]; /* custom music's folder (music.h): the profile's m
 static TitlePrompt prompt;   /* the title's PUSH RUN BUTTON! as this PC's button (pad set per frame) */
 static Moves moves;          /* the Gameplay page's 8-way whip and limp whip (moves.h) */
 static MoveOptions move_opts;   /* this frame's: off in hardcore mode and the tests */
-static bool symphony_ready;  /* Gameplay > Symphony's Richter (symphony.h): he can be chosen, this frame */
-static bool run_held;        /* ... and the Run control, which he has a run of his own for */
+static unsigned symphony_ready;      /* Gameplay page, Symphony's heroes (symphony.h): who can be chosen, this frame */
+static bool run_held;        /* ... and the Run control, which they have a run of their own for */
 static Wide wide;            /* 16:9 widescreen (wide.h): decided before every frame */
 static bool smooth_on;       /* Video > Smooth scrolling (subpix.h), as the menu last set it */
 /* the player's art beside still screens (titleart.h): every *_sides.png in the profile folder
@@ -953,13 +956,10 @@ int main(int argc, char **argv)
     Settings set;
     settings_load(&set, settings_path);
     load_title_art(pref_dir);
-    if (set.symphony) {                       /* (his pictures were read from the player's disc when it was switched on) */
-        char file[1200];
-        snprintf(file, sizeof file, "%s" SYMPHONY_FILE, pref_dir);
-        if (!symphony_load(file)) {
-            SDL_Log("Symphony's Richter is off: no pictures in %s", SYMPHONY_FILE);
-            set.symphony = false;
-        }
+    for (int hero = 0; hero < SY_HEROES; hero++) {     /* (the pictures were read from the player's disc when it was switched on) */
+        if (!set.symphony[hero] || symphony_load(hero, pref_dir)) continue;
+        SDL_Log("%s is off: no pictures in %s", SYMPHONY[hero].name, SYMPHONY[hero].file);
+        set.symphony[hero] = false;
     }
     secret_set_title_arts(arts, n_arts);
     if (showcase) {   /* the options it changes are kept next to the script, not in the profile */
@@ -1386,7 +1386,6 @@ int main(int argc, char **argv)
                     } else if (ach_hardcore()) {
                         snprintf(menu.status, sizeof menu.status, "Hardcore mode: loading a state is off.");
                     } else if (pce_state_load(&pce, path, ss.disc_id, err, sizeof err)) {
-                        symphony_state_loaded(&pce);
                         ach_load_progress(path);
                         if (have_rewind) rewind_reset(&rw, &pce);
                         watch_reset();
@@ -1590,7 +1589,6 @@ int main(int argc, char **argv)
                     } else if (ach_hardcore()) {
                         show_osd("Hardcore mode: loading a state is off");
                     } else if (pce_state_load(&pce, path, ss.disc_id, err, sizeof err)) {
-                        symphony_state_loaded(&pce);
                         ach_load_progress(path);
                         show_osd("State %d loaded", set.slot);
                         if (have_rewind) rewind_reset(&rw, &pce);
@@ -1638,12 +1636,13 @@ int main(int argc, char **argv)
             }
         }
 
-        if (set.symphony && !symphony_loaded() && !test_mode) {       /* switched on for the first time */
+        for (int hero = 0; hero < SY_HEROES; hero++) {
+            if (!set.symphony[hero] || symphony_loaded(hero) || test_mode) continue;      /* switched on for the first time */
             char why[256];
-            set.symphony = symphony_from_disc(win, ren, pref_dir, why, sizeof why);
-            snprintf(menu.status, sizeof menu.status, "%s", set.symphony ? "Symphony's Richter is at PLAYER SELECT and PLAYER CHANGE now."
-                                                                         : "Symphony's Richter is off: it needs your disc image of that game.");
-            SDL_Log("Symphony's Richter: %s", set.symphony ? "pictures read from the disc" : why[0] ? why : "no disc chosen");
+            bool there = set.symphony[hero] = symphony_from_disc(win, ren, hero, pref_dir, why, sizeof why);
+            snprintf(menu.status, sizeof menu.status, there ? "%s is at PLAYER SELECT and PLAYER CHANGE now." : "%s is off: it needs your disc image of that game.",
+                     SYMPHONY[hero].name);
+            SDL_Log("%s: %s", SYMPHONY[hero].name, there ? "pictures read from the disc" : why[0] ? why : "no disc chosen");
             settings_save(&set, settings_path);
             input_cancel_macros(&in);
             hold_input = true;
@@ -1678,7 +1677,8 @@ int main(int argc, char **argv)
         /* Gameplay > Reduce slowdown: the game takes no time for what it does (port.h; it changes how
          * the game runs: not in hardcore) */
         decomp_slows = !set.reduce_slowdown || hardcore || test_mode;
-        symphony_ready = set.symphony && !hardcore && !test_mode;
+        symphony_ready = 0;
+        for (int hero = 0; hero < SY_HEROES; hero++) symphony_ready |= (unsigned)(set.symphony[hero] && !hardcore && !test_mode) << hero;
         run_held = set.run && !test_mode && input_run_held(&in);
         view_tell_sprites(building_sprites);
         {   /* widescreen fills the window's shape (off in hardcore mode: it shows more of the level) */
@@ -1730,7 +1730,6 @@ int main(int argc, char **argv)
                 } else if (f == 700 && !t_loaded) {
                     t_loaded = true;
                     bool ok = pce_state_load(&pce, path, ss.disc_id, err, sizeof err);
-                    if (ok) symphony_state_loaded(&pce);
                     if (ok) rewind_reset(&rw, &pce);
                     TLOG("autotest: load at frame 700: %s, now at frame %llu\n", ok ? "ok" : err, (unsigned long long)pce.frame);
                 }
@@ -1808,7 +1807,7 @@ int main(int argc, char **argv)
                 pad = pause_menu_pad(&pause_menu, &pce, pad, !test_mode && !features_dir);
                 pce.pad = pad;
                 bool tapped = set.run_double_tap && !test_mode && game_run_tapped(&gw, pad);
-                he_runs = (run_held || tapped) && !hardcore && !symphony_plays(&pce);   /* (he runs by himself) */
+                he_runs = (run_held || tapped) && !hardcore && symphony_who_plays(&pce) < SY_PLAYERS;   /* (the others run by themselves) */
                 run_frame();
                 pause_font_ok = pause_menu_draw(&pause_menu, &pce);
                 game_over_draw_name(&pce);

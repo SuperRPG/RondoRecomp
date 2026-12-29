@@ -15,13 +15,13 @@ enum {
 
 static bool table_full;                              /* what follows goes to the port's own list */
 bool (*hero_looks)(u8 x, HeroLook *look);
-bool (*port_picture)(u8 picture, bool left, HeroLook *look);
+bool (*port_picture)(u8 sheet, u8 picture, bool left, HeroLook *look);
 
 /* What is fixed to the screen's sides goes to the picture's: how far to the right. (Its pieces are marked with a
  * bit the video chip has no use for: shown past the room's walls too.) */
 enum { TO_THE_SIDES = 0x10, MOON = 0xA2 };
 /* the stage's title, and the letters of GAME OVER */
-static bool in_the_middle(u8 x) { return obj.kind[x] == 0 && (x > 4 || game.mode == GAME_OVER_MODE); }
+static bool in_the_middle(u8 x) { return obj.kind[x] == 0 && obj.sheet[x] < GUEST_SHEET && (x > 4 || game.mode == GAME_OVER_MODE); }
 static bool of_the_picture(u8 x) { return view_drawn.on && (x >= BOSS_BAR || in_the_middle(x)); }
 static int moved_out(u8 x)
 {
@@ -142,11 +142,11 @@ bool object_puts_sprites(u8 x)
     tmp[0xF] = tmp[0xE] & 0x0F;
     HeroLook look = {0};
     u8 sheet = obj.sheet[x];
-    if (sheet == PORT_SHEET) {
-        if (!port_picture || !port_picture(obj.picture[x], tmp[0xD] != 0, &look)) return false;
+    if (sheet >= GUEST_SHEET) {
+        if (!port_picture || !port_picture(sheet, obj.picture[x], tmp[0xD] != 0, &look)) return false;
         return puts_port_picture(x, &look, 0x80 | tmp[0xF], at_x, at_y);
     }
-    bool of_a_pair = third_hero_ready && file_page_has_pair(x);
+    bool of_a_pair = guests_ready && file_page_has_pair(x);
     u8 type = sheet << 1, picture = obj.picture[x];
     tmp[0] = rd(PICTURES + type);
     tmp[1] = rd(PICTURES + 1 + type);
@@ -166,7 +166,7 @@ bool object_puts_sprites(u8 x)
     do {
         u16 piece = PTR(arg[0]);
         bool body = as_another && (rd(piece + 4) & 0x0F) != WHIP_COLORS;
-        if (body && look.picture) goto next_piece;
+        if (look.picture && (body || look.without_whip)) goto next_piece;
         u8 palette;
         if (of_a_pair && !file_page_shows_piece(rd(piece + 4) & 0x0F, &palette)) goto next_piece;
         tmp[0] = rd(piece);

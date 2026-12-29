@@ -521,21 +521,34 @@ static void render_bg(Vdc *d, int y, int x0, int w, uint16_t *out, int line)
  * it goes by, and how dim: */
 #define PAINTED_PX 0x1000
 #define DIM(n) ((n) << 9)
+#define COLOR_SET(n) ((uint32_t)(n) << 16)                   /* and whose colors (VdcPainting.set) */
+
+/* Light (VdcPainting.light) isn't one of the line's sprites: what is behind it shows, sprites too. */
+static uint32_t line_light[PCE_FB_MAX_W];
+static uint8_t light_entry[PCE_FB_MAX_W];
+static bool line_has_light;
 
 /* one line of a picture */
-static void render_painting(int y, int sy, int sx, uint16_t n, uint16_t attr, uint16_t look, uint8_t entry, int x0, int w, uint16_t *out)
+static void render_painting(int y, int sy, int sx, uint16_t n, uint16_t attr, uint32_t look, uint8_t entry, int x0, int w, uint32_t *out)
 {
-    n &= 0x1FF;
+    n &= VDC_PAINTED - 1;
     if (!paint || n >= paint->n) return;
     const VdcPainting *p = &paint->list[n];
     int r = y - sy;
     if (r < 0 || r >= p->h) return;
     const uint8_t *px = p->pixels + r * p->w;
-    look |= (uint16_t)((p->plain ? 0 : PAINTED_PX) | 0x100 | (attr & 0xF) << 4 | ((attr & 0x80) ? 0x8000 : 0));
+    look |= (uint32_t)((p->plain ? 0 : PAINTED_PX | COLOR_SET(p->set)) | 0x100 | (attr & 0xF) << 4 | ((attr & 0x80) ? 0x8000 : 0));
     for (int c = 0; c < p->w; c++) {
         int x = sx - x0 + c, col = px[attr & 0x0800 ? p->w - 1 - c : c];
         if (!col || x < 0 || x >= w || out[x]) continue;
-        out[x] = (uint16_t)(look | col);
+        if (p->light) {
+            if (line_light[x]) continue;
+            line_light[x] = look | col;
+            light_entry[x] = entry;
+            line_has_light = true;
+            continue;
+        }
+        out[x] = look | col;
         line_entry[x] = entry;
     }
 }
@@ -562,12 +575,13 @@ static uint32_t as_far(uint32_t own, uint32_t now, uint32_t usual)
 
 /* What a sprite's pixel looks like, `under` being what is behind it. The dimmer a shadow the bluer, and the dimmest
  * are half transparent. */
-static uint32_t sprite_color(uint16_t s, const uint32_t *pal, uint32_t under)
+static uint32_t sprite_color(uint32_t s, const uint32_t *pal, uint32_t under)
 {
     if (!(s & PAINTED_PX)) return pal[s & 0x1FF];
     if (!paint) return under;
-    int c = s & 15, like = s & 0x100 ? paint->like[c] : c, dim = s >> 9 & 7;
-    uint32_t own = s & 0x100 ? paint->own[c] : paint->recolored[c];
+    const VdcPaintColors *set = &paint->set[s >> 16 & (VDC_PAINT_SETS - 1)];
+    int c = s & 15, like = s & 0x100 ? set->like[c] : c, dim = s >> 9 & 7;
+    uint32_t own = s & 0x100 ? set->own[c] : paint->recolored[c];
     if (paint->known) own = as_far(own, pal[0x100 | (s & 0xF0) | like], paint->usual[like]);
     if (!dim) return own;
     static const uint8_t WARM[VDC_DIMMEST + 1] = {0, 108, 92, 78, 66, 56, 46, 36}, BLUE[VDC_DIMMEST + 1] = {0, 132, 144, 156, 166, 172, 176, 178};
@@ -581,14 +595,26 @@ static uint32_t sprite_color(uint16_t s, const uint32_t *pal, uint32_t under)
     return 0xFF000000u | (uint32_t)r << 16 | (uint32_t)g << 8 | (uint32_t)b;
 }
 
+static uint32_t brighter_by(uint32_t c, uint32_t light)
+{
+    uint32_t out = 0xFF000000u;
+    for (int s = 0; s < 24; s += 8) {
+        uint32_t v = (c >> s & 0xFF) + (light >> s & 0xFF);
+        out |= (v > 0xFF ? 0xFF : v) << s;
+    }
+    return out;
+}
+
 /* out: 0 = none, else 0x100 | palette<<4 | color, bit 15 = in front of BG.
  * x0: screen x of out[0] (negative in widescreen). */
-static void render_sprites(Vdc *d, int y, int x0, int w, uint16_t *out)
+static void render_sprites(Vdc *d, int y, int x0, int w, uint32_t *out)
 {
     int count = 0;
     bool spr0_drawn[PCE_FB_MAX_W];
     memset(spr0_drawn, 0, sizeof spr0_drawn);
     if (notes_on) memset(line_entry, VDC_ENTRY_NONE, (size_t)w);
+    if (line_has_light) memset(line_light, 0, sizeof line_light);
+    line_has_light = false;
     for (int i = 0; i < 64; i++) {
         const uint16_t *s = &d->satb[i * 4];
         int sy = (s[0] & 0x3FF) - 64;
@@ -706,7 +732,8 @@ void vdc_line_end(Vdc *d, const Vce *vce, int line)
 
     if (row >= d->fb_h) return;
     int w = d->fb_w;
-    uint16_t bg[PCE_FB_MAX_W + 1], sp[PCE_FB_MAX_W];
+    uint16_t bg[PCE_FB_MAX_W + 1];
+    uint32_t sp[PCE_FB_MAX_W];
     memset(bg, 0, sizeof bg);
     memset(sp, 0, sizeof sp);
     uint16_t cr = d->reg[R_CR];
@@ -738,7 +765,7 @@ void vdc_line_end(Vdc *d, const Vce *vce, int line)
      * picture back on, which would otherwise flash red (#20). Mednafen does the same. */
     uint32_t back = (cr & 0xC0) ? pal[0] : pal[0x100];
     for (int x = 0; x < w; x++) {
-        uint16_t s = sp[x];
+        uint32_t s = sp[x];
         spx[x] = s && ((s & 0x8000) || !bg[x]);
         /* (behind: a sprite's pixel the background hides, else the background colour) */
         bhx[x] = s && !spx[x] ? sprite_color(s, pal, back) : back;
@@ -746,6 +773,15 @@ void vdc_line_end(Vdc *d, const Vce *vce, int line)
         else if (bg[x]) dst[x] = pal[bg[x]];
         else dst[x] = back;
     }
+    if (line_has_light && cr & 0x40)
+        for (int x = 0; x < w; x++) {
+            uint32_t l = line_light[x];
+            if (!l || (bg[x] && !(l & 0x8000))) continue;
+            dst[x] = brighter_by(dst[x], sprite_color(l, pal, 0));
+            if (spx[x]) continue;
+            spx[x] = 1;                                      /* (from here on it is a sprite like any other) */
+            line_entry[x] = light_entry[x];
+        }
     uint8_t *ent = &sprite_entry[row * PCE_FB_MAX_W];
     uint32_t *under = &bg_under[row * VDC_BG_PITCH];
     if (notes_on) {   /* (pixel notes: each shown sprite pixel's entry, the background everywhere) */
@@ -766,7 +802,7 @@ void vdc_line_end(Vdc *d, const Vce *vce, int line)
         bool mirror = past_it == VDC_PAST_WALLS ? walls_mirror : past_it == VDC_PAST_MIRROR;
         for (int x = 0; x < w; x++) {
             if (x >= c0 && x < c1) continue;
-            uint16_t s = (past_it || walls_hide) && !(sp[x] & OUTSIDE_PX) ? 0 : sp[x];
+            uint32_t s = (past_it || walls_hide) && !(sp[x] & OUTSIDE_PX) ? 0 : sp[x];
             uint32_t past = 0xFF000000u;
             if (past_it == VDC_PAST_EDGE) {
                 uint16_t edge = bg[x < c0 ? c0 : c1 - 1];

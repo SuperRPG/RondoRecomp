@@ -22,18 +22,18 @@ enum {
 enum {
     TUNE_PLAYING = 0x7DDA,           /* the sound test's: 0 none yet, $FF stopped */
     FILE_TUNE = 0x7DDD,              /* the one chosen in the sound test */
-    FILE_HERO = 0x7DE0,              /* 0 Richter, 1 Maria (2: view.h, PLAYS_THIRD) */
+    FILE_HERO = 0x7DE0,              /* 0 Richter, 1 Maria (more: view.h, PLAYS_GUEST) */
     FILE_STAGE = 0x7DE3              /* 0 to 12: 0, 1, 2, 2', 3, 3', 4, 4', 5, 5', 6, 7, 8 */
 };
 #define file_starts() rd(FILES + game.file)
 #define file_has_maria(start) (rd(FILE_MAIDENS + (start)) & 1)
-#define file_has_choice(start) (file_has_maria(start) || third_hero_ready)     /* of who plays */
+#define file_has_choice(start) (file_has_maria(start) || guests_ready != 0)     /* of who plays */
 
-/* third_hero.c: the third one on a file's page */
-void file_page_third_starts(void);
-void file_page_third_leaves(void);
-void file_page_third_moves(void);
-bool file_page_third_is_chosen(void);
+/* guests.c: those from another game on a file's page */
+void file_page_guests_come(void);
+void file_page_guests_leave(void);
+void file_page_guests_move(void);
+bool file_page_guest_is_chosen(void);
 void file_page_changes_hero(u8 before, u8 player);
 
 /* the menu's screens (game.phase) */

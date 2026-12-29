@@ -167,8 +167,8 @@ u8 count_set_bits(u8 a)
 void file_page_heroes_move(void)
 {
     if (obj.y[BOTH_HEROES] == 0) return;
-    if (third_hero_ready) file_page_third_moves();
-    if (third_hero_ready && file_page_third_is_chosen()) return;
+    if (guests_ready) file_page_guests_move();
+    if (guests_ready && file_page_guest_is_chosen()) return;
     file_page_hero_changes(BOTH_HEROES);
     u8 x = PLATE;
     if (name_changes[x] == 0) return;
