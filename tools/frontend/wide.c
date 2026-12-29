@@ -3130,26 +3130,47 @@ static void menu_slides(Wide *w, bool menu)
     vdc_set_side_slide(slides && known ? ground : NULL);
 }
 
+/* A slow frame can end with the CPU still in code of ours (in bank $00 at $FA00-$FFFF, mapped at $E000: the
+ * sprite builder, 72:8000, runs on through it), or in the game's own that ours has called or that has
+ * interrupted it. Taking the changes out then (as a part of a stage ends: leaving play) puts the RTS filler back
+ * under it, and the game runs off: into the I/O page (after area $1A's orb), or to the System Card's start (from
+ * Stage 1's street into the wyvern's, a sprite's drawing called at $FC02 still under way). */
+enum { OURS = 0xFA00, VECTORS = 0xFFF0, OP_JSR = 0x20, OP_RTS = 0x60, COLUMN_DRAWN = 0xFE1E };
+static bool in_our_code(const Pce *p, bool taken_out)
+{
+    static int waited;
+    const uint8_t *code = p->page[0x00], *stack = p->wram + 0x100;
+    uint16_t pc = p->cpu.pc;
+    if (p->cpu.mpr[7] == 0x00 && pc >= OURS) return true;
+    for (int i = 0; i < N_PATCHES && taken_out; i++) {   /* halfway through what a change replaced */
+        int in = (pc & 0x1FFF) - patches[i].off;
+        if (p->cpu.mpr[pc >> 13] == patches[i].bank && in > 0 && in < patches[i].len) return true;
+    }
+    bool interrupted = false;
+    for (int sp = p->cpu.s + 1; sp < 0xFF; sp++) {
+        uint16_t back = (uint16_t)(stack[sp] | stack[sp + 1] << 8);
+        if (back == COLUMN_DRAWN) return true;      /* (in play too: the table it switches is as it is halfway) */
+        if (!taken_out || !code || back < OURS + 2 || back >= VECTORS) continue;
+        if (code[(back - 2) & 0x1FFF] == OP_JSR) return true;       /* called: the JSR's last byte */
+        if (sp > p->cpu.s + 1 && !(stack[sp - 1] & 0x3C) && code[back & 0x1FFF] != OP_RTS) interrupted = true;
+    }
+    /* (interrupted: the flags are under the address. Other bytes can look the same, and stay there: not for long) */
+    if (!interrupted) waited = 0;
+    else if (waited < 3) {
+        waited++;
+        return true;
+    }
+    return false;
+}
+
 void wide_frame(Wide *w, Pce *p)
 {
     if (p->frame != moon_frame + 1) moon_jumped = true;   /* (a save state or rewind: moon_at_build) */
     moon_frame = p->frame;
-    /* A frame can end with the CPU still in code of ours (a slow frame: the sprite builder,
-     * 72:8000, running on through our pieces in bank $00 at $FA00-$FFFF, mapped at $E000).
-     * Taking the changes out then (as a stage ends: leaving play) put the RTS filler back
-     * under it and the game ran off into the I/O page (after area $1A's orb). Nothing is
-     * changed until it is out of our code; the picture stays as it was for that frame. */
-    if (p->cpu.mpr[7] == 0x00 && p->cpu.pc >= 0xFA00) {
+    if (in_our_code(p, w->patched && (game_state(p) != RONDO_PLAYING || w->want <= 0))) {   /* (nothing is changed until it is out of it; the picture stays as it was for that frame) */
         shift_only(w, p);
         return;
     }
-    /* ... nor while the game is inside a column drawing called from our code at $FE1C (its
-     * return to $FE1F on the stack: the frame can end before it comes back) */
-    for (int sp = p->cpu.s + 1; sp < 0xFF; sp++)
-        if (p->wram[0x100 + sp] == 0x1E && p->wram[0x100 + sp + 1] == 0xFE) {
-            shift_only(w, p);
-            return;
-        }
     /* Demos (state $03: the title's attract mode and the save menu's Tactics runs) are shown
      * 4:3, widescreen off while they play; it comes back by itself after (they played wide
      * as levels do, and went wrong: their rooms start in this state, which is not play) */
