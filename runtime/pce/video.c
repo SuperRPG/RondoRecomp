@@ -313,8 +313,9 @@ const uint32_t *vdc_bg_pixels(void) { return bg_under; }
 uint8_t *vdc_sprite_tags_building(void) { return tags_build; }
 const uint8_t *vdc_sprite_tags_shown(void) { return tags_shown; }
 const uint32_t *vdc_behind_pixels(void) { return behind_px; }
-static bool side_real;
-void vdc_set_side_real(bool on) { side_real = on; }
+static const uint16_t *slide_ground;
+static int slide_from, slide_to;    /* how far out this line shows the two pages (screen X) */
+void vdc_set_side_slide(const uint16_t *ground) { slide_ground = ground; }
 static int side_sprites;   /* VDC_SIDE_LEFT | VDC_SIDE_RIGHT: sprites drawn there after all */
 void vdc_set_side_sprites(int sides) { side_sprites = sides; }
 static int side_fade;   /* VDC_SIDE_LEFT | VDC_SIDE_RIGHT */
@@ -493,6 +494,7 @@ void vdc_set_mirror_without(int x0, int x1, int y0, int y1, int n)
 enum { MIRROR_FROM = 210, MIRROR_FADE = 224 };   /* its brightness at the wall (of 256), and pixels to black at most */
 static VdcSideSource side_source;
 void vdc_set_side_source(VdcSideSource source) { side_source = source; }
+static VdcSideLine line_sides;       /* this line's */
 
 /* x0: screen x of out[0] (negative in widescreen) */
 static void render_bg(Vdc *d, int y, int x0, int w, uint16_t *out, int line)
@@ -510,12 +512,18 @@ static void render_bg(Vdc *d, int y, int x0, int w, uint16_t *out, int line)
     /* side tiles: columns of the map before the first shown in the original 256 pixels
      * (first) and after the last (last) */
     bool sides = side_left && side_right && x0 < 0;
+    int gone = bxr & 255;   /* (of the page on the left; nothing of the page before it, or of the one after the next) */
+    slide_from = -d->fb_wide * (256 - gone) / 256;
+    if (slide_from < -gone) slide_from = -gone;
+    slide_to = 256 + d->fb_wide * gone / 256;
+    if (gone && slide_to > 512 - gone) slide_to = 512 - gone;
     int first = bxr >> 3, last = (bxr + 255) >> 3;
     const uint16_t *sl = sides ? &side_left[(py >> 3) * VDC_SIDE_TILES] : NULL;
     const uint16_t *sr = sides ? &side_right[(py >> 3) * VDC_SIDE_TILES] : NULL;
     const uint16_t *own_map = map;
     VdcSideLine beside = {0};
     bool from_source = side_source && d->fb_wide && side_source(d, line, bxr, py, &beside);
+    line_sides = beside;
     for (int x = 0; x < w; x++) {
         if (from_source && (x0 + x < beside.from || x0 + x >= beside.to)) {
             int at = x0 + x - beside.x;
@@ -560,7 +568,17 @@ static void render_bg(Vdc *d, int y, int x0, int w, uint16_t *out, int line)
             int col = (sx + x) >> 3;   /* (arithmetic shift: floor) */
             int k = col < first ? first - 1 - col : col > last ? col - last - 1 : -1;
             if (k >= VDC_SIDE_TILES) k = VDC_SIDE_TILES - 1;
-            if (side_real && col >= 0 && col < mw) k = -1;   /* the map's own, short of wrapping round */
+            if (slide_ground && k >= 0) {
+                enum { PAGE = 32 };
+                if (x0 + x < slide_from || x0 + x >= slide_to) {
+                    e = slide_ground[(py >> 3) * VDC_SIDE_TILES + PAGE - 1 - (col & (PAGE - 1))];
+                    if (e == VDC_SIDE_NONE) {
+                        out[x] = 0;
+                        continue;
+                    }
+                }
+                k = -1;
+            }
             if (k >= 0) {
                 bool lft = col < first;
                 flip = (side_flip & (lft ? VDC_SIDE_LEFT : VDC_SIDE_RIGHT)) != 0;
@@ -763,9 +781,13 @@ void vdc_line_end(Vdc *d, const Vce *vce, int line)
     }
     row_scroll[row] = d->reg[R_BXR] & 0x3FF;
     row_map_y[row] = (uint16_t)y;
+    line_sides = (VdcSideLine){0};
     if (cr & 0x80) render_bg(d, y, x0, notes_on ? w + 1 : w, bg, row);   /* (notes: a column past the edge) */
     if (cr & 0x40) render_sprites(d, row, x0, w, sp);
-    if (side_left && side_right && d->fb_wide && !side_real) {
+    if (slide_ground && d->fb_wide) {
+        for (int x = 0; x < w; x++)
+            if (x < orig + slide_from || x >= orig + slide_to) sp[x] = 0;
+    } else if (side_left && side_right && d->fb_wide) {
         /* side tiles: no sprites beside the original 256 pixels (a game parks the ones it
          * does not use just off its screen) */
         for (int x = 0; x < w; x++)
@@ -817,13 +839,30 @@ void vdc_line_end(Vdc *d, const Vce *vce, int line)
             if (row_clip[row] == VDC_CLIP_BOTH && c0 < orig) c0 = orig;
             if (c1 > orig + 256) c1 = orig + 256;
         }
+        int past_it = line_sides.past;
+        if (past_it == VDC_PAST_NONE) c0 = 0, c1 = w;
+        else if (past_it != VDC_PAST_WALLS) c0 = orig + line_sides.end_left, c1 = orig + line_sides.end_right;
+        bool mirror = past_it == VDC_PAST_WALLS ? walls_mirror : past_it == VDC_PAST_MIRROR;
         for (int x = 0; x < w; x++) {
             if (x >= c0 && x < c1) continue;
-            uint16_t s = walls_hide && !(sp[x] & OUTSIDE_PX) ? 0 : sp[x];
+            uint16_t s = (past_it || walls_hide) && !(sp[x] & OUTSIDE_PX) ? 0 : sp[x];
             uint32_t past = 0xFF000000u;
-            if (walls_mirror) {
-                int d = x < c0 ? c0 - 1 - x : x - c1, m = x < c0 ? c0 + d : c1 - 1 - d, far = x < c0 ? c0 : w - c1;
+            if (past_it == VDC_PAST_EDGE) {
+                uint16_t edge = bg[x < c0 ? c0 : c1 - 1];
+                past = edge ? pal[edge] : back;
+                if (line_sides.fade) {
+                    int d = x < c0 ? c0 - 1 - x : x - c1;
+                    uint32_t k = d < line_sides.fade ? (uint32_t)(256 * (line_sides.fade - d) / line_sides.fade) : 0;
+                    past = 0xFF000000u | ((past & 0xFF00FF) * k >> 8 & 0xFF00FF) | ((past & 0xFF00) * k >> 8 & 0xFF00);
+                }
+            }
+            if (past_it == VDC_PAST_BACKDROP) past = back;
+            if (mirror) {
+                int d = x < c0 ? c0 - 1 - x : x - c1, in = d, turn = line_sides.turn, far = x < c0 ? c0 : w - c1;
+                if (turn && (in %= 2 * turn) >= turn) in = 2 * turn - 1 - in;
+                int m = x < c0 ? c0 + in : c1 - 1 - in;
                 if (far > MIRROR_FADE) far = MIRROR_FADE;
+                if (line_sides.fade && far > line_sides.fade) far = line_sides.fade;
                 if (d < far && m >= c0 && m < c1) {
                     if (once.n && row >= once.y0 && row < once.y1 && m - orig >= once.x0 && m - orig < once.x1) m = orig + once.x1 + (m - orig - once.x0) % once.n;
                     uint32_t c = bg[m] ? pal[bg[m]] : back, k = (uint32_t)(MIRROR_FROM * (far - d) / far);

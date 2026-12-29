@@ -17,6 +17,7 @@
 #include "../frontend/torchglow.h"
 #include "../frontend/prompt.h"
 #include "../frontend/wide.h"
+#include "../frontend/pictures.h"
 #include "../frontend/widescreen.h"
 #include "../frontend/titleart.h"
 #include "../frontend/secret.h"
@@ -229,6 +230,7 @@ int main(int argc, char **argv)
     long sat_at[8]; /* --dump-sat FRAME: print the sprite table after that frame */
     bool secret_on = false;   /* --secret: the Konami code door (secret.h) */
     int wide = 0;   /* --wide N: widescreen extension in pixels per side (42 = 16:9 at 4:3, 70 square) */
+    bool tell_pictures = false;
     bool wide_edges = false;   /* --wide-edges: Video > Level ends */
     bool wide_menus = false;   /* --wide-menus: Video > Wide menus */
     bool no_room_sides = false, near_spawns = false, no_open_arenas = false;
@@ -266,10 +268,8 @@ int main(int argc, char **argv)
             pce_set_native(decomp_call);
             pce_set_patch_hook(decomp_patched);
             view_tell_sprites(building_sprites);
-            decomp_in_play_only = true;
         }
         else if (!strcmp(argv[i], "--slowdown")) decomp_slows = true;   /* the C takes the original's time */
-        else if (!strcmp(argv[i], "--decomp-all")) decomp_in_play_only = false;   /* after --decomp: outside play too */
         else if (!strcmp(argv[i], "--script")) use_script = true;
         else if (!strcmp(argv[i], "--mute-cd")) mute_cd = true;
         else if (!strcmp(argv[i], "--ram") && i + 1 < argc) {
@@ -344,6 +344,7 @@ int main(int argc, char **argv)
             if (sscanf(argv[++i], "%ld:%ld", &run_at[n_run][0], &run_at[n_run][1]) == 2) n_run++;
         }
         else if (!strcmp(argv[i], "--wide") && i + 1 < argc) wide = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--pictures")) tell_pictures = true;   /* which of the story's pictures comes when (pictures.h) */
         else if (!strcmp(argv[i], "--wide-edges")) wide_edges = true;   /* Video > Level ends */
         else if (!strcmp(argv[i], "--wide-menus")) wide_menus = true;   /* Video > Wide menus */
         else if (!strcmp(argv[i], "--no-room-sides")) no_room_sides = true;   /* Video > Room sides off */
@@ -539,6 +540,7 @@ int main(int argc, char **argv)
         }
         moves_before_frame(&moves, &pce, &move_opts, true);
         pce_run_frame(&pce);
+        pictures_after_frame(&pce);
         subpix_after_frame(&pce);
         if (prompt_dev >= 0) prompt_after_frame(&tp, &pce);
         if (pause_menu_on) {
@@ -568,6 +570,12 @@ int main(int argc, char **argv)
             bool run = false;
             for (int i = 0; i < n_run; i++) run |= f >= run_at[i][0] && f < run_at[i][0] + run_at[i][1];
             game_apply_run(&pce, run, &gw);
+        }
+        if (tell_pictures) {
+            static int last = -1;
+            int now = pictures_now(&pce);
+            if (now != last) printf("picture %03X from frame %ld\n", (unsigned)now, f + 1);
+            last = now;
         }
         if (n_ram) {
             bool changed = false;
@@ -687,14 +695,14 @@ int main(int argc, char **argv)
             }
             int shot_w = pce.vdc.fb_w;
             static uint32_t ta[PCE_FB_MAX_W * PCE_FB_MAX_H];
-            int fw = pce.vdc.fb_wide;
+            int fw = pce.vdc.fb_wide, art_w = fw ? fw : TITLEART_SIDE;
             if (title_art.loaded && pce.vdc.fb_w - 2 * fw == 256 &&
-                titleart_compose(&title_art, &pce, shot + fw, pce.vdc.fb_h, PCE_FB_MAX_W, TITLEART_SIDE, ta)) {
+                titleart_compose(&title_art, &pce, shot + fw, pce.vdc.fb_h, PCE_FB_MAX_W, art_w, ta)) {
                 static bool said;
                 if (!said) printf("title art first shown at frame %ld\n", f + 1);
                 said = true;
                 shot = ta;
-                shot_w = 256 + 2 * TITLEART_SIDE;
+                shot_w = 256 + 2 * art_w;
             }
             if (smooth_k > 0 && shot != ta) {   /* --smooth-scroll: the picture as Smooth scrolling builds it */
                 static uint32_t sp[PCE_FB_MAX_W * SUBPIX_K_MAX * PCE_FB_MAX_H];

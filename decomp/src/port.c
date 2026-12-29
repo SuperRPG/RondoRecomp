@@ -80,11 +80,8 @@ void decomp_patched(Pce *p, int bank, int off, int len, bool after)
     if (any) settle();
 }
 
-bool decomp_slows, decomp_in_play_only;
+bool decomp_slows;
 void (*decomp_took)(int function, long accesses, long transfers);
-
-/* in play, or GAME OVER is shown over the level as it was left */
-static bool in_play(void) { return ram[0x30] == 5 || (ram[0x30] == 7 && ram[0x31] >= 1 && ram[0x31] <= 3); }
 
 /* ---- the objects' loop ----
  *
@@ -224,7 +221,6 @@ int decomp_call(Pce *p)
     if (!stays) start();
     G = p;
     ram = p->wram;
-    if (decomp_in_play_only && !in_play()) return -1;
     if (c->pc == BACK && is_loop(place_at(LOOP))) return run_objects(p, (u8)(c->x + 1), false);
     const Place *k = place_at(c->pc);
     if (!k || !k->run) return -1;

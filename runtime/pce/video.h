@@ -82,7 +82,12 @@ typedef struct VdcSideLine {
     int x, n;               /* screen X where the first one starts, how many */
     int row;                /* the line inside them, 0-7 */
     int from, to;           /* the original picture's columns that the map has: 0 to 256, or fewer */
+    int end_left, end_right, past;   /* where this line's picture ends (screen X), and what is past that, instead of the
+                             * room's walls (wide_x0, wide_x1). No sprites are there, but with VDC_PAST_NONE: no ends */
+    int fade;               /* black this many pixels past the end (0: VDC_PAST_MIRROR as past a room's walls, VDC_PAST_EDGE never) */
+    int turn;               /* ... and the mirror image turns back after as many (0: never): what is further in isn't in it */
 } VdcSideLine;
+enum { VDC_PAST_WALLS, VDC_PAST_NONE, VDC_PAST_BLACK, VDC_PAST_BACKDROP, VDC_PAST_MIRROR, VDC_PAST_EDGE };
 typedef bool (*VdcSideSource)(const Vdc *d, int line, int bxr, int map_y, VdcSideLine *out);
 void vdc_set_side_source(VdcSideSource source);
 
@@ -177,11 +182,11 @@ int vdc_fb_shift(void);
 #define VDC_SIDE_OWN 0x0800   /* an entry with this bit (not a tile bit here) is never flipped */
 #define VDC_SIDE_MAP 0xFFFE   /* the map's own entry there, as it is (not flipped) */
 void vdc_set_side_tiles(const uint16_t *left, const uint16_t *right);
-/* While on (a menu's pages sliding over), the side tiles give way to the map's own entries
- * wherever the picture has not wrapped round the map (columns 0 to the map's width, counted
- * from the scroll without wrapping), and sprites are drawn beside the 256 pixels too: the
- * page coming in and the one going out show across the whole picture. */
-void vdc_set_side_real(bool on);
+/* While set (a menu's pages, 256 pixels apart, sliding over), the two pages the scroll is between show beside the
+ * original 256 pixels too, with their sprites: the one on the left less and less far out the further it has gone, the
+ * one on the right more and more, so that at both ends of the way neither is beside the other. The rest is `ground`,
+ * the menu's own (as `left`, from when a page stood still). NULL: none is sliding. */
+void vdc_set_side_slide(const uint16_t *ground);
 /* Side fade (host-side, like the above): the picture beside the original 256 pixels darkens
  * towards its outer edges, to black at them (widescreen's walls repeated beside a room kept
  * 4:3, so they recede rather than stand as part of the room). */

@@ -74,6 +74,25 @@ uint16_t changes_shown(int cx, int cy, uint16_t entry)
     return is_shown[cy][cx] ? shown[cy][cx] : entry;
 }
 
+/* What no object has drawn: the game's lists of cells (decomp/src/level/tiles.c), or parts that aren't objects' work.
+ * It isn't put back where the game draws the level anew. */
+enum { ONLY_SEEN = 0xFF };                                               /* (the kind) */
+void changes_seen(int cx, int cy, uint16_t entry, uint16_t plain)
+{
+    cx &= WORLD - 1;
+    cy &= WORLD - 1;
+    Change *c = change_at(cx, cy);
+    if ((c ? c->entry : plain) == entry) return;
+    if (!c) {
+        if (now.count == MOST) return;
+        c = &now.list[now.count++];
+        *c = (Change){.cx = (uint16_t)cx, .cy = (uint16_t)cy, .kind = ONLY_SEEN};
+    }
+    c->entry = entry;
+    now.stamp = ++stamps;
+}
+
+static bool only_told;                /* the map gets all of them, when the game puts them there */
 static bool in_map(int across) { return across >= -STREAMED && across < SCREEN + STREAMED; }
 
 /* An object in `slot` writes the map's cell at mx, my. True: not to the map. */
@@ -91,7 +110,7 @@ static bool drawn_by(int slot, int mx, int my, int wide, int high, uint16_t entr
     if (!c) return false;
     *c = (Change){(uint16_t)cx, (uint16_t)cy, entry, (uint8_t)slot, r[KINDS + slot]};
     now.stamp = ++stamps;
-    return !in_map(across);
+    return !only_told && !in_map(across);
 }
 
 /* the place in video RAM of a cell of the level */
@@ -133,7 +152,7 @@ void changes_at_blank(int left, int right)
             *c-- = now.list[--now.count];
             i--;
             now.stamp = ++stamps;
-        } else if (in_map(across)) {
+        } else if (in_map(across) && !only_told && c->kind != ONLY_SEEN) {
             /* (the game has drawn this part since, as the level has it) */
             uint16_t *cell = in_vram(c->cx, c->cy);
             if (*cell != c->entry && *cell == level_plain_cell(machine, c->cx, c->cy)) *cell = c->entry;
@@ -154,9 +173,10 @@ void changes_loaded(void)
     find_faster();
 }
 
-void changes_keep(Pce *p, bool on)
+void changes_keep(Pce *p, bool on, bool as_the_game)
 {
     machine = p;
+    only_told = as_the_game;
     decomp_object_draws = on ? drawn_by : NULL;
     if (!on) now.count = 0;
 }

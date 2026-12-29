@@ -11,6 +11,7 @@ enum {
     X_LOW = 0x1E08, X_PAGE = 0x1E96, Y_LOW = 0x1E20, Y_PAGE = 0x1E8E,
     SHOWN_X_LOW = 0x1E39, SHOWN_X_HIGH = 0x1E42,
     BUSY = 0x33,                     /* the last frame's work is still going on */
+    SUBSTATE = 0x31, LEAVING = 3,    /* through a door */
     ROOM = 0x83, AREA = 0xA2,
     GRID = 0x1D00,                   /* 16 x 16 screens: which one is where, 0 none */
     CODE_BANK = 0x6F, BLOCK_BANK = 0x73,
@@ -110,13 +111,16 @@ void level_at_top(Pce *p)
 /* (a picture moved over by all its extra width at a room's end reaches twice as far on one side) */
 enum { REACH = 2 * VDC_WIDE_MAX, CELLS = (256 + 2 * REACH) / 8 + 2, NEAR = 32 };
 
-/* how many of the 32 cells the picture shows from the map's row are the level's for a layer whose left edge
- * is at world x, y */
-static int agreeing(const Vdc *d, int mw, int bxr, int map_y, int x, int y)
+/* how many of the 32 cells the picture shows from the map's row are the level's (as objects have changed it) for a
+ * layer whose left edge is at world x, y */
+static int agreeing(const Vdc *d, int layer, int mw, int bxr, int map_y, int x, int y)
 {
     const uint16_t *row = &d->vram[(map_y >> 3) * mw];
     int n = 0;
-    for (int i = 0; i < 32; i++) n += row[((bxr >> 3) + i) & (mw - 1)] == drawn_cell((x >> 3) + i, y >> 3);
+    for (int i = 0; i < 32; i++) {
+        uint16_t c = drawn_cell((x >> 3) + i, y >> 3);
+        n += row[((bxr >> 3) + i) & (mw - 1)] == (layer ? c : changes_shown((x >> 3) + i, y >> 3, c));
+    }
     return n;
 }
 
@@ -244,7 +248,8 @@ static const struct { uint8_t area, room, layer; int end, from, to; } ONCE[] = {
     {0x0E, 0, 1, 64, 2, 32}, {0x0E, 0, 2, 46, 42, 46}, {0x0E, 0, 3, 40, 38, 40},          /* Stage 1's castle and its gate */
 };
 
-static uint16_t cell_of(int layer, int x, int cx, int cy)
+/* wraps: past the end of the layer's screens the game shows its map once more from the start */
+static uint16_t cell_of(int layer, int x, int cx, int cy, bool wraps)
 {
     uint16_t c = drawn_cell(cx, cy);
     if (!layer) return changes_shown(cx, cy, c);
@@ -254,6 +259,14 @@ static uint16_t cell_of(int layer, int x, int cx, int cy)
     int page = cy >> 5, s = cx >> 5;
     const Screens *k = screens_of(layer, page, layer_rows[layer] | 1ull << (cy & 63));
     bool filled = s >= 0 && s < 16 && k->filled[s];
+    if (wraps && !filled) {
+        enum { MAP = 2 };                                         /* screens */
+        for (int n = MAP; n < 16; n += MAP)
+            for (int way = -1; way <= 1; way += 2) {
+                int t = s + way * n;
+                if (t >= 0 && t < 16 && k->filled[t]) return drawn_cell(t * 32 + (cx & 31), cy);
+            }
+    }
     if (k->every) {
         if (filled || (c != VDC_SIDE_NONE && x < s * 256 + 256 - 8 && x + 256 > s * 256 + 8)) return c;       /* (shown empty) */
         for (int n = 1; n < 16; n++)
@@ -269,6 +282,21 @@ static uint16_t cell_of(int layer, int x, int cx, int cy)
     while (cx < q->lo) cx += q->back;
     while (cx >= q->hi) cx -= q->on;
     return drawn_cell(cx, cy);
+}
+
+/* Is there a cell on the game's screen that the layer has nothing for, but the one a map's width before it has? */
+static bool wraps_round(const Vdc *d, int mw, int bxr, int map_y, int layer, int x, int y)
+{
+    const uint16_t *row = &d->vram[(map_y >> 3) * mw];
+    int cy = y >> 3;
+    const Screens *k = screens_of(layer, cy >> 5, layer_rows[layer] | 1ull << (cy & 63));
+    for (int i = 0; i < 32; i++) {
+        int cx = (x >> 3) + i, s = cx >> 5;
+        if (s >= 0 && s < 16 && k->filled[s]) continue;
+        uint16_t shows = row[((bxr >> 3) + i) & (mw - 1)];
+        if (shows != drawn_cell(cx, cy) && (shows == drawn_cell(cx - mw, cy) || shows == drawn_cell(cx + mw, cy))) return true;
+    }
+    return false;
 }
 
 static struct { bool on; int lo, hi, at; } round_map;
@@ -323,7 +351,7 @@ static bool beside(const Vdc *d, int line, int bxr, int map_y, VdcSideLine *out)
             int x = shown[k].x + at, y = by + ((map_y - by + 128) & 255) - 128;
             for (int dx = (x ^ bxr) & 256 ? -256 : 0; dx <= 256; dx += 512)
                 for (int dy = -256; dy <= 256; dy += 256) {
-                    int n = agreeing(d, mw, bxr, map_y, x + dx, y + dy) * 4 + (off == 0) + (k == last.layer) + (dy == 0);
+                    int n = agreeing(d, k, mw, bxr, map_y, x + dx, y + dy) * 4 + (off == 0) + (k == last.layer) + (dy == 0);
                     if (n > best) best = n, layer = k, wx = x + dx, wy = y + dy;
                 }
         }
@@ -339,7 +367,16 @@ static bool beside(const Vdc *d, int line, int bxr, int map_y, VdcSideLine *out)
             enum { WORLD = 4096 };
             if (past_ends && layer && wx > WORLD - 512) last.x = wx -= WORLD;             /* (before the level's start) */
             int first = (wx - REACH) >> 3;
-            for (int i = 0; i < CELLS; i++) cells[i] = cell_of(layer, wx, first + i, wy >> 3);
+            bool wraps = layer && best < 32 * 4 && wraps_round(d, mw, bxr, map_y, layer, wx, wy);
+            for (int i = 0; i < CELLS; i++) cells[i] = cell_of(layer, wx, first + i, wy >> 3, wraps);
+            /* (a line that doesn't say what it shows has to be the level's for the most part) */
+            enum { MOST_OF_IT = 20 };
+            bool sure = layer == 0 && r[SUBSTATE] != LEAVING && (says ? told == 0 : best >= MOST_OF_IT * 4);
+            for (int i = 0; i < 32 && sure; i++) {
+                int cx = (wx >> 3) + i, cy = wy >> 3;
+                uint16_t shows = d->vram[(map_y >> 3) * mw + (((bxr >> 3) + i) & (mw - 1))];
+                if (shows != cells[cx - first]) changes_seen(cx, cy, shows, drawn_cell(cx, cy));
+            }
             if (past_ends && layer) {
                 while (last.from < 256 && drawn_cell((wx + last.from) >> 3, wy >> 3) == VDC_SIDE_NONE) last.from += 8 - ((wx + last.from) & 7);
                 while (last.to > last.from && drawn_cell((wx + last.to - 1) >> 3, wy >> 3) == VDC_SIDE_NONE) last.to -= ((wx + last.to - 1) & 7) + 1;

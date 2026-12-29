@@ -13,11 +13,11 @@ rest.
 
 ## What runs it
 
-The port runs this code while you play: the levels, the heroes, enemies, bosses, weapons, the camera and the status bar, for
-the Japanese disc and the English patch alike. The intro, the story's scenes and the menus still run on code that Setup
-recompiles from the disc, though they are written here too: they go by the console's time, to a voice or while something
-loads. So do functions that wait for the next screen in their middle, and the ends of interrupts. **Gameplay > Decompiled
-code** turns this code off, and the game is all recompiled code again.
+The port runs this code for all of the game: the logo, the opening, the menus, the story's scenes, the levels and the
+endings, for the Japanese disc and the English patch alike. Two kinds of functions still run on code that Setup recompiles
+from the disc, though they are written here too: the ends of interrupts (44), and those that may wait for the next screen in
+their middle (652, the game's outermost loops among them; an object's work that may wait is tried in C first). What they call
+runs in C again. **Gameplay > Decompiled code** turns this code off, and the game is all recompiled code again.
 
 A function here runs only where the disc's own code for it is loaded and unchanged: `port/bindings.c` has the address, the
 length and a sum of the code of each.

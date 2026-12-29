@@ -250,10 +250,18 @@ void bridge_pillar_leaves_background(u8 x)
     } while (tmp[8] != 0);
 }
 
+/* The map holds only 512 pixels of the level: what is there for a piece further out, the level itself says. */
+static u8 far_cell(u8 x)
+{
+    enum { MAP = 512, TOP = 16 * 8 };
+    int at = (layers.x_page[0] << 8 | layers.x[0]) + AT_X(x), across = ((5 - obj.param[x]) & 0x0F) * 0x20;
+    return view_cell(at + (((across - at + MAP / 2) & (MAP - 1)) - MAP / 2), TOP);
+}
+
 /* Once, while the piece is still to the left of the screen, and not if it is there already. */
 void bridge_piece_is_drawn(u8 x)
 {
-    enum { DRAWN = 0x13 };                                   /* the first cell then */
+    enum { DRAWN = 0x13, STREAMED = 64 };                    /* the first cell then; the map is drawn that far out */
     enum { ROW_LISTS = 0xCDC5, ROW_CELLS = 0xCDC9, TILES = 0xCDD1, COLORS = 0xB1 };
 
     tmp[8] = 0;
@@ -261,6 +269,7 @@ void bridge_piece_is_drawn(u8 x)
     u8 there = io_rd(0x0002);
     io_read(0x0003);
     s16 at = seen_at(AT_X(x));
+    if (view.on && view_cell && AT_X(x) < -STREAMED) there = far_cell(x);
     if (there == DRAWN || at < -0x80 || at >= 0) return;
     u8 row = rd(ROW_LISTS + piece_is[x]);
     tmp[8] = 0;

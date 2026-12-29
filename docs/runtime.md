@@ -286,9 +286,10 @@ mode). `pce_set_native` hands every point the recompiled code would be entered a
 memory holds the code that function stands for (`decomp/port/bindings.c`: address, length and
 sum), and says how many cycles the original took for it (`decomp/config/time.tsv`: a number a
 call and one for each access to memory, measured), so busy scenes slow down where they did;
-Reduce slowdown leaves that out. Only in play: states $05, and $07 with sub-states 1 to 3
-(`decomp_in_play_only`). Everything else runs recompiled, and what C has done is in the same
-memory, so save states and rewinding work across both.
+Reduce slowdown leaves that out. That goes for all of the game. What stays recompiled are the
+functions that may wait for the next screen in their middle (`FN_WAITS`) and the ends of
+interrupts (`FN_RTI`); what C has done is in the same memory, so save states and rewinding work
+across both.
 
 Widescreen on the decompiled game (`widescreen.c`, `level.c`, `decomp/include/view.h`). Each
 time the game has moved its camera, `widescreen.c` works out which part of the room the
@@ -296,7 +297,11 @@ picture shows and tells the game's code how far that is past its own 256 pixels 
 code asks it wherever it goes by the screen's edges (making and removing objects, moving in
 from the side, hits, sprites, layers). The background is drawn from the level's data in the
 CD's memory rather than from the video chip's map, which is only 512 pixels wide, so the width
-is free up to `PCE_FB_MAX_W`. What the picture shows is kept in work RAM the game never uses
+is free up to `PCE_FB_MAX_W`. Two things that data doesn't say are taken from the game's own
+256 pixels: a scenery layer whose data has ended goes round the map there, and so it does at the
+sides; and a cell of the level that shows something else than the data says (a bridge that has
+fallen: the game's lists change the map) is remembered as it was last seen (`changes_seen`).
+What the picture shows is kept in work RAM the game never uses
 ($2600 on), so it goes with save states and rewinding. Objects that are only there for the
 wide picture take no time from the game.
 
@@ -433,10 +438,11 @@ disc as it goes):
   97% of the side tiles fill for 8 frames in a row (`MENU_FRAMES`); then held with the last
   sides that filled for up to 60 frames that do not (`MENU_HOLD`: a page sliding over puts
   its frames at the edges), so it does not flick to 4:3. While the menu's scroll moves (a page sliding
-  over: the map holds both pages side by side), the sides show the map's own entries wherever
-  the picture has not wrapped round the map, and sprites beside the 256 pixels too
-  (`vdc_set_side_real`), so the page coming in enters at the screen's edge and the one going
-  out leaves at the other. `rondo_headless --wide-menus`.
+  over: the map holds the pages side by side, 256 px apart), the sides show the two pages the
+  scroll is between, further out the further it has gone, and the menu's own ground beyond;
+  sprites end at the same limits (`vdc_set_side_slide`). So the page coming in enters at the
+  screen's edge, the one going out leaves at the other, and no third page shows at 21:9 or
+  32:9. `rondo_headless --wide-menus`.
 - Title art (Video > Title art, on by default; `titleart.c`): the title's and the stage map's
   art has no repeat, so their sides come from art files, 396 x 228: the built-in
   title_sides.png and map_sides.png (`title_art_data.h`, compiled into the game), each
@@ -457,7 +463,19 @@ disc as it goes):
   each side colour (snapped to the screen's own) becomes the entry the screen's own edge uses
   it for, nearest row first (the same colour can be in two palettes, only one of which flashes).
   `rondo_headless --title-art FILE` (the file's pixels, raw ARGB) writes shots with it. The
-  Setup SDK's source list (`tools/make_sdk.cmake`) has `titleart.c`.
+  Setup SDK's source list (`tools/make_sdk.cmake`) has `titleart.c`. Past the art's 70 columns
+  (wider than 16:9) it is mirrored, and fades out beyond 110 px a side.
+- Pictures of the story (`pictures.c`): the logo, the opening, the title without art, the
+  prologue, the rescues, Maria's scene and both endings. What is shown is read from the scene's
+  running script, which gives each picture a number (scene << 8 | picture); a table says how
+  each one goes on past the 256 pixels: mirrored, repeated, its edge drawn out, on black, or
+  with a rule of its own (the town, the flames, the knights, the cart). `view.scene` tells the
+  sprite builder that sprites past the 64th are to go to the sides (`vdc_more_sprite`).
+  `rondo_headless --pictures` lists which picture comes when.
+- Demos (state $03 with a level) replay the buttons pressed in a 4:3 game, so the game's code
+  must not know of the wider picture: `view` is zero there, and only the sprites are built by
+  `view_drawn`. Objects' changes to the map are remembered for the sides (`changes.c`), but
+  the map itself is left to the game.
 
 A room is shown wide when the background changes are in and it scrolls sideways, or when it
 is one screen wide but its scenery scrolls past (the carriage chase); bands of rows holding

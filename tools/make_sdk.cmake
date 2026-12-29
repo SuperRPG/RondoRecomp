@@ -43,6 +43,7 @@ set(FRONTEND_SOURCES
   tools/frontend/torchglow.c
   tools/frontend/prompt.c
   tools/frontend/wide.c
+  tools/frontend/pictures.c
   tools/frontend/widescreen.c
   tools/frontend/level.c
   tools/frontend/changes.c

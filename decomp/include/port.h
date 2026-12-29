@@ -13,9 +13,6 @@ int decomp_call(Pce *p);
 extern void (*decomp_took)(int function, long accesses, long transfers);
 extern bool decomp_slows;          /* the code takes about the time the original took: the game slows down where it did.
                                     * Off: only the System Card's calls take any */
-extern bool decomp_in_play_only;   /* The intro, the story's scenes and the menus run on the machine. They go by its time:
-                                    * pictures are loaded while voices play, and what is shown before them still needs
-                                    * the video RAM they go to. */
 /* Set: asked at each word an object, in `slot`, writes to the background map (`wide` by `high` cells) at mx, my; true:
  * it doesn't go there. */
 extern bool (*decomp_object_draws)(int slot, int mx, int my, int wide, int high, uint16_t entry);

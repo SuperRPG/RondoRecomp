@@ -10,9 +10,10 @@ written again as C you can read, change and build ([decomp/](decomp/README.md)).
 **No copyrighted assets are included. You need your own copy of the game.** Setup reads everything else (graphics, sound,
 levels) from it.
 
-What runs: with the Japanese disc and with the English patch alike, the levels run on the decompiled code. The intro, the
-story scenes and the menus run on code that Setup recompiles from your disc, and so does the whole game with **Gameplay >
-Decompiled code** off or in RetroAchievements' hardcore mode.
+What runs: with the Japanese disc and with the English patch alike, the whole game runs on the decompiled code, from the
+logo to the credits. Code that Setup recompiles from your disc still runs a small part: the ends of interrupts, and functions
+that wait for the next screen in their middle (the game's outermost loops are such). With **Gameplay > Decompiled code** off,
+or in RetroAchievements' hardcore mode, all of the game is recompiled code.
 
 ## Widescreen: 16:9, 21:9 and 32:9
 
@@ -25,6 +26,10 @@ recompiled code (above) it ends at 16:9.
   (5120x2160) and 213 at 32:9. Background, enemies, items and Stage 2's rain fill the wider
   picture; the HUD and a boss's health bar stay at the screen's edges; scenery the game drew only as wide as the 4:3
   screen is carried on (Stage 2's bridge). Off in RetroAchievements hardcore mode.
+- **The logo, the opening, the title, the story scenes and both endings** fill the wide picture too, at any width. Their
+  paintings were made for 4:3: what has a pattern (skies, walls, flames, the town's roofs) goes on, a painting that ends is
+  mirrored and fades out (black sides instead, with Room sides off).
+- **The demos** that play when you wait at the title are wide as well, and go just as they do in 4:3.
 - **Level ends** (on by default): at the start or end of a level, the extra width goes to the
   side the level continues on, so there's no black past the level's wall.
 - **Spawn distance** (Far by default): Far brings enemies and items to life further out, so
@@ -38,7 +43,7 @@ recompiled code (above) it ends at 16:9.
   room coming back after the fight and the moon behind his window all held still; his
   teleports land where they do in 4:3, in the picture).
 - **Wide menus** (on by default): the file select menus and the continue screen go
-  widescreen too, their backgrounds carried on to the sides.
+  widescreen too, their backgrounds carried on to the sides; a page that slides over comes in from the screen's edge.
 - **Title art** (on by default): the title screen and the stage map widened with clouds of
   their own, built in (the art holds only the sides, as color numbers: none of the game's
   picture). A `title_sides.png` or `map_sides.png` of your own in the profile folder is used
@@ -65,10 +70,11 @@ What widescreen also takes care of:
 - Dracula's throne room is centered on his throne as in 4:3, its blue wallpaper carried on
   to the sides and fading to black; the sea dissolving back after the fight fills the whole
   picture.
-- The ending: the fire, the credits' ride (its grass carried on, mirrored) and THE END are
-  16:9; the three pictures before the credits (the castle's tower, its front, Richter on the
-  cliff) are zoomed to fill the screen, scaled at the screen's own size so their pixels stay
-  even, every animation in them still playing.
+- What changes in a level (a bridge that falls, a wall that breaks) stays as it is when it moves out to the sides.
+- The ending: the fire, both heroes' credits (the ride's grass carried on, mirrored) and THE END fill the picture. Up to
+  16:9, the three pictures before the credits (the castle's tower, its front, Richter on the cliff) are zoomed to fill the
+  screen, scaled at the screen's own size so their pixels stay even, every animation in them still playing; wider, they
+  are carried on at the sides.
 
 ## Custom music
 
