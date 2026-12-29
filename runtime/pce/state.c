@@ -29,7 +29,7 @@ void pce_state_unpack(uint8_t *snap)
     memset(snap + FB_END, 0, FB_MORE);
 }
 
-enum { EXTRAS = 24 };
+enum { EXTRAS = 32 };
 static struct { uint8_t *bytes; size_t size; } extras[EXTRAS];
 static size_t extra_size;
 void pce_add_state_extra(void *bytes, size_t size)
@@ -263,9 +263,9 @@ static void read_extra(FILE *f, uint8_t *snap)
 {
     ExtraHeader h;
     if (!extra_size || fread(&h, sizeof h, 1, f) != 1 || memcmp(h.magic, EXTRA_MAGIC, sizeof EXTRA_MAGIC)) return;
-    if (h.size != extra_size || h.code_len > delta_bound(extra_size)) return;
+    if (h.size > extra_size || h.code_len > delta_bound(h.size)) return;     /* (less: a state from before the last pieces) */
     uint8_t *code = malloc(h.code_len ? h.code_len : 1);
-    if (code && fread(code, 1, h.code_len, f) == h.code_len) delta_apply(extra_in(snap), extra_size, code, h.code_len);
+    if (code && fread(code, 1, h.code_len, f) == h.code_len) delta_apply(extra_in(snap), h.size, code, h.code_len);
     free(code);
 }
 

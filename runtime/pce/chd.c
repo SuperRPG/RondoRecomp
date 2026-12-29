@@ -802,6 +802,7 @@ static bool read_tracks(Chd *c, const char *name)
             t->size = 2352;
             if (!strcmp(v, "AUDIO")) t->audio = true, t->cue_type = "AUDIO";
             else if (!strcmp(v, "MODE1_RAW")) t->cue_type = "MODE1/2352";
+            else if (!strcmp(v, "MODE2_RAW")) t->cue_type = "MODE2/2352";    /* (a PlayStation disc's: symphony.h) */
             else if (!strcmp(v, "MODE1")) t->cue_type = "MODE1/2048", t->size = 2048;
             else {
                 snprintf(c->err, sizeof c->err, "%s: track %d is %s, which a PC Engine CD does not have", name, t->number, v);

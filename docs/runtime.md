@@ -542,6 +542,28 @@ exact values in the facing direction are scaled by 2.3 / 1.25 (SotN's run agains
 which equals Rondo's), and the walk animation's frame timer gets an extra step on 5 frames
 of 6. The game's own movement code then handles walls, stairs and the camera.
 
+Symphony's Richter (`symphony.c`, `symphony_moves.c`; Gameplay page, off by default, off in hardcore mode and with
+the original code): Richter as in Symphony of the Night.
+
+- The pictures: `symphony_read_disc` opens the player's image of that disc (American version; the file with Richter in it is
+  known by its hash), unpacks his sprites, their palettes and the order they are shown in, and writes
+  `symphony_richter.bin` to the profile folder. Nothing of it is in this repository. `rondo_headless --symphony-disc DISC
+  FILE` does the same.
+- The moves are the port's own code. The game's Richter stays in RAM with a state and picture of his own at all times, so
+  enemies, doors, scenes and the camera need to know nothing. Once a frame, in the decompiled routine that runs his state,
+  `hero_does` lets the port do it instead for standing, walking, crouching, jumping and falling; `obj.act` has bit 7 set
+  meanwhile, which no act of the game has. Stairs, hits, item crashes, scenes and his death are the game's. Switched off
+  in the middle of a move (or by a save state), he is handed back at once.
+- What he strikes with (slide, kick, dash, uppercut) is the whip's own object with its box around him, so every enemy
+  takes from it what it takes from the whip.
+- Drawing: where the game builds his sprites, `hero_looks` names the picture that replaces them. Its sprite entry has
+  `VDC_ATTR_PAINTED` set and the scanline renderer takes the pixels from the picture (`vdc_set_paint`), keeping the
+  hardware's order and priorities. Each of its colors goes by one of the game's palette: as far as the game takes that
+  from what it usually is (a fade, a white flash, stone), so far goes his. The pieces that stay the game's, such as those
+  on stairs, get his colors the same way (`VDC_ATTR_RECOLORED`). The shadows are the same pictures again, dimmer and behind
+  all sprites (`vdc_shade`).
+- What the moves need to know goes with save states and rewinding (`pce_add_state_extra`); states from before still load.
+
 Super Castlevania IV moves (`moves.c`, Gameplay page, off by default and in hardcore mode;
 the ideas from Pizzano's Super Rondo of Blood hack, none of its code): with "8-way whip and
 doves" Attack aims where the d-pad points (up, up and ahead; in the air also down and down
@@ -752,7 +774,8 @@ FRAME:FILE`, `--ram-trace FILE` (work RAM + pad after every frame, for offline s
 `--cheats health,hearts,lives,maria,play-maria` and `--skip-cinematics` (the frontend's
 `game.c`), `--every FROM:TO:PERIOD:BUTTONS[:LEN]` (press for LEN frames every PERIOD frames;
 PERIOD 1 holds), `--run FRAME:LEN` (hold the run button), `--moves eight,limp` (the 8-way
-and limp whip, `moves.c`, II being Attack), `--prompt pad|keys` (the title's
+and limp whip, `moves.c`, II being Attack), `--symphony FILE` with `--run-held` (Symphony's Richter, from a
+`symphony_richter.bin`), `--prompt pad|keys` (the title's
 prompt as rondo.exe shows it), `--row-scroll A:B` (each frame's bands of rows by X scroll),
 `--write-watch ADDR,...` (which
 instruction changes those work-RAM bytes; interpreter), `--vram-watch LO:HI` (which

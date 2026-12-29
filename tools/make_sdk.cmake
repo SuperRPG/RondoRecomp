@@ -47,6 +47,8 @@ set(FRONTEND_SOURCES
   tools/frontend/widescreen.c
   tools/frontend/level.c
   tools/frontend/changes.c
+  tools/frontend/symphony.c
+  tools/frontend/symphony_moves.c
   tools/frontend/titleart.c
   tools/frontend/subpix.c
   tools/frontend/subtitles.c

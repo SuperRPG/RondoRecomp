@@ -14,6 +14,7 @@ enum {
 };
 
 static bool table_full;                              /* what follows goes to the port's own list */
+bool (*hero_looks)(u8 x, HeroLook *look);
 
 /* What is fixed to the screen's sides goes to the picture's: how far to the right. (Its pieces are marked with a
  * bit the video chip has no use for: shown past the room's walls too.) */
@@ -100,6 +101,28 @@ void sprites_build(void)
         }
 }
 
+/* The hero as another one (view.h): his picture is one entry. True when the table is full. */
+enum { HERO_SHEET = 0, WHIP_COLORS = 1 };                            /* a piece's palette: it is the whip's */
+static bool puts_hero(u8 slot, const HeroLook *look, u8 as, int at_x, int at_y)
+{
+    u16 pattern = VDC_PAINTED | look->picture, attr = VDC_ATTR_PAINTED | as | (obj.left[slot] ? 0x0800 : 0);
+    int y = at_y + look->y, x = at_x + look->x;
+    if (y < 0 || y >= BELOW_SCREEN) return false;
+    if (table_full) {
+        vdc_more_sprite(y, x, pattern, attr);
+        return false;
+    }
+    u16 words[4] = {y, x, pattern, attr};
+    for (int n = 0; n < 4; n++) {
+        io_wr(0x0002, words[n]);
+        io_wr(0x0003, words[n] >> 8);
+    }
+    if ((s8)--arg[7] >= 0) return false;
+    if (!view_drawn.on && !view_drawn.scene) return true;
+    table_full = true;
+    return false;
+}
+
 /* One object's pieces, each of six bytes: size, Y (signed), X (signed), pattern's low byte, its high bits (4-6)
  * with palette and priority. True when the table is full. */
 bool object_puts_sprites(u8 x)
@@ -126,8 +149,17 @@ bool object_puts_sprites(u8 x)
     negative = (s8)arg[6] < 0;
     if (arg[6] == 0) return negative;
     if (++arg[0] == 0) arg[1]++;
+    HeroLook look = {0};
+    bool as_another = hero_looks && obj.sheet[x] == HERO_SHEET && hero_looks(x, &look);
+    if (as_another && look.picture) {
+        u8 first = rd(PTR(arg[0]) + 4) & 0x80;
+        u8 as = (first | (tmp[0xE] & (OVERRIDE | ADD) ? tmp[0xF] : 0)) ^ (arg[4] & 0x80);
+        if (puts_hero(x, &look, as, at_x, at_y)) return true;
+    }
     do {
         u16 piece = PTR(arg[0]);
+        bool body = as_another && (rd(piece + 4) & 0x0F) != WHIP_COLORS;
+        if (body && look.picture) goto next_piece;
         tmp[0] = rd(piece);
         int py = (s8)rd(piece + 1) + at_y;
         tmp[7] = py;
@@ -147,6 +179,7 @@ bool object_puts_sprites(u8 x)
                 tmp[2] = (rest & 0x70) >> 4;
                 tmp[1] = (tmp[0xE] & OVERRIDE ? (rest & 0x80) | tmp[0xF] : tmp[0xE] & ADD ? (rest + tmp[0xF]) & 0x8F : rest & 0x8F) ^ (arg[4] & 0x80);
                 if (to_the_sides) tmp[1] |= TO_THE_SIDES;
+                if (body) tmp[1] |= VDC_ATTR_RECOLORED;
                 if (table_full) {
                     vdc_more_sprite(py, px, tmp[2] << 8 | tmp[3], tmp[0] << 8 | tmp[1]);
                 } else {
@@ -164,6 +197,7 @@ bool object_puts_sprites(u8 x)
                 }
             }
         }
+    next_piece:;
         int next = PTR(arg[0]) + 5;
         arg[0] = next;
         arg[1] = next >> 8;

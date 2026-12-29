@@ -105,6 +105,30 @@ void vdc_set_walls_mirror(bool on);
 void vdc_set_mirror_without(int x0, int x1, int y0, int y1, int n);
 void vdc_more_sprite(int y, int x, uint16_t pattern, uint16_t attr);
 
+/* Host-side: pictures of the host's own among the game's sprites, for a hero from another game (symphony.h). An entry
+ * of the sprite table with VDC_ATTR_PAINTED whose pattern has VDC_PAINTED shows the picture of that number, in its
+ * own colors: each goes by one of the game's palette, and as far as that is from what it usually is (the screen
+ * fades, he flashes, turns to stone), so far is its own. A sprite of the game's with VDC_ATTR_RECOLORED has the
+ * game's colors replaced in the same way. The console has no use for either bit. */
+enum { VDC_ATTR_PAINTED = 0x40, VDC_ATTR_RECOLORED = 0x20, VDC_PAINTED = 0x8000 };
+typedef struct VdcPainting { uint8_t w, h; const uint8_t *pixels; } VdcPainting;   /* a byte each, 0: nothing there */
+typedef struct VdcPaint {
+    const VdcPainting *list;
+    int n;
+    uint32_t own[16];       /* the pictures' colors */
+    uint8_t like[16];       /* the game's color each goes by */
+    uint32_t usual[16];     /* the game's palette as it usually is */
+    uint32_t recolored[16]; /* and what its colors are then in a sprite with VDC_ATTR_RECOLORED */
+    bool known;             /* the last three are */
+} VdcPaint;
+/* NULL: none. What it points to must stay valid. */
+void vdc_set_paint(const VdcPaint *paint);
+/* A shadow of such a picture, behind all sprites: made while the game builds its sprite table, shown with it. y, x
+ * and attr as in the table; dim: 1, nearly as bright as himself, to VDC_DIMMEST. */
+enum { VDC_SHADES = 12, VDC_DIMMEST = 7 };
+void vdc_shade(int y, int x, uint16_t painting, uint16_t attr, int dim);
+void vdc_shades_go_with_states(void);
+
 void vdc_reset(Vdc *d);
 void vdc_write(Vdc *d, uint16_t off, uint8_t val);
 uint8_t vdc_read(Vdc *d, uint16_t off);
@@ -256,6 +280,7 @@ const uint32_t *vdc_behind_pixels(void);
  *   right edge. VDC_BG_PITCH a row. */
 #define VDC_ENTRY_NONE 0xFF
 #define VDC_ENTRY_EXTRA 0xFE
+#define VDC_ENTRY_SHADE 0xFD   /* a shadow (vdc_shade): it stays where it is in the level */
 #define VDC_BG_PITCH (PCE_FB_MAX_W + 1)
 void vdc_set_pixel_notes(bool on);
 const uint8_t *vdc_sprite_entries(void);

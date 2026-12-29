@@ -22,6 +22,7 @@
 #include "../frontend/titleart.h"
 #include "../frontend/secret.h"
 #include "../frontend/subpix.h"
+#include "../frontend/symphony.h"
 #include "recomp/recomp.h"
 #include "../recomp/capture_script.h"
 #include "util/png.h"
@@ -185,6 +186,7 @@ int main(int argc, char **argv)
         return 2;
     }
     long frames = 600, shot_every = 60;
+    char err[256];
     int smooth_k = 0;   /* --smooth-scroll K: screenshots K times as wide, Video > Smooth scrolling (subpix.h) */
     const char *out = "work/shots";
     bool log_bios = false, log_all = false;
@@ -233,6 +235,8 @@ int main(int argc, char **argv)
     bool tell_pictures = false;
     bool wide_edges = false;   /* --wide-edges: Video > Level ends */
     bool wide_menus = false;   /* --wide-menus: Video > Wide menus */
+    const char *symphony = NULL;   /* --symphony FILE: Gameplay > Symphony's Richter, from what --symphony-disc kept */
+    bool run_held = false;     /* --run-held: ... with the Run control held */
     bool no_room_sides = false, near_spawns = false, no_open_arenas = false;
     long wide_off_at = 0;   /* --wide-off-at FRAME: widescreen off from then (4:3 from a widened save) */
     static TitleArt title_art;   /* --title-art FILE: 396 x 228 ARGB, raw (titleart.h): shots of the title with it */
@@ -347,6 +351,13 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--pictures")) tell_pictures = true;   /* which of the story's pictures comes when (pictures.h) */
         else if (!strcmp(argv[i], "--wide-edges")) wide_edges = true;   /* Video > Level ends */
         else if (!strcmp(argv[i], "--wide-menus")) wide_menus = true;   /* Video > Wide menus */
+        else if (!strcmp(argv[i], "--symphony") && i + 1 < argc) symphony = argv[++i];
+        else if (!strcmp(argv[i], "--run-held")) run_held = true;
+        else if (!strcmp(argv[i], "--symphony-disc") && i + 2 < argc) {   /* DISC FILE: his pictures from there to there */
+            if (!symphony_read_disc(argv[i + 1], argv[i + 2], err, sizeof err)) { fprintf(stderr, "%s\n", err); return 1; }
+            printf("%s: %s\n", argv[i + 2], symphony_load(argv[i + 2]) ? "good" : "bad");
+            return 0;
+        }
         else if (!strcmp(argv[i], "--no-room-sides")) no_room_sides = true;   /* Video > Room sides off */
         else if (!strcmp(argv[i], "--near-spawns")) near_spawns = true;   /* Video > Spawn distance: Near */
         else if (!strcmp(argv[i], "--no-open-arenas")) no_open_arenas = true;   /* Video > Open arenas off */
@@ -425,7 +436,6 @@ int main(int argc, char **argv)
         }
     }
 
-    char err[256];
     if (bios_reset) {
         /* Run the original System Card reset and report the hardware state it sets up. */
         if (!pce_init(&pce, argv[1], err, sizeof err) || !pce_map_real_bios(&pce, bios_reset, err, sizeof err)) {
@@ -448,6 +458,8 @@ int main(int argc, char **argv)
         return 0;
     }
     view_start();
+    symphony_start();
+    if (symphony && !symphony_load(symphony)) { fprintf(stderr, "%s: not Symphony's Richter\n", symphony); return 1; }
     if (!pce_init(&pce, argv[1], err, sizeof err) || !pce_boot(&pce, err, sizeof err)) {
         fprintf(stderr, "error: %s\n", err);
         return 1;
@@ -539,6 +551,7 @@ int main(int argc, char **argv)
             last_shift = wd.shift;
         }
         moves_before_frame(&moves, &pce, &move_opts, true);
+        symphony_frame(&pce, symphony != NULL && pce_native() == decomp_call, run_held);
         pce_run_frame(&pce);
         pictures_after_frame(&pce);
         subpix_after_frame(&pce);

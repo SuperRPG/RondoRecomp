@@ -383,6 +383,16 @@ void vdc_more_sprite(int y, int x, uint16_t pattern, uint16_t attr)
     if (n_more_built < VDC_MORE_SPRITES) more_built[n_more_built++] = (struct More){(int16_t)y, (int16_t)x, pattern, attr};
 }
 
+static const VdcPaint *paint;
+void vdc_set_paint(const VdcPaint *p) { paint = p; }
+static struct Shade { int16_t y, x; uint16_t painting, attr; int16_t dim; } shades_built[VDC_SHADES], shades_shown[VDC_SHADES];
+static int n_shades_built, n_shades_shown;
+void vdc_shade(int y, int x, uint16_t painting, uint16_t attr, int dim)
+{
+    if (n_shades_built < VDC_SHADES)
+        shades_built[n_shades_built++] = (struct Shade){(int16_t)y, (int16_t)x, painting, attr, (int16_t)(dim < 1 ? 1 : dim > VDC_DIMMEST ? VDC_DIMMEST : dim)};
+}
+
 void pce_add_state_extra(void *bytes, size_t size);     /* (state.h, whose pce.h has names of here for others) */
 void vdc_sprites_go_with_states(void)
 {
@@ -393,6 +403,13 @@ void vdc_sprites_go_with_states(void)
     pce_add_state_extra(tags_build, sizeof tags_build);
     pce_add_state_extra(tags_sent, sizeof tags_sent);
     pce_add_state_extra(tags_shown, sizeof tags_shown);
+}
+void vdc_shades_go_with_states(void)
+{
+    pce_add_state_extra(shades_built, sizeof shades_built);
+    pce_add_state_extra(shades_shown, sizeof shades_shown);
+    pce_add_state_extra(&n_shades_built, sizeof n_shades_built);
+    pce_add_state_extra(&n_shades_shown, sizeof n_shades_shown);
 }
 
 /* ---- timing ---------------------------------------------------------------- */
@@ -437,6 +454,9 @@ void vdc_vblank(Vdc *d)
         memcpy(more_shown, more_built, (size_t)n_more_built * sizeof *more_built);
         n_more_shown = n_more_built;
         n_more_built = 0;
+        memcpy(shades_shown, shades_built, sizeof shades_shown);
+        n_shades_shown = n_shades_built;
+        n_shades_built = 0;
         memcpy(tags_sent, tags_build, sizeof tags_sent);   /* (the host's tags go with it) */
         d->satb_pending = false;
         raise(d, VDC_ST_DS, (dcr & 0x01) != 0);
@@ -618,6 +638,74 @@ static void render_bg(Vdc *d, int y, int x0, int w, uint16_t *out, int line)
     }
 }
 
+/* ---- the host's own pictures (vdc_set_paint) ---- */
+
+/* A pixel of one: its color, 0x100 (or without that the game's own color, in a sprite to be recolored), the palette
+ * it goes by, and how dim: */
+#define PAINTED_PX 0x1000
+#define DIM(n) ((n) << 9)
+
+/* one line of a picture */
+static void render_painting(int y, int sy, int sx, uint16_t n, uint16_t attr, int fade, uint16_t look, uint8_t entry, int x0, int w,
+                            uint16_t *out)
+{
+    n &= 0x1FF;
+    if (!paint || n >= paint->n) return;
+    const VdcPainting *p = &paint->list[n];
+    int r = y - sy;
+    if (r < 0 || r >= p->h) return;
+    const uint8_t *px = p->pixels + r * p->w;
+    look |= (uint16_t)(PAINTED_PX | 0x100 | (attr & 0xF) << 4 | ((attr & 0x80) ? 0x8000 : 0));
+    for (int c = 0; c < p->w; c++) {
+        int x = sx - x0 + c, col = px[attr & 0x0800 ? p->w - 1 - c : c];
+        if (!col || x < 0 || x >= w || out[x]) continue;
+        if (fade < 16 && FADE_DITHER[y & 3][(x + x0) & 3] >= fade) continue;
+        out[x] = (uint16_t)(look | col);
+        line_entry[x] = entry;
+    }
+}
+
+/* `own`, as far from itself as `now` is from `usual`: darker by as much, or nearer to white */
+static uint32_t as_far(uint32_t own, uint32_t now, uint32_t usual)
+{
+    if (now == usual) return own;
+    uint32_t out = 0xFF000000u;
+    int light = 0, usual_light = 0;
+    for (int s = 0; s < 24; s += 8) {
+        light += (int)(now >> s & 0xFF);
+        usual_light += (int)(usual >> s & 0xFF);
+    }
+    for (int s = 0; s < 24; s += 8) {
+        int o = (int)(own >> s & 0xFF), n = (int)(now >> s & 0xFF), u = (int)(usual >> s & 0xFF), c;
+        if (n > u) c = u == 255 ? o : o + (n - u) * (255 - o) / (255 - u);
+        else if (u) c = o * n / u;
+        else c = usual_light && light < usual_light ? o * light / usual_light : o;
+        out |= (uint32_t)c << s;
+    }
+    return out;
+}
+
+/* What a sprite's pixel looks like, `under` being what is behind it. The dimmer a shadow the bluer, and the dimmest
+ * are half transparent. */
+static uint32_t sprite_color(uint16_t s, const uint32_t *pal, uint32_t under)
+{
+    if (!(s & PAINTED_PX)) return pal[s & 0x1FF];
+    if (!paint) return under;
+    int c = s & 15, like = s & 0x100 ? paint->like[c] : c, dim = s >> 9 & 7;
+    uint32_t own = s & 0x100 ? paint->own[c] : paint->recolored[c];
+    if (paint->known) own = as_far(own, pal[0x100 | (s & 0xF0) | like], paint->usual[like]);
+    if (!dim) return own;
+    static const uint8_t WARM[VDC_DIMMEST + 1] = {0, 108, 92, 78, 66, 56, 46, 36}, BLUE[VDC_DIMMEST + 1] = {0, 132, 144, 156, 166, 172, 176, 178};
+    int r = (int)(own >> 16 & 0xFF) * WARM[dim] >> 7, g = (int)(own >> 8 & 0xFF) * WARM[dim] >> 7, b = (int)(own & 0xFF) * BLUE[dim] >> 7;
+    if (b > 255) b = 255;
+    if (dim >= 3) {
+        r = (r + (int)(under >> 16 & 0xFF)) / 2;
+        g = (g + (int)(under >> 8 & 0xFF)) / 2;
+        b = (b + (int)(under & 0xFF)) / 2;
+    }
+    return 0xFF000000u | (uint32_t)r << 16 | (uint32_t)g << 8 | (uint32_t)b;
+}
+
 /* out: 0 = none, else 0x100 | palette<<4 | color, bit 15 = in front of BG.
  * x0: screen x of out[0] (negative in widescreen). */
 static void render_sprites(Vdc *d, int y, int x0, int w, uint16_t *out)
@@ -630,6 +718,18 @@ static void render_sprites(Vdc *d, int y, int x0, int w, uint16_t *out)
         const uint16_t *s = &d->satb[i * 4];
         int sy = (s[0] & 0x3FF) - 64;
         uint16_t attr = s[3];
+        if ((attr & VDC_ATTR_PAINTED) && (s[2] & VDC_PAINTED)) {       /* (also in a state from when there was one) */
+            int left = (s[1] & 0x3FF) - 32;                  /* (10 bits: the place it can stand for) */
+            if (d->fb_wide) left = x0 - 64 + ((left - (x0 - 64)) & 1023);
+            else if (left >= 1024 - 32 - 64) left -= 1024;
+            int fades = 16;
+            for (int k = 0; k < n_sprite_fade; k++) {
+                const VdcFade *f = &sprite_fade[k];
+                if (!(attr & 0x80) && left + 16 >= f->x0 && left + 16 < f->x1 && sy + 24 >= f->y0 && sy + 24 < f->y1 && f->level < fades) fades = f->level;
+            }
+            if (!((sprite_hide >> i) & 1)) render_painting(y, sy, left, s[2], attr, fades, attr & VDC_ATTR_OUTSIDE ? OUTSIDE_PX : 0, (uint8_t)i, x0, w, out);
+            continue;
+        }
         int cgy = (attr >> 12) & 3;
         int h = cgy == 0 ? 16 : cgy == 1 ? 32 : 64;
         if (y < sy || y >= sy + h) continue;
@@ -659,7 +759,7 @@ static void render_sprites(Vdc *d, int y, int x0, int w, uint16_t *out)
         int r = y - sy;
         if (attr & 0x8000) r = h - 1 - r;
         bool xflip = (attr & 0x0800) != 0;
-        uint16_t pal = (uint16_t)(0x100 | (attr & 0xF) << 4);
+        uint16_t pal = (uint16_t)((paint && (attr & VDC_ATTR_RECOLORED) ? PAINTED_PX : 0x100) | (attr & 0xF) << 4);
         uint16_t front = (attr & 0x80) ? 0x8000 : 0;
         bool hidden = (sprite_hide >> i) & 1;
         /* (parked above the screen, its last rows peeking in: hide_corner; as the menu's
@@ -693,6 +793,10 @@ static void render_sprites(Vdc *d, int y, int x0, int w, uint16_t *out)
     if (d->fb_wide)
         for (int i = 0; i < n_more_shown; i++) {
             const struct More *s = &more_shown[i];
+            if ((s->attr & VDC_ATTR_PAINTED) && (s->pattern & VDC_PAINTED)) {
+                render_painting(y, s->y - 64, s->x - 32, s->pattern, s->attr, 16, s->attr & VDC_ATTR_OUTSIDE ? OUTSIDE_PX : 0, VDC_ENTRY_EXTRA, x0, w, out);
+                continue;
+            }
             int cgy = (s->attr >> 12) & 3, h = cgy == 0 ? 16 : cgy == 1 ? 32 : 64, r = y - (s->y - 64);
             if (r < 0 || r >= h) continue;
             int sw = (s->attr & 0x0100) ? 32 : 16, pattern = (s->pattern >> 1) & 0x3FF;
@@ -701,7 +805,7 @@ static void render_sprites(Vdc *d, int y, int x0, int w, uint16_t *out)
             if (h == 64) pattern &= ~6;
             if (s->attr & 0x8000) r = h - 1 - r;
             bool xflip = (s->attr & 0x0800) != 0;
-            uint16_t look = (uint16_t)(0x100 | (s->attr & 0xF) << 4 | ((s->attr & 0x80) ? 0x8000 : 0) |
+            uint16_t look = (uint16_t)((paint && (s->attr & VDC_ATTR_RECOLORED) ? PAINTED_PX : 0x100) | (s->attr & 0xF) << 4 | ((s->attr & 0x80) ? 0x8000 : 0) |
                                        (s->attr & VDC_ATTR_OUTSIDE ? OUTSIDE_PX : 0));
             for (int c = 0; c < sw; c++) {
                 int x = s->x - 32 - x0 + c;
@@ -746,6 +850,11 @@ static void render_sprites(Vdc *d, int y, int x0, int w, uint16_t *out)
             }
         }
     }
+    if (paint)
+        for (int i = 0; i < n_shades_shown; i++) {
+            const struct Shade *s = &shades_shown[i];
+            render_painting(y, s->y - 64, s->x - 32, s->painting, s->attr, 16, (uint16_t)DIM(s->dim), VDC_ENTRY_SHADE, x0, w, out);
+        }
 }
 
 void vdc_line_end(Vdc *d, const Vce *vce, int line)
@@ -816,8 +925,8 @@ void vdc_line_end(Vdc *d, const Vce *vce, int line)
         uint16_t s = sp[x];
         spx[x] = s && ((s & 0x8000) || !bg[x]);
         /* (behind: a sprite's pixel the background hides, else the background colour) */
-        bhx[x] = s && !spx[x] ? pal[s & 0x1FF] : back;
-        if (spx[x]) dst[x] = pal[s & 0x1FF];
+        bhx[x] = s && !spx[x] ? sprite_color(s, pal, back) : back;
+        if (spx[x]) dst[x] = sprite_color(s, pal, bg[x] ? pal[bg[x]] : back);
         else if (bg[x]) dst[x] = pal[bg[x]];
         else dst[x] = back;
     }
@@ -870,7 +979,7 @@ void vdc_line_end(Vdc *d, const Vce *vce, int line)
                 }
             }
             spx[x] = s != 0;
-            dst[x] = s ? pal[s & 0x1FF] : past;
+            dst[x] = s ? sprite_color(s, pal, past) : past;
             if (notes_on) {
                 ent[x] = spx[x] ? line_entry[x] : VDC_ENTRY_NONE;
                 under[x] = past;

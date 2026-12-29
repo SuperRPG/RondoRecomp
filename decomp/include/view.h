@@ -31,6 +31,15 @@ extern u16 (*view_cell)(int x, int y);
  * each object whose sprites come next. */
 extern void (*sprites_come)(int slot);
 
+/* And the port's for a Richter from another game (tools/frontend/symphony_moves.c): what the hero is drawn as, asked for
+ * before his pieces, and before those of any object that has a picture of his (some scenes show one in his place).
+ * False: as he is. `picture`: a picture of the port's own (runtime/pce/video.h, vdc_set_paint), with
+ * its left edge and top so far from his place, and of his pieces only the whip's; 0: his own pieces, in the other's colors. */
+typedef struct { u16 picture; int x, y; } HeroLook;
+extern bool (*hero_looks)(u8 x, HeroLook *look);
+/* what he does in this frame in place of his state's routine (hero/hero.c). False: that, then. */
+extern bool (*hero_does)(void);
+
 /* What the wide picture has to remember goes with the save states: work RAM the game leaves alone. */
 #define VIEW_RAM (&ram[0x0600])
 enum {                                                 /* whose they are */

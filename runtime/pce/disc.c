@@ -116,7 +116,7 @@ static bool open_chd(Disc *disc, const char *path, char *err, int err_len)
         t->data = !ct->audio;
         snprintf(t->path, sizeof t->path, "%s", path);
         t->sector_size = ct->size;
-        t->user_offset = t->data && ct->size == 2352 ? 16 : 0;
+        t->user_offset = !t->data || ct->size != 2352 ? 0 : !strcmp(ct->cue_type, "MODE2/2352") ? 24 : 16;
         if (!ct->pregap_stored) cursor += ct->pregap;
         t->file_index = ct->pregap_stored ? ct->pregap : 0;
         t->lba = cursor + t->file_index;
@@ -186,7 +186,7 @@ bool disc_open(Disc *disc, const char *cue_path, char *err, int err_len)
             snprintf(t->path, sizeof t->path, "%s", cur_file);
             t->data = strcmp(b, "AUDIO") != 0;
             t->sector_size = !strcmp(b, "MODE1/2048") ? 2048 : 2352;
-            t->user_offset = !strcmp(b, "MODE1/2352") ? 16 : 0;
+            t->user_offset = !strcmp(b, "MODE1/2352") ? 16 : !strcmp(b, "MODE2/2352") ? 24 : 0;
             file_of[i] = n_files - 1;
             pregap[i] = 0;
             idx00[i] = -1;
