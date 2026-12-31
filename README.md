@@ -4,18 +4,31 @@
 [![downloads](https://img.shields.io/github/downloads/gminustwo/RondoRecomp/total?label=downloads&color=brightgreen)](https://github.com/gminustwo/RondoRecomp/releases)
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-support-FFDD00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/rengar)
 
-Static recompilation of *Castlevania: Rondo of Blood* (PC Engine Super CD-ROM²) into a native PC application.
+A PC port of *Castlevania: Rondo of Blood* (PC Engine Super CD-ROM²), built on a decompilation of the game: its code,
+written again as C you can read, change and build ([decomp/](decomp/README.md)).
 
-## Widescreen 16:9 (experimental)
+**No copyrighted assets are included. You need your own copy of the game.** Setup reads everything else (graphics, sound,
+levels) from it.
 
-Video > Widescreen (experimental) holds the widescreen options, each with a help line at the
-bottom of the menu.
+What runs: with the Japanese disc and with the English patch alike, the whole game is the decompiled code, from the logo to
+the credits. Nothing is recompiled from your disc any more: the release has the game ready, and Setup only checks your disc
+and copies it. The HuC6280 interpreter is still in it for one thing: a save state made by an older version may be in the
+middle of a frame of the original's code, and the interpreter ends that frame.
 
-- **Widescreen** (off by default): shows more of the level on each side, 42 game pixels a
-  side with the TV's 4:3 pixels and 64 with square pixels (stretched the last 4% or so to fill
-  16:9). Background, enemies, items and Stage 2's rain fill the wider picture; the HUD and a
-  boss's health bar stay at the screen's edges; scenery the game drew only as wide as the 4:3
+## Widescreen: 16:9, 21:9 and 32:9
+
+Video > Widescreen holds the widescreen options, each with a help line at the bottom of the menu. The decompiled game knows
+how wide the picture is: the camera, the enemies, the weapons and the backgrounds go by it, and nothing is stretched.
+
+- **Widescreen** (off by default): shows more of the level on each side, as much as your screen
+  is wide: with the TV's 4:3 pixels, 42 game pixels a side at 16:9, 99 on a 21:9 screen
+  (5120x2160) and 213 at 32:9. Background, enemies, items and Stage 2's rain fill the wider
+  picture; the HUD and a boss's health bar stay at the screen's edges; scenery the game drew only as wide as the 4:3
   screen is carried on (Stage 2's bridge). Off in RetroAchievements hardcore mode.
+- **The logo, the opening, the title, the story scenes and both endings** fill the wide picture too, at any width. Their
+  paintings were made for 4:3: what has a pattern (skies, walls, flames, the town's roofs) goes on, a painting that ends is
+  mirrored and fades out (black sides instead, with Room sides off).
+- **The demos** that play when you wait at the title are wide as well, and go just as they do in 4:3.
 - **Level ends** (on by default): at the start or end of a level, the extra width goes to the
   side the level continues on, so there's no black past the level's wall.
 - **Spawn distance** (Far by default): Far brings enemies and items to life further out, so
@@ -23,13 +36,13 @@ bottom of the menu.
 - **Room sides** (on by default): rooms that keep the 4:3 picture (boss rooms, shafts) show the
   room mirrored at each side, fading to black, instead of black bars.
 - **Open arenas** (on by default): boss rooms that lock the camera to one screen but have no
-  wall at their sides are played across the whole 16:9 picture, Richter free to walk to its
+  wall at their sides are played across the whole picture, Richter free to walk to its
   edges. So far: Stage 3's giant three-eyed skull, Stage 1's wyvern (its backdrop held
   still while it is fought, the clouds drifting on), and Dracula, both parts (the sea, the
   room coming back after the fight and the moon behind his window all held still; his
   teleports land where they do in 4:3, in the picture).
 - **Wide menus** (on by default): the file select menus and the continue screen go
-  widescreen too, their backgrounds carried on to the sides.
+  widescreen too, their backgrounds carried on to the sides; a page that slides over comes in from the screen's edge.
 - **Title art** (on by default): the title screen and the stage map widened with clouds of
   their own, built in (the art holds only the sides, as color numbers: none of the game's
   picture). A `title_sides.png` or `map_sides.png` of your own in the profile folder is used
@@ -45,7 +58,7 @@ What widescreen also takes care of:
 - Enemies sent in from just past the screen's edges come from beyond the wider picture's
   edges, never popping in inside it.
 - Background objects (the figure on Stage 2's boss tower) stay where the game puts them.
-- GAME OVER: the frozen level and the continue screen are both 16:9.
+- GAME OVER: the frozen level and the continue screen are both wide.
 - Weapons hit enemies anywhere in the wider picture.
 - A room kept 4:3 beside an area hidden behind breakable blocks shows that area at its side,
   the blocks carried across it, until they break and the picture goes wide (Stage 1).
@@ -56,10 +69,11 @@ What widescreen also takes care of:
 - Dracula's throne room is centered on his throne as in 4:3, its blue wallpaper carried on
   to the sides and fading to black; the sea dissolving back after the fight fills the whole
   picture.
-- The ending: the fire, the credits' ride (its grass carried on, mirrored) and THE END are
-  16:9; the three pictures before the credits (the castle's tower, its front, Richter on the
-  cliff) are zoomed to fill the screen, scaled at the screen's own size so their pixels stay
-  even, every animation in them still playing.
+- What changes in a level (a bridge that falls, a wall that breaks) stays as it is when it moves out to the sides.
+- The ending: the fire, both heroes' credits (the ride's grass carried on, mirrored) and THE END fill the picture. Up to
+  16:9, the three pictures before the credits (the castle's tower, its front, Richter on the cliff) are zoomed to fill the
+  screen, scaled at the screen's own size so their pixels stay even, every animation in them still playing; wider, they
+  are carried on at the sides.
 
 ## Custom music
 
@@ -98,19 +112,41 @@ The log says which track starts (`[music] track 9: ...`), so you can find any ot
 
 ## Supported Platforms
 
-Currently Windows, Linux x86 (Steam Deck) and macOS (Apple silicon, macOS 15 or newer).
+Currently Windows, Linux x86 (Steam Deck) and macOS (Apple silicon, macOS 11 or newer).
 
 > If you want support for a different platform and want to contribute, please feel free to put in a pull request to add that support in.
 
-## Issues
-If you have any bugs to report or issues, please use the [Issues tab](https://github.com/gminustwo/RondoRecomp/issues) to report what's happening. Include as much info as you can. "Game won't work for me" with no info will be closed.
+## Reporting a problem
+
+Open an issue on the [Issues](https://github.com/gminustwo/RondoRecomp/issues/new/choose) page and pick **Bug report**: the
+form asks for what helps. Please look at the open issues first, and report one problem per issue. What to have at hand:
+
+- **The version**: at the bottom of the start screen, and on the log's first line. A newer one may already fix it: the start
+  screen says when there is one.
+- **What happened and where**: the stage and the place in it, or the menu or scene, whether it happens every time, and how to
+  get there. A save state from just before it helps a lot.
+- **The log (required)**: a bug report needs the log of the session where the problem happened. Every start of the game
+  writes a new file, `RondoRecomp_<date>_<time>.log`, and the newest 10 are kept, so starting the game again doesn't
+  overwrite the one you need: pick the one from the time of the problem and drag it into the issue. They are in the `logs`
+  folder of the profile folder:
+  - Windows: `%APPDATA%\RondoRecomp\RondoRecomp\logs` (paste it into Explorer's address bar)
+  - Linux and Steam Deck: `~/.local/share/RondoRecomp/RondoRecomp/logs`
+  - macOS: `~/Library/Application Support/RondoRecomp/RondoRecomp/logs`
+  - Portable (a `user` folder next to the game, the AppImage or the app): `user/logs`
+
+  It notes the version, your PC and graphics card, your settings and what you change, where you are in the game, the frame
+  rate, and how the session ended; a crash writes its report there. Your home folder is written as `%USERPROFILE%` (`~`
+  elsewhere), and your RetroAchievements name is left out. **F9** in the game marks the moment in the log.
+- **Your setup**: the controller, whether you start the game from Steam or RecompLauncher, your display and the aspect ratio
+  you play at, your PC's CPU and graphics card.
+- **Screenshots or a video**, for anything you can see or hear.
 
 Ideas and feature requests go on [Discussions > Feature Requests](https://github.com/gminustwo/RondoRecomp/discussions/categories/feature-requests), where others can upvote them; if someone asked already, upvote theirs.
 
 ## Game Versions Supported
 RondoRecomp works with four releases of *Rondo of Blood*:
 
-PC Engine disc images (a .cue file plus its track files: .bin, .img, .iso and/or .wav; zipped, 7z'd or in a folder), or a .chd made with chdman
+PC Engine disc images (a .cue file plus its track files: .bin, .img, .iso and/or .wav, audio tracks also .mp3, .ogg or .flac; zipped, 7z'd or in a folder), or a .chd made with chdman
 - The original Japanese release, Akumajou Dracula X: Chi no Rondo, for the PC Engine Super CD-ROM².
 - The English fan translation of that disc, which has English voices. Both the 2012 version and the 2024 redump-style version work. For the Japanese voices with English subtitles, play the Japanese disc.
 
@@ -138,7 +174,7 @@ ISO/WAV/BIN tracks); everything derived from it goes to `work/`, which is git-ig
 - Sail sway (Video > Graphic enhancements, off by default): the purple sails on Stage 5's docks move in the wind, the long ones swaying, the short ones fluttering; on Stage 5's ship the gray sails move too, in a style picked at random each visit (only the picture changes)
 - All effects (at the top of Video > Graphic enhancements): turns every graphic enhancement on or off at once
 - Night sky (Video > Graphic enhancements, off by default): the stars over Stage 5's docks twinkle faintly, and about once a minute a small shooting star crosses the sky (only the picture changes)
-- 16:9 widescreen, with level ends and menus filled in rather than black, and your own art beside the title and stage map
+- Widescreen at 16:9, 21:9 and 32:9, with level ends and menus filled in rather than black, and your own art beside the title and stage map
 - Smooth scrolling (Video page, off by default): the scenery scrolls by fractions of a pixel, so it glides evenly when Richter walks instead of stepping 1, 1, 2 pixels (the PC Engine can only scroll by whole pixels). Richter, the HUD and the game itself are unchanged; only the picture changes
 - English subtitles for the original Japanese voices (Audio page, on by default): play the Japanese disc and the opening, the voiced story scenes, both endings and the bosses' lines are subtitled. The English patch is dubbed, so there only the few lines it leaves in Japanese are
 - Custom music: your own recordings (Ogg, MP3, FLAC or WAV) in place of the CD music, track by track (see [Custom music](#custom-music))
@@ -147,6 +183,7 @@ ISO/WAV/BIN tracks); everything derived from it goes to `work/`, which is git-ig
 - A pause menu on the game's own pause screen (RUN / START): CONTINUE, SAVE & END (saves your progress without using a continue) and, with Maria unlocked, PLAYER CHANGE, in the game's own letters and heart cursor read from your disc
 - Super Castlevania IV moves (Gameplay page): 8-way whipping and dove throwing, and a limp whip, after Pizzano's Super Rondo of Blood hack (RondoRecomp's own version)
 - **Reduce slowdown** (Gameplay page, off by default): busy scenes such as Death's fight, scythes flying and blood splashing, keep full speed: the game's CPU gets half a frame of extra time each frame, the picture and sound waiting meanwhile. Not in RetroAchievements hardcore mode
+- **Heroes from Symphony of the Night** (Gameplay page, each off by default): up to three more beside Richter and Maria at PLAYER SELECT and PLAYER CHANGE, with their looks, moves and voices from there. **Richter**: the run, the slide and its kick, the spinning dash, the rising uppercut. **Maria**, grown up: balls of light, kicks, three jumps in a row. **Alucard**: his sword, the double jump and dive kick, the step back. Their pictures and voices are read from **your own** disc image of that game (`.cue` or `.chd`), which it asks for once; none of them are part of this project. Richter and Alucard come from the PlayStation's American version (English voices) or the Saturn's (Japanese), Maria only from the Saturn's, the one she can be played in. Not in RetroAchievements hardcore mode
 - Sticky stairs (Gameplay page, off by default): a jump comes down onto stairs without Up held
 - RetroAchievements
 - Discord status: your Discord profile shows the stage you're in (Stage 0 to 7, the other routes' 2' to 5', the final stage), the title screen or the start screen, and for how long; Gameplay page turns it off. Only the Discord app on the same computer is talked to
@@ -168,17 +205,15 @@ Findings so far: [docs/findings.md](docs/findings.md).
 
 ## Status
 
-- **Static recompiler:** Setup recompiles the game's code from the player's disc into C and
-  builds a native `rondo.exe` with a bundled Zig compiler. On a 20,000-frame run through
-  Stage 0, 99.3% of CPU cycles run natively; 402,593 native chunk executions were checked
-  against the interpreter with no differences. See [docs/recompiler.md](docs/recompiler.md).
-- **Runtime:** HuC6280 interpreter (253/256 opcodes pass every SingleStepTests case), PC Engine
-  video, sound (PSG effects, ADPCM voices, CD audio), backup RAM saves, save states, rewind,
-  and the System Card functions the game uses, reimplemented in C (no BIOS needed).
+- **Decompilation:** every function of the game that was found, 4,958 of them, is written in C and compared with the original
+  in recorded play. See [decomp/README.md](decomp/README.md).
+- **Runtime:** PC Engine video, sound (PSG effects, ADPCM voices, CD audio), backup RAM saves, save states, rewind,
+  the System Card functions the game uses, reimplemented in C (no BIOS needed), and a HuC6280 interpreter (253/256
+  opcodes pass every SingleStepTests case) for older versions' save states and to compare the C with.
 - A gothic start screen (a candlelit town at night under a pale moon) and menus in arched
   gold-and-umber frames with blackletter titles, with controller, keyboard and mouse.
 - An in-game menu (F1 / Back): video modes for 4K, 16:9 and ultrawide screens (4:3 with
-  blurred sides, square pixels, stretch, integer scaling, sharp filtering), a 16:9 widescreen
+  blurred sides, square pixels, stretch, integer scaling, sharp filtering), a widescreen
   option (off by default) that shows more of the level on each side (with the picture moving
   over at level ends and the file select menus wide too),
   cinematic
@@ -187,16 +222,17 @@ Findings so far: [docs/findings.md](docs/findings.md).
   as WASD, alongside the arrows), and a Japanese option (with your Japanese disc).
 - The original Japanese disc and the English translation, installed side by side (the
   Japanese story text uses a bundled public-domain kanji font in place of the System Card's).
-- Richter's run from Symphony of the Night (hold LB; on by default, Gameplay page turns it off), and Maria cheats (unlocked; play as her
+- Richter's run from Symphony of the Night (hold LB; on by default, Gameplay page turns it off; Double tap to run there adds tapping left or right twice), Richter, Maria and Alucard from
+  there as more heroes to choose, with your own disc of it (Gameplay page), and Maria cheats (unlocked; play as her
   from the Prologue on). See [docs/runtime.md](docs/runtime.md).
 - [RetroAchievements](https://retroachievements.org/game/4855): achievements, leaderboards and
   hardcore mode through RetroAchievements' own client library (rcheevos), for both discs.
-  RetroAchievements hasn't recognised Rondo Recomp for hardcore yet. Until it does, its server
+  RetroAchievements hasn't recognized Rondo Recomp for hardcore yet. Until it does, its server
   records unlocks as softcore, doesn't keep leaderboard entries, and shows a "Warning: Unknown
   Emulator" notice when the game starts. The game then says "softcore only".
 - Windows and Linux (x86-64, glibc 2.35 or newer: the Steam Deck, Ubuntu 22.04, Debian 12,
-  Fedora 36, Arch and later), and macOS (Apple silicon, macOS 15 Sequoia or newer: an app
-  that builds the game in `~/Library/Application Support/RondoRecomp`; see
+  Fedora 36, Arch and later), and macOS (Apple silicon, macOS 11 Big Sur or newer: an app
+  that keeps your disc in `~/Library/Application Support/RondoRecomp`; see
   [docs/distribution.md](docs/distribution.md#macos)).
 - Setup takes the disc image zipped, as a 7z, unzipped or as a `.chd` (MAME's compressed CD
   format, which the game reads as it is: about half the space; see
@@ -206,7 +242,7 @@ Findings so far: [docs/findings.md](docs/findings.md).
   [docs/distribution.md](docs/distribution.md#virtual-console).
 - Updates from the game itself: the start screen says when a new release is out, and its
   Updates page downloads it (a few MB on Windows, the new AppImage on Linux), checks it,
-  installs it, rebuilds the game and restarts it. See [docs/distribution.md](docs/distribution.md#updates).
+  installs it and restarts the game. See [docs/distribution.md](docs/distribution.md#updates).
 
 ## For players
 
@@ -222,14 +258,13 @@ and press Play: it runs Setup for you, and again after each update.
 
 ## Layout
 
-- `runtime/cpu/` HuC6280 interpreter and shared instruction semantics
+- `decomp/` the decompiled game (`src/`, `include/`), its bindings to the port (`port/`) and the tools that check it
+- `runtime/cpu/` HuC6280 interpreter
 - `runtime/pce/` PC Engine system, video, disc (cue sheets, and .chd images read in place), backup RAM, System Card replacement
-- `runtime/recomp/` native-code dispatch and verification
 - `tests/` conformance test runners
 - `tools/pce/` platform code: disc access, HuC6280 decoder, System Card table, banked code explorer
 - `tools/rondo/` game-specific formats (overlay loader)
-- `tools/setup/` Setup (command line and window): zip, 7z and .chd import, disc check, recompile, build with zig cc
-- `tools/recomp/` code generator and capture script
+- `tools/setup/` Setup (command line and window): zip, 7z and .chd import, disc check, the game put in place
 - `tools/frontend/` windowed frontend (SDL3)
 - `docs/` notes
 - `work/` local output and test data (ignored)
@@ -238,8 +273,9 @@ and press Play: it runs Setup for you, and again after each update.
 
 RondoRecomp's own code is under the [MIT License](LICENSE), so it can be ported to other
 platforms, forked and reused, as long as the copyright notice comes along. The license
-covers none of the game: players supply their own copy, and nothing from it is in this
-repository or the releases. The third-party code and fonts included keep their own licenses
+covers the port, not the game or its code as written again in `decomp/`: the game is
+Konami's. Players supply their own copy, and none of its graphics, sound, text or levels are
+in this repository or the releases. The third-party code and fonts included keep their own licenses
 (`third_party/`, `tools/fonts/`, and `THIRD_PARTY.txt` in each release).
 
 ## Trimui Brick (NextUI)

@@ -2,7 +2,7 @@
  *
  * Arguments use the System Card's zero-page registers _al.._dh ($F8-$FF).
  * Each function returns an approximate CPU cycle cost; the caller performs
- * the RTS. Behaviour was established by reading what the original routines
+ * the RTS. Behavior was established by reading what the original routines
  * do; this is an independent implementation, not a translation.
  */
 #include <stdio.h>

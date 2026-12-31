@@ -16,12 +16,12 @@ typedef struct DiscTrack {
     char path[1008];
     long data_offset;     /* byte offset of the file's first sector */
     int sector_size;      /* 2048 or 2352 */
-    int user_offset;      /* 16 for MODE1/2352 */
+    int user_offset;      /* 16 for MODE1/2352, 24 for MODE2/2352 (the PlayStation's: symphony.h) */
     int file_index;       /* INDEX 01 position in the file (in a .chd: in the track), sectors */
     int sectors;
     int lba;              /* absolute LBA of INDEX 01 */
     int chd_first;        /* a .chd's: the track's first frame in it, how many it stores */
-    int chd_frames;
+    int chd_frames;       /* (a .cue's audio track: its DiscAudio) */
     uint32_t chd[2];      /* and the open .chd (struct Chd *, in two halves), 0 for a .cue */
 } DiscTrack;
 
@@ -40,6 +40,12 @@ const DiscTrack *disc_track_at(const Disc *disc, int lba);
 bool disc_read_data(const Disc *disc, int lba, int count, uint8_t *out);
 /* Read `count` 2352-byte audio sectors (16-bit stereo PCM) starting at absolute `lba`. */
 bool disc_read_audio(const Disc *disc, int lba, int count, uint8_t *out);
+/* What a cue sheet's audio track file holds, from its first bytes (or all of it), its name and the type the sheet
+ * gives it. The game plays CD audio and WAVs, and samples the sheet calls MOTOROLA; the others are silent, not
+ * noise: Setup makes them CD audio (tools/setup/tracks.h). */
+typedef enum { DISC_AUDIO_PLAIN, DISC_AUDIO_SWAPPED, DISC_AUDIO_WAV, DISC_AUDIO_MP3, DISC_AUDIO_OGG, DISC_AUDIO_FLAC } DiscAudio;
+enum { DISC_AUDIO_SECTOR = 2352 };
+DiscAudio disc_audio_kind(const uint8_t *start, size_t n, const char *name, const char *type);
 /* fopen, for a path in UTF-8 (on Windows, then as the system's code page, as fopen takes it) */
 FILE *disc_fopen(const char *path, const char *mode);
 /* .cue or .chd */

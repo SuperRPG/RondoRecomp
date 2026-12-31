@@ -17,12 +17,16 @@
 #include "../frontend/torchglow.h"
 #include "../frontend/prompt.h"
 #include "../frontend/wide.h"
+#include "../frontend/pictures.h"
+#include "../frontend/widescreen.h"
 #include "../frontend/titleart.h"
 #include "../frontend/secret.h"
 #include "../frontend/subpix.h"
-#include "recomp/recomp.h"
-#include "../recomp/capture_script.h"
+#include "../frontend/symphony.h"
+#include "capture_script.h"
 #include "util/png.h"
+#include "replay.h"
+#include "port.h"
 
 typedef struct { long frame; int len; uint8_t mask; } Press;
 
@@ -170,6 +174,13 @@ static uint8_t parse_buttons(const char *s)
     return m;
 }
 
+static Pce pce;
+static GameWatch gw;
+static bool running;      /* --run, --run-taps: as in rondo.exe */
+static void hero_runs(void) { game_apply_run(&pce, running, &gw); }
+
+static void building_sprites(int slot) { subpix_sprites_come(&pce, slot); }
+
 int main(int argc, char **argv)
 {
     if (argc < 2) {
@@ -177,12 +188,12 @@ int main(int argc, char **argv)
         return 2;
     }
     long frames = 600, shot_every = 60;
+    char err[256];
     int smooth_k = 0;   /* --smooth-scroll K: screenshots K times as wide, Video > Smooth scrolling (subpix.h) */
     const char *out = "work/shots";
     bool log_bios = false, log_all = false;
-    const char *bios_reset = NULL, *wav_path = NULL, *seeds_path = NULL, *misses_path = NULL;
-    int verify = 0;
-    bool no_native = false, use_script = false, mute_cd = false;
+    const char *bios_reset = NULL, *wav_path = NULL;
+    bool use_script = false, mute_cd = false, in_c = true;
     Press presses[64];
     int n_press = 0;
     bool pause_menu_on = false;
@@ -193,15 +204,14 @@ int main(int argc, char **argv)
     int n_ram = 0, n_poke = 0, n_dump = 0;
     unsigned ram_addr[32];
     struct { unsigned addr, val; long from, to; } poke[16];   /* --poke ADDR=VAL[@FROM:TO] */
-    struct { long frame; char path[256]; } dump[16], save_at[4];
+    struct { long frame; char path[256]; } dump[16], save_at[8];
     int n_save_at = 0;
     struct { long frame; char path[256]; } mem_at[4];   /* --dump-mem: all 256 banks + MPRs */
     int n_mem = 0;
-    const char *load_state = NULL;
+    const char *load_state = NULL, *replay = NULL, *replay_pads = NULL, *keep = NULL;   /* --replay STATE PADS, --keep STATE: as a stage has started (replay.h) */
     unsigned long long state_disc = 0;   /* --state-disc HEX: the disc id a state was saved with (rondo.exe's) */
     const char *bram_file = NULL;        /* --bram FILE: backup RAM to start with (a player's bram.bin), not written */
     GameCheats cheats = {0};
-    GameWatch gw;
     MoveOptions move_opts = {0};   /* --moves eight,limp: moves.h, Attack being the pad's II */
     static Moves moves;
     bool skip_cine = false;
@@ -218,18 +228,19 @@ int main(int argc, char **argv)
     static char vram_dump_path[32][256];
     long run_at[16][2]; /* --run FRAME:LEN: hold the run button */
     int n_run = 0;
+    bool run_taps = false;   /* --run-taps: Gameplay > Double tap to run */
     long rows_from = -1, rows_to = -1;   /* --row-scroll A:B: each frame's bands of rows by X scroll */
     long sat_at[8]; /* --dump-sat FRAME: print the sprite table after that frame */
     bool secret_on = false;   /* --secret: the Konami code door (secret.h) */
     int wide = 0;   /* --wide N: widescreen extension in pixels per side (42 = 16:9 at 4:3, 70 square) */
+    bool tell_pictures = false;
     bool wide_edges = false;   /* --wide-edges: Video > Level ends */
     bool wide_menus = false;   /* --wide-menus: Video > Wide menus */
+    const char *symphony = NULL;   /* --symphony FILE: Gameplay > Symphony's Richter, from what --symphony-disc kept */
+    bool run_held = false;     /* --run-held: ... with the Run control held */
     bool no_room_sides = false, near_spawns = false, no_open_arenas = false;
     long wide_off_at = 0;   /* --wide-off-at FRAME: widescreen off from then (4:3 from a widened save) */
     static TitleArt title_art;   /* --title-art FILE: 396 x 228 ARGB, raw (titleart.h): shots of the title with it */
-    int last_shift = 0;
-    long wrep_at[8]; /* --wide-report FRAME: which widescreen game changes are in */
-    int n_wrep = 0;
     int n_sat = 0;
     bool torch_shots = false, candle_shots = false, alcove_shots = false, moon_shots = false, shield_shots = false;
     bool sail_shots = false, night_shots = false;
@@ -251,10 +262,8 @@ int main(int argc, char **argv)
             music_init(dir);
         }
         else if (!strcmp(argv[i], "--extra-cpu") && i + 1 < argc) pce_set_extra_cpu(atoi(argv[++i]));   /* Reduce slowdown: lines of extra CPU time */
-        else if (!strcmp(argv[i], "--record-seeds") && i + 1 < argc) seeds_path = argv[++i];
-        else if (!strcmp(argv[i], "--misses") && i + 1 < argc) misses_path = argv[++i];
-        else if (!strcmp(argv[i], "--verify") && i + 1 < argc) verify = atoi(argv[++i]);
-        else if (!strcmp(argv[i], "--no-native")) no_native = true;
+        else if (!strcmp(argv[i], "--original")) in_c = false;   /* the CPU runs the original's code, to compare with */
+        else if (!strcmp(argv[i], "--slowdown")) decomp_slows = true;   /* the C takes the original's time */
         else if (!strcmp(argv[i], "--script")) use_script = true;
         else if (!strcmp(argv[i], "--mute-cd")) mute_cd = true;
         else if (!strcmp(argv[i], "--ram") && i + 1 < argc) {
@@ -281,12 +290,17 @@ int main(int argc, char **argv)
             char *colon = strchr(c, ':');
             snprintf(dump[n_dump++].path, sizeof dump[0].path, "%s", colon ? colon + 1 : "work/ram.bin");
         }
-        else if (!strcmp(argv[i], "--save-state") && i + 1 < argc && n_save_at < 4) {
+        else if (!strcmp(argv[i], "--save-state") && i + 1 < argc && n_save_at < 8) {
             char *c = argv[++i];
             save_at[n_save_at].frame = atol(c);
             char *colon = strchr(c, ':');
             snprintf(save_at[n_save_at++].path, sizeof save_at[0].path, "%s", colon ? colon + 1 : "work/s.state");
         }
+        else if (!strcmp(argv[i], "--replay") && i + 2 < argc) {
+            replay = argv[++i];
+            replay_pads = argv[++i];
+        }
+        else if (!strcmp(argv[i], "--keep") && i + 1 < argc) keep = argv[++i];
         else if (!strcmp(argv[i], "--load-state") && i + 1 < argc) load_state = argv[++i];
         else if (!strcmp(argv[i], "--state-disc") && i + 1 < argc) state_disc = strtoull(argv[++i], NULL, 16);
         else if (!strcmp(argv[i], "--bram") && i + 1 < argc) bram_file = argv[++i];
@@ -319,12 +333,23 @@ int main(int argc, char **argv)
             if (sscanf(argv[++i], "%ld:%255s", &vram_dump_at[n_vram_dump], vram_dump_path[n_vram_dump]) == 2) n_vram_dump++;
         }
         else if (!strcmp(argv[i], "--dump-adpcm") && i + 1 < argc) sscanf(argv[++i], "%ld:%255s", &adpcm_dump_at, adpcm_dump_path);
+        else if (!strcmp(argv[i], "--run-taps")) run_taps = true;
         else if (!strcmp(argv[i], "--run") && i + 1 < argc && n_run < 16) {
             if (sscanf(argv[++i], "%ld:%ld", &run_at[n_run][0], &run_at[n_run][1]) == 2) n_run++;
         }
         else if (!strcmp(argv[i], "--wide") && i + 1 < argc) wide = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--pictures")) tell_pictures = true;   /* which of the story's pictures comes when (pictures.h) */
         else if (!strcmp(argv[i], "--wide-edges")) wide_edges = true;   /* Video > Level ends */
         else if (!strcmp(argv[i], "--wide-menus")) wide_menus = true;   /* Video > Wide menus */
+        else if (!strcmp(argv[i], "--symphony") && i + 1 < argc) symphony = argv[++i];
+        else if (!strcmp(argv[i], "--run-held")) run_held = true;
+        else if (!strcmp(argv[i], "--symphony-disc") && i + 2 < argc) {   /* DISC DIR/: the pictures from there to there */
+            unsigned got = symphony_read_disc(argv[i + 1], argv[i + 2], SY_MARIA, err, sizeof err);
+            if (!got) { fprintf(stderr, "%s\n", err); return 1; }
+            for (int hero = 0; hero < SY_HEROES; hero++)
+                if (got >> hero & 1) printf("%s: %s\n", SYMPHONY[hero].file, !symphony_load(hero, argv[i + 2]) ? "bad" : symphony_speaks(hero) ? "good" : "good, without a voice");
+            return 0;
+        }
         else if (!strcmp(argv[i], "--no-room-sides")) no_room_sides = true;   /* Video > Room sides off */
         else if (!strcmp(argv[i], "--near-spawns")) near_spawns = true;   /* Video > Spawn distance: Near */
         else if (!strcmp(argv[i], "--no-open-arenas")) no_open_arenas = true;   /* Video > Open arenas off */
@@ -340,12 +365,6 @@ int main(int argc, char **argv)
             else secret_set_title_arts(&title_art, 1);
         }
         else if (!strcmp(argv[i], "--secret")) secret_on = true;
-        else if (!strcmp(argv[i], "--wide-skip") && i + 1 < argc) {   /* leave patches out: list of indexes */
-            char tmp[128];
-            snprintf(tmp, sizeof tmp, "%s", argv[++i]);
-            for (char *t = strtok(tmp, ","); t; t = strtok(NULL, ",")) wide_debug_skip |= 1u << atoi(t);
-        }
-        else if (!strcmp(argv[i], "--wide-report") && i + 1 < argc && n_wrep < 8) wrep_at[n_wrep++] = atol(argv[++i]);
         else if (!strcmp(argv[i], "--row-scroll") && i + 1 < argc) sscanf(argv[++i], "%ld:%ld", &rows_from, &rows_to);
         else if (!strcmp(argv[i], "--torch-glow")) torch_shots = true;   /* screenshots with Torch glow */
         else if (!strcmp(argv[i], "--candle-glow")) candle_shots = true;   /* ... and Candle glow */
@@ -403,8 +422,6 @@ int main(int argc, char **argv)
         }
     }
 
-    static Pce pce;
-    char err[256];
     if (bios_reset) {
         /* Run the original System Card reset and report the hardware state it sets up. */
         if (!pce_init(&pce, argv[1], err, sizeof err) || !pce_map_real_bios(&pce, bios_reset, err, sizeof err)) {
@@ -426,6 +443,14 @@ int main(int argc, char **argv)
         }
         return 0;
     }
+    view_start();
+    symphony_start();
+    if (in_c) pce_set_program(&decomp_program);
+    decomp_takes_over = wide_undo;
+    view_tell_sprites(building_sprites);
+    unsigned symphony_heroes = 0;                            /* --symphony DIR/: those whose files are there */
+    for (int hero = 0; symphony && hero < SY_HEROES; hero++) symphony_heroes |= (unsigned)symphony_load(hero, symphony) << hero;
+    if (symphony) printf("Symphony's heroes: %u\n", symphony_heroes);
     if (!pce_init(&pce, argv[1], err, sizeof err) || !pce_boot(&pce, err, sizeof err)) {
         fprintf(stderr, "error: %s\n", err);
         return 1;
@@ -439,14 +464,18 @@ int main(int argc, char **argv)
     pce.log_bios = log_bios;
     pce.log_bios_all = log_all;
     pce.mute_cdda = mute_cd;
-    recomp_set_verify(verify);
-    if (no_native || seeds_path) recomp_set_enabled(false);   /* seeds: record every entry point */
-    if (seeds_path) recomp_load_misses(seeds_path);
     if (prof || n_watch || trace_left || n_ww || scroll_log || vw_count || pw_lo >= 0) pce.on_step = step_hook;
+    symphony_frame(&pce, in_c ? symphony_heroes : 0, false);     /* (so a state knows who is there) */
     if (load_state) {
         if (!pce_state_load(&pce, load_state, state_disc, err, sizeof err)) { fprintf(stderr, "load state: %s\n", err); return 1; }
         start_frame = (long)pce.frame;
         printf("state loaded: frame %ld\n", start_frame);
+    }
+    if (replay) {
+        const char *why = replay_start(&pce, replay, replay_pads);
+        if (why) { fprintf(stderr, "replay: %s\n", why); return 1; }
+        start_frame = (long)pce.frame;
+        printf("replaying from the game's frame %u, frame %ld\n", replay_frame(), start_frame);
     }
     game_watch_reset(&gw, &pce);
     moves_reset(&moves);
@@ -477,6 +506,7 @@ int main(int argc, char **argv)
             int n = (int)audio_frac;
             audio_frac -= n;
             pce_audio_render(&pce, s, n);
+            symphony_voice_mix(s, n);
             fwrite(s, 4, (size_t)n, wav);
             wav_frames += (uint32_t)n;
         }
@@ -492,20 +522,26 @@ int main(int argc, char **argv)
         pce.pad = moves_pad(&moves, &pce, &move_opts, pce.pad, pce.pad & PAD_II);
         if (pause_menu_on) pce.pad = pause_menu_pad(&pm, &pce, pce.pad, true);
         if (prompt_dev >= 0) prompt_before_frame(&tp, &pce);
+        if (replay) pce.pad = replay_pad();
         if (secret_on) secret_frame(&pce, wide > 0);   /* (it needs widescreen, as in the game) */
-        if (wide_off_at && f == wide_off_at) { wd.want = 0; wide_off(&wd, &pce); }
-        game_fixes(&pce);
-        wide_frame(&wd, &pce);
-        subpix_frame(&pce, smooth_k > 0);
-        if (wide_edges && wd.shift != last_shift) {   /* --wide-edges: where the picture moves over */
-            printf("wide shift %d at frame %ld\n", wd.shift, f);
-            last_shift = wd.shift;
-        }
+        ViewOptions vo = {.keep_centered = !wide_edges, .walls_black = no_room_sides, .open_arenas = !no_open_arenas, .near_spawns = near_spawns};
+        if (in_c) vo.side = wd.want = wide_off_at && f >= wide_off_at ? 0 : wide;   /* (as the port: main.c, widen) */
+        view_frame(&pce, &vo);
+        if (in_c) wide_screens(&wd, &pce);
+        subpix_frame(smooth_k > 0);
         moves_before_frame(&moves, &pce, &move_opts, true);
+        running = false;
+        for (int i = 0; i < n_run; i++) running |= f >= run_at[i][0] && f < run_at[i][0] + run_at[i][1];
+        symphony_frame(&pce, in_c ? symphony_heroes : 0, run_held || running);
+        running |= run_taps && game_run_tapped(&gw, pce.pad);
+        if (symphony_who_plays(&pce) >= SY_PLAYERS) running = false;                 /* (as the port: they run by themselves) */
+        view_tell_hero(hero_runs);
         pce_run_frame(&pce);
+        pictures_after_frame(&pce);
         subpix_after_frame(&pce);
         if (prompt_dev >= 0) prompt_after_frame(&tp, &pce);
         if (pause_menu_on) {
+            game_over_draw_name(&pce);
             if (!pause_menu_draw(&pm, &pce)) printf("pause menu: the game's letters not found on the disc\n");
             if (pm.want_exit) {
                 pm.want_exit = false;
@@ -513,20 +549,20 @@ int main(int argc, char **argv)
                 printf("pause menu: SAVE & END at frame %ld: %s\n", f, why ? why : "saved");
             }
         }
-        for (int i = 0; i < n_wrep; i++)
-            if (wrep_at[i] == f + 1) {
-                char buf[4096];
-                wide_report(&pce, buf, sizeof buf);
-                printf("widescreen after frame %ld (state %02X/%02X, drawn %d px wider): %s\n%s", f + 1, pce.wram[0x30],
-                       pce.wram[0x31], pce.vdc.fb_wide, wd.patched ? "every game change in" : "not every game change in", buf);
-            }
+        if (keep && pce.wram[0x30] == 5 && pce.wram[0x31] == 1) {
+            replay_keep(&pce, keep);
+            printf("kept %s at frame %ld: area %02X room %02X part %02X stage %02X\n", keep, f + 1, pce.wram[0xA2], pce.wram[0x83], pce.wram[0x82], pce.wram[0x81]);
+            break;
+        }
         moves_after_frame(&moves, &pce, &move_opts, true);
         if (secret_on) secret_after_frame(&pce);
         game_apply_cheats(&pce, &cheats, &gw);
-        {
-            bool run = false;
-            for (int i = 0; i < n_run; i++) run |= f >= run_at[i][0] && f < run_at[i][0] + run_at[i][1];
-            game_apply_run(&pce, run, &gw);
+        if (!in_c) hero_runs();
+        if (tell_pictures) {
+            static int last = -1;
+            int now = pictures_now(&pce);
+            if (now != last) printf("picture %03X from frame %ld\n", (unsigned)now, f + 1);
+            last = now;
         }
         if (n_ram) {
             bool changed = false;
@@ -646,14 +682,14 @@ int main(int argc, char **argv)
             }
             int shot_w = pce.vdc.fb_w;
             static uint32_t ta[PCE_FB_MAX_W * PCE_FB_MAX_H];
-            int fw = pce.vdc.fb_wide;
+            int fw = pce.vdc.fb_wide, art_w = fw ? fw : TITLEART_SIDE;
             if (title_art.loaded && pce.vdc.fb_w - 2 * fw == 256 &&
-                titleart_compose(&title_art, &pce, shot + fw, pce.vdc.fb_h, PCE_FB_MAX_W, TITLEART_SIDE, ta)) {
+                titleart_compose(&title_art, &pce, shot + fw, pce.vdc.fb_h, PCE_FB_MAX_W, art_w, ta)) {
                 static bool said;
                 if (!said) printf("title art first shown at frame %ld\n", f + 1);
                 said = true;
                 shot = ta;
-                shot_w = 256 + 2 * TITLEART_SIDE;
+                shot_w = 256 + 2 * art_w;
             }
             if (smooth_k > 0 && shot != ta) {   /* --smooth-scroll: the picture as Smooth scrolling builds it */
                 static uint32_t sp[PCE_FB_MAX_W * SUBPIX_K_MAX * PCE_FB_MAX_H];
@@ -683,19 +719,10 @@ int main(int argc, char **argv)
         fwrite(h, 1, 44, wav);
         fclose(wav);
     }
-    {
-        const RecompStats *rs = recomp_stats();
-        uint64_t tot = rs->native_cycles + rs->interp_cycles;
-        printf("\nRecompiled code: %s, %d regions; %.2f%% of CPU cycles native; %llu region calls; "
-               "%u entry points without a region",
-               recomp_build_id, recomp_chunk_count, tot ? 100.0 * (double)rs->native_cycles / (double)tot : 0.0,
-               (unsigned long long)rs->calls, rs->miss_entries);
-        if (verify) printf("; verified %llu, failures %llu", (unsigned long long)rs->verify_runs,
-                           (unsigned long long)rs->verify_failures);
-        printf("\n");
-        if (seeds_path && recomp_write_misses(seeds_path)) printf("Seeds written to %s\n", seeds_path);
-        if (misses_path && recomp_write_misses(misses_path)) printf("Misses written to %s\n", misses_path);
-    }
+    char unknown[400];
+    decomp_unknown(unknown, sizeof unknown);
+    printf("\nInstructions of the original's code run: %llu; of code that isn't decompiled: %s\n", (unsigned long long)pce_cpu_steps, unknown);
+    if (replay) printf("The game's own frames: up to %u, in %llu screens%s", replay_frame(), (unsigned long long)(pce.frame - (uint64_t)start_frame), "\n");
     if (skip_cine) printf("Cinematic frames run with input ignored: %ld\n", skipped);
     if (pce.frame > (uint64_t)start_frame)
         printf("Master clock: %.1f cycles a frame over this run (nominal %d)\n",

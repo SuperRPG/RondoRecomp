@@ -36,7 +36,7 @@ static const char *const OFF_ON[] = {"Off", "On"};
 static const char *const ASPECTS[] = {"4:3 (TV)", "Square pixels", "Stretch to fill"};
 static const char *const FILTERS[] = {"Sharp", "Nearest", "Smooth"};
 static const char *const SIDES[] = {"Blurred picture", "Black"};
-static const char *const WIDES[] = {"Off (4:3)", "16:9"};
+static const char *const WIDES[] = {"Off (4:3)", "On"};
 static const char *const EDGES[] = {"Black", "Picture moves over"};
 static const char *const SPAWNS[] = {"Far", "Near"};
 static const char *const EFFECTS[] = {"Off", "Scanlines", "CRT", "Curved CRT", "Composite"};
@@ -83,7 +83,7 @@ static const Item START_ITEMS[] = {
     {IT_PAGE, "Controls", PAGE_CONTROLS, 0, NULL, 0, 0, 0},
     {IT_PAGE, "RetroAchievements", PAGE_ACH, 0, NULL, 0, 0, 0},
     {IT_PAGE, "Updates", PAGE_UPDATE, 0, NULL, 0, 0, 0},
-    {IT_ACTION, "Setup (add a disc, rebuild)", MENU_SETUP, 0, NULL, 0, 0, 0},
+    {IT_ACTION, "Setup (add a disc)", MENU_SETUP, 0, NULL, 0, 0, 0},
     {IT_ACTION, "Buy Me a Coffee", MENU_BUY_ME_A_COFFEE, 0, NULL, 0, 0, 0},
     {IT_ACTION, "Quit", MENU_QUIT, 0, NULL, 0, 0, 0},
 };
@@ -91,7 +91,7 @@ static const Item VIDEO_ITEMS[] = {
     TOGGLE("Fullscreen", fullscreen, MENU_VIDEO_CHANGED),
     TOGGLE("VSync", vsync, MENU_VIDEO_CHANGED),
     TOGGLE("Smooth scrolling", smooth_scroll, MENU_SETTINGS_CHANGED),
-    {IT_PAGE, "Widescreen (experimental)", PAGE_WIDE, 0, NULL, 0, 0, 0},
+    {IT_PAGE, "Widescreen", PAGE_WIDE, 0, NULL, 0, 0, 0},
     CHOICE("Aspect ratio", aspect, ASPECTS, 0, MENU_SETTINGS_CHANGED),
     CHOICE("Size", scaling, SCALINGS, 0, MENU_SETTINGS_CHANGED),
     CHOICE("Filter", filter, FILTERS, 0, MENU_SETTINGS_CHANGED),
@@ -121,7 +121,7 @@ static const Item IMPROVE_ITEMS[] = {
     TOGGLE("Night sky", night_sky, MENU_SETTINGS_CHANGED),
     {IT_BACK, "Back", 0, 0, NULL, 0, 0, 0},
 };
-/* Video > Widescreen (experimental): 16:9 and everything that goes with it (wide.h) */
+/* Video > Widescreen: the picture as wide as the screen and everything that goes with it (wide.h) */
 static const Item WIDE_ITEMS[] = {
     {IT_TOGGLE, "Widescreen", 0, F_BOOL(widescreen), WIDES, 2, 0, MENU_SETTINGS_CHANGED},
     {IT_TOGGLE, "Level ends", 0, F_BOOL(wide_edges), EDGES, 2, 0, MENU_SETTINGS_CHANGED},
@@ -140,7 +140,11 @@ static const Item GAMEPLAY_ITEMS[] = {
     TOGGLE("Limp whip", limp_whip, MENU_SETTINGS_CHANGED),
     TOGGLE("Reduce slowdown", reduce_slowdown, MENU_SETTINGS_CHANGED),
     TOGGLE("Sticky stairs", sticky_stairs, MENU_SETTINGS_CHANGED),
+    TOGGLE("Symphony's Richter", symphony[SY_RICHTER], MENU_SETTINGS_CHANGED),
+    TOGGLE("Symphony's Maria", symphony[SY_MARIA], MENU_SETTINGS_CHANGED),
+    TOGGLE("Alucard", symphony[SY_ALUCARD], MENU_SETTINGS_CHANGED),
     TOGGLE("Run", run, MENU_SETTINGS_CHANGED),
+    TOGGLE("Double tap to run", run_double_tap, MENU_SETTINGS_CHANGED),
     TOGGLE("Discord status", discord, MENU_SETTINGS_CHANGED),
     {IT_BACK, "Back", 0, 0, NULL, 0, 0, 0},
 };
@@ -230,7 +234,7 @@ static struct { const char *title; const Item *items; int n; int parent; } PAGES
     {"Achievements", ACH_ITEMS, (int)(sizeof ACH_ITEMS / sizeof ACH_ITEMS[0]), PAGE_MAIN},
     {"Updates", UPDATE_ITEMS, (int)(sizeof UPDATE_ITEMS / sizeof UPDATE_ITEMS[0]), PAGE_MAIN},
     {"Graphic enhancements", IMPROVE_ITEMS, (int)(sizeof IMPROVE_ITEMS / sizeof IMPROVE_ITEMS[0]), PAGE_VIDEO},
-    {"Widescreen (experimental)", WIDE_ITEMS, (int)(sizeof WIDE_ITEMS / sizeof WIDE_ITEMS[0]), PAGE_VIDEO},
+    {"Widescreen", WIDE_ITEMS, (int)(sizeof WIDE_ITEMS / sizeof WIDE_ITEMS[0]), PAGE_VIDEO},
     {"Audio", AUDIO_ITEMS, (int)(sizeof AUDIO_ITEMS / sizeof AUDIO_ITEMS[0]), PAGE_MAIN},
     {"Save sync", SYNC_ITEMS, (int)(sizeof SYNC_ITEMS / sizeof SYNC_ITEMS[0]), PAGE_MAIN},
 };
@@ -241,12 +245,12 @@ static const struct { const char *label, *help; } HELP[] = {
     {"Language", "The English patch (fan translation) or the Japanese original: each is its own disc."},
     {"Load state", "Continue from the save state in the slot below."},
     {"State slot", "Which of the nine save-state slots to use (F6 / F7 in the game)."},
-    {"Video", "Fullscreen, smooth scrolling, 16:9 widescreen, the picture's shape, size, filter, screen effect."},
+    {"Video", "Fullscreen, smooth scrolling, widescreen, the picture's shape, size, filter, screen effect."},
     {"Audio", "The volume, and your own recordings for the CD music."},
     {"Gameplay", "Story scenes, rewind, the start screen, Super Castlevania IV moves and Discord."},
     {"Cheats", "Infinite health, hearts and lives; Maria."},
     {"Controls", "The buttons and keys: change any of them."},
-    {"Setup (add a disc, rebuild)", "Open Setup to add the other language's disc or rebuild; this closes."},
+    {"Setup (add a disc)", "Open Setup to add the other language's disc; this closes."},
     {"Buy Me a Coffee", "Support the port: open buymeacoffee.com/rengar in your web browser."},
     {"Quit", "Close Rondo Recomp."},
     {"Resume", "Back to the game."},
@@ -267,12 +271,11 @@ static const struct { const char *label, *help; } HELP[] = {
     {"Smooth scrolling", "The scenery scrolls by fractions of a pixel, so walking does not judder. Off: whole pixels, as on the console."},
     {"Spawn distance", "With widescreen: Far brings enemies in from beyond the wider picture; Near makes them where 4:3 does, the game's own timing."},
     {"Level ends", "With widescreen, at a level's start or end: the picture moves over so nothing past its wall shows, or black there."},
-    {"Wide menus", "With widescreen, the file select menus drawn 16:9 too, their background carried on to the sides."},
+    {"Wide menus", "With widescreen, the file select menus drawn wide too, their background carried on to the sides."},
     {"Title art", "With widescreen, the title screen and the stage map widened with art of their own beside them."},
-    {"Room sides", "With widescreen, boss rooms and other one-screen rooms mirrored at the sides, fading to black."},
-    {"Open arenas", "With widescreen, boss rooms with no wall at their sides played across the whole 16:9 picture (Stage 3's skull)."},
-    {"Widescreen (experimental)", "16:9 and its options: more of the level each side."},
-    {"Widescreen", "16:9: more of the level each side. Experimental: some rooms stay 4:3; glitches possible."},
+    {"Room sides", "With widescreen, one-screen rooms and the story's paintings mirrored at the sides, fading to black."},
+    {"Open arenas", "With widescreen, boss rooms with no wall at their sides played across the whole picture (Stage 3's skull)."},
+    {"Widescreen", "More of the level at each side, as far as your screen is wide: 16:9, 21:9 or 32:9."},
     {"Aspect ratio", "4:3 as on a TV, square pixels, or stretched to fill."},
     {"Size", "As big as the screen allows, or whole multiples only."},
     {"Filter", "Sharp: crisp, even pixels. Nearest: raw. Smooth: softened."},
@@ -288,10 +291,14 @@ static const struct { const char *label, *help; } HELP[] = {
     {"Open music folder", "Open the folder custom music goes in: trackNN.ogg, .mp3, .flac or .wav, NN the disc track."},
     {"Start screen at launch", "Off: " GAME_PROGRAM " goes straight into the game."},
     {"8-way whip and doves", "Attack with a direction held aims the whip (or Maria's doves); Sub-weapon throws."},
-    {"Reduce slowdown", "Busy scenes (lots of enemies, scythes, blood) no longer slow down: the game gets extra CPU time."},
+    {"Reduce slowdown", "Busy scenes (lots of enemies, scythes, blood) no longer slow down."},
     {"Limp whip", "Keep Attack held after a whip: it hangs from Richter's hand and the d-pad swings it."},
     {"Sticky stairs", "Jumping onto stairs lands on them without holding Up."},
+    {"Symphony's Richter", "One more hero at PLAYER SELECT and PLAYER CHANGE: Richter from Symphony of the Night. Asks once for your disc of it."},
+    {"Symphony's Maria", "Maria grown up, as in Symphony of the Night, at PLAYER SELECT and PLAYER CHANGE. Needs the Saturn version's disc, once."},
+    {"Alucard", "Alucard from Symphony of the Night at PLAYER SELECT and PLAYER CHANGE. Asks once for your disc of it."},
     {"Run", "Hold the Run control (LB / S unless changed) to run, as in Symphony of the Night."},
+    {"Double tap to run", "Tap left or right, then press it again and hold it: Richter and Maria run until you let go."},
     {"Discord status", "Your Discord profile shows the stage you're in (the Discord app must be running)."},
     {"Infinite health", "Health never goes down."},
     {"Infinite hearts", "Hearts stay at 99."},
@@ -306,7 +313,7 @@ static const struct { const char *label, *help; } HELP[] = {
     {"Log in", "Log in to RetroAchievements with the name and password above."},
     {"Log out", "Forget the login on this PC."},
     {"Updates", "A newer version of Rondo Recomp: what is new, download and install it."},
-    {"Download and install", "Setup downloads the new version, puts it in place and rebuilds the game; it restarts."},
+    {"Download and install", "Setup downloads the new version and puts it in place; the game restarts."},
     {"Check now", "Ask GitHub for the latest version again."},
     {"Check at launch", "Ask GitHub (github.com/" "gminustwo/RondoRecomp) for a newer version at each launch."},
     {"Release page", "Open the new version's page on GitHub in your web browser."},

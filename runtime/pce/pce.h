@@ -93,6 +93,34 @@ void pce_run_frame(Pce *p);
 /* Reduce slowdown: this many lines' worth of extra CPU time before each vertical blank, all
  * else standing still (host setting, not saved in states; 0 = off). */
 void pce_set_extra_cpu(int lines);
+/* For comparing with code that takes no time (decomp/tools/lockstep.c): that extra time comes
+ * right at the blank instead, so that the game is done with its frame before the picture. */
+void pce_set_extra_at_blank(bool on);
+/* The machine's program in C, in the place of what is in its memory (host setting; NULL: none, the CPU runs it all). */
+typedef struct {
+    /* Goes on until master clock `end`. False: it doesn't know what the CPU is at (a state from the middle of a frame);
+     * the CPU goes on by itself then, and this is asked again when it is at `idle`. */
+    bool (*run)(Pce *p, uint64_t end);
+    uint16_t idle;
+    bool (*rests)(void);         /* it waits for the next frame: nothing is under way */
+    void (*forget)(void);        /* the machine is another: what was under way is dropped */
+} PceProgram;
+void pce_set_program(const PceProgram *program);
+extern uint64_t pce_cpu_steps;       /* instructions the CPU has run since the start */
+/* for it: the clock goes on; an interrupt is due (HU_IRQ1, HU_TIRQ); and one is taken: where its code is, 0: nowhere */
+void pce_time_passes(Pce *p, int master);
+uint8_t pce_interrupts_due(const Pce *p);
+/* What is left of the frame a state is from the middle of (state.c: they are made at the blank). */
+void pce_finish_frame(Pce *p);
+bool pce_at_blank(const Pce *p);     /* is it one? */
+/* Changes the game's code or tables: `bytes` at `off` in `bank`. */
+void pce_patch(Pce *p, int bank, int off, const uint8_t *bytes, int len);
+/* called as a picture ends, before the game's vertical blank interrupt */
+void pce_set_blank_hook(void (*hook)(Pce *p));
+/* and before the picture's first line, when the blank's work is done */
+void pce_set_top_hook(void (*hook)(Pce *p));
+extern uint32_t pce_restores;      /* how many states have been loaded (rewinding: one each frame) */
+void pce_restored(Pce *p);     /* a state is back: everything may be other than it was */
 /* Calls a game routine (JSR-like) with A set and interrupts off, until it returns.
  * Used by the code generator to run the game's own overlay loader. */
 bool pce_call(Pce *p, uint16_t addr, uint8_t a, long max_instructions);

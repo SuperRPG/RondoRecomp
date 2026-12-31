@@ -6,24 +6,25 @@
 # newer; the AppImage is put together here from the folder it hands back. See
 # tools/linux/build.sh and docs/distribution.md.
 #
-# usage: tools/package_release_linux.sh
+# usage: tools/package_release_linux.sh      DIST=<folder> (default dist)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 command -v podman >/dev/null || { echo "needs podman (sudo apt install podman)"; exit 1; }
 command -v mksquashfs >/dev/null || { echo "needs mksquashfs (sudo apt install squashfs-tools)"; exit 1; }
 IMG=localhost/rondorecomp-build:22.04
 podman build -q -t "$IMG" -f tools/linux/Containerfile tools/linux >/dev/null
-podman run --rm -v "$PWD:/src" -w /src "$IMG" tools/linux/build.sh
+podman run --rm -e RONDO_COMMIT="$(git -c safe.directory='*' rev-parse --short=7 HEAD 2>/dev/null || true)" -v "$PWD:/src" -w /src "$IMG" tools/linux/build.sh
 
 # the AppImage: the runtime (fetched by build.sh), then the folder as a squashfs image (zstd,
 # which the runtime reads), made from the tar so that it keeps the container's permissions
 VER=$(sed -n 's/^#define RONDO_VERSION "\(.*\)"/\1/p' tools/frontend/programs.h)
-APP=dist/RondoRecomp-$VER-x86_64.AppImage
+DIST=${DIST:-dist}
+APP=$DIST/RondoRecomp-$VER-x86_64.AppImage
 W=$(mktemp -d)
 mksquashfs - "$W/image.squashfs" -tar -noappend -no-progress -quiet -comp zstd -Xcompression-level 19 \
     < build/linux/appdir.tar
-mkdir -p dist
-rm -f dist/RondoRecomp-*-linux-x86_64*.tar.gz dist/RondoRecomp-*-x86_64.AppImage
+mkdir -p "$DIST/symbols"
+cp build/linux/cmake/rondo "$DIST/symbols/rondo-$VER-linux-x86_64"   # with its symbols, for the crash reports (docs/runtime.md, "The log")
 cat build/linux/src/appimage-runtime-20251108-x86_64 "$W/image.squashfs" > "$APP"
 chmod 755 "$APP"
 rm -rf "$W" build/linux/appdir.tar

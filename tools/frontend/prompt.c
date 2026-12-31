@@ -120,6 +120,7 @@ void prompt_after_frame(TitlePrompt *t, Pce *p)
     if (!t->hidden) return;
     const char *s = t->line ? t->line : new_line(t->pad);
     int n = (int)strlen(s);
-    for (int i = 0; i < n; i++) draw_char(t, p, s[i], LINE_X + i * 8);
+    int org = p->vdc.fb_wide - vdc_fb_shift();   /* where the picture holds screen X 0 (wide: further in) */
+    for (int i = 0; i < n; i++) draw_char(t, p, s[i], org + LINE_X + i * 8);
     t->frames++;
 }

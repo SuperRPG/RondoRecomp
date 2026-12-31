@@ -3,7 +3,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for the idea! RondoRecomp runs the game's own code, so requests about the PC side (settings, controls, displays, mods) are the easiest to add; changes to the game itself are case by case.
+        Thanks for the idea! RondoRecomp is built on a decompilation of the game, so both the PC side (settings, controls, displays, mods) and the game itself can change; changes to how the game plays are options, off by default.
 
         If someone asked for it already, upvote theirs (the arrow at its top left) and add what you'd like there: the most upvoted ideas come first. Something that doesn't work is a bug: report it on [Issues](https://github.com/gminustwo/RondoRecomp/issues).
 

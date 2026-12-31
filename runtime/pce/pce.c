@@ -1,9 +1,11 @@
 /* PC Engine system. See pce.h. */
 #include "pce.h"
-#include "recomp/recomp.h"
+#include "state.h"
 
 #include <stdio.h>
 #include <string.h>
+
+static const PceProgram *program;   /* pce_set_program */
 
 #define TIMER_PERIOD 3072   /* master clocks per timer decrement (1024 CPU cycles at 7.16 MHz) */
 
@@ -161,6 +163,8 @@ static void build_rom(Pce *p)
 
 bool pce_init(Pce *p, const char *cue, char *err, int err_len)
 {
+    if (program) program->forget();
+    pce_state_keep_none();
     memset(p, 0, sizeof *p);
     if (!disc_open(&p->disc, cue, err, err_len)) return false;
     build_rom(p);
@@ -172,7 +176,6 @@ bool pce_init(Pce *p, const char *cue, char *err, int err_len)
     for (int i = 0xF8; i <= 0xFB; i++) p->page[i] = p->wram;   /* work RAM mirrors */
     hu_init(&p->cpu, (HuBus){p, bus_read, bus_write});
     map_fast_pages(p);
-    recomp_init();
     sound_reset(&p->snd, p->adpcm, &p->disc);
     bram_format(p);                 /* as the System Card does for empty backup RAM */
     p->bram_dirty = false;
@@ -295,8 +298,8 @@ bool pce_call(Pce *p, uint16_t addr, uint8_t a, long max_instructions)
 }
 
 /* Opcodes after which execution continues at a dispatch point: control transfers and
- * the instructions that end a recompiled region. (RTI is left out: it returns to
- * wherever an interrupt happened.) */
+ * those after which the memory map or the flags are others. (RTI is left out: it returns to
+ * wherever an interrupt happened.) For the tools (Pce.on_entry). */
 static bool creates_entry(uint8_t op)
 {
     switch (op) {
@@ -310,12 +313,37 @@ static bool creates_entry(uint8_t op)
     }
 }
 
-/* run the CPU (and HLE) up to master clock `end` */
+uint32_t pce_restores;
+void pce_restored(Pce *p)
+{
+    pce_restores++;
+    pce_state_keep_none();
+    if (program) program->forget();
+}
+void pce_patch(Pce *p, int bank, int off, const uint8_t *bytes, int len)
+{
+    if (!p->page[bank]) return;
+    memmove(p->page[bank] + off, bytes, (size_t)len);
+    p->cpu.page_gen[bank]++;          /* (what was found there is looked for again) */
+}
+
+void pce_set_program(const PceProgram *q) { program = q; }
+void pce_time_passes(Pce *p, int master) { advance(p, master); }
+uint8_t pce_interrupts_due(const Pce *p)
+{
+    uint8_t lines = (uint8_t)((p->vdc.irq ? HU_IRQ1 : 0) | (p->timer_irq ? HU_TIRQ : 0));
+    return p->cpu.p & HU_FLAG_I ? 0 : lines & (uint8_t)~p->irq_disable;
+}
+
+uint64_t pce_cpu_steps;
+
+/* run the program, or else the CPU (and HLE), up to master clock `end` */
 static void run_until(Pce *p, uint64_t end)
 {
     HuC6280 *c = &p->cpu;
-    bool native = recomp_enabled();
+    if (program && program->run(p, end)) return;
     while (p->master < end) {
+        if (program && c->pc == program->idle && program->run(p, end)) return;
         int hle = try_hle(p);
         if (hle >= 0) {
             advance(p, hle * 3);
@@ -326,27 +354,12 @@ static void run_until(Pce *p, uint64_t end)
         c->irq_pending = lines & (uint8_t)~p->irq_disable;
         bool irq = c->irq_pending && !(c->p & HU_FLAG_I);
         if (p->at_entry && !irq && p->on_entry) p->on_entry(p, p->on_entry_ctx);
-
-        if (native && !irq && !(c->p & HU_FLAG_T)) {
-            const RecompChunk *k = recomp_lookup(c);
-            if (k) {
-                int mult = c->high_speed ? 3 : 12;
-                int budget = (int)((end - p->master + (uint64_t)mult - 1) / (uint64_t)mult);
-                int n = recomp_run(p, k, budget);
-                if (n >= 0) {
-                    advance(p, n * mult);
-                    p->at_entry = true;
-                    continue;
-                }
-            }
-        }
-        if (p->at_entry && !irq) recomp_note_miss(c);
         if (irq) p->irq_taken[(c->irq_pending & HU_TIRQ) ? 2 : (c->irq_pending & HU_IRQ1) ? 1 : 0]++;
         if (p->on_step) p->on_step(p, p->on_step_ctx);
         const uint8_t *pg = c->page_ptr[c->mpr[c->pc >> 13]];
         uint8_t op = pg ? pg[c->pc & 0x1FFF] : 0xEA;
         int n = hu_step(c);
-        recomp_note_interp(n);
+        pce_cpu_steps++;
         p->at_entry = irq || creates_entry(op);
         advance(p, n * (c->high_speed ? 3 : 12));
     }
@@ -422,8 +435,17 @@ void pce_audio_render(Pce *p, int16_t *out, int frames)
 static int extra_lines;
 void pce_set_extra_cpu(int lines) { extra_lines = lines < 0 ? 0 : lines > 263 ? 263 : lines; }
 
+static void (*blank_hook)(Pce *p);
+void pce_set_blank_hook(void (*hook)(Pce *p)) { blank_hook = hook; }
+static void (*top_hook)(Pce *p);
+void pce_set_top_hook(void (*hook)(Pce *p)) { top_hook = hook; }
+
+static bool extra_at_blank;
+void pce_set_extra_at_blank(bool on) { extra_at_blank = on; }
+
 static void run_free(Pce *p, int master)
 {
+    if (program && program->run(p, p->master)) return;           /* (it says itself how long it takes) */
     HuC6280 *c = &p->cpu;
     while (master > 0) {
         int hle = try_hle(p);
@@ -447,18 +469,23 @@ static void run_free(Pce *p, int master)
     }
 }
 
-void pce_run_frame(Pce *p)
+/* From this line to the frame's last. */
+static void run_lines(Pce *p, int from)
 {
-    for (int line = 0; line < PCE_LINES_PER_FRAME; line++) {
+    for (int line = from; line < PCE_LINES_PER_FRAME; line++) {
         p->line = line;
+        if (line == p->vdc.display_end && program && program->rests()) pce_state_keep(p);
+        if (top_hook && line == p->vdc.display_start) top_hook(p);
         vdc_line_start(&p->vdc, line);
         uint64_t end = p->master + PCE_MASTER_PER_LINE;
-        if (line == p->vdc.display_end && extra_lines) run_free(p, extra_lines * PCE_MASTER_PER_LINE);
+        if (line == p->vdc.display_end && extra_lines && !extra_at_blank) run_free(p, extra_lines * PCE_MASTER_PER_LINE);
         if (line == p->vdc.display_end) {
             /* vertical blank half a line in, after the raster compare's interrupt has read
              * the status (vdc_vblank) */
             run_until(p, p->master + PCE_MASTER_PER_LINE / 2);
+            if (blank_hook) blank_hook(p);
             vdc_vblank(&p->vdc);
+            if (extra_lines && extra_at_blank) run_free(p, 4 * extra_lines * PCE_MASTER_PER_LINE);
         }
         run_until(p, end);
         if (p->master > end) sound_hold(&p->snd, p->master - end);   /* the line's overrun: no sound time */
@@ -466,3 +493,7 @@ void pce_run_frame(Pce *p)
     }
     p->frame++;
 }
+
+void pce_run_frame(Pce *p) { run_lines(p, 0); }
+void pce_finish_frame(Pce *p) { run_lines(p, p->line); }
+bool pce_at_blank(const Pce *p) { return program && p->cpu.pc == program->idle && p->line == p->vdc.display_end; }

@@ -1,4 +1,4 @@
-/* Setup's parts shared between its files (main.c: import, recompile, build; install.c:
+/* Setup's parts shared between its files (main.c: the disc and the game's program; install.c:
  * updates and putting files in place). */
 #pragma once
 

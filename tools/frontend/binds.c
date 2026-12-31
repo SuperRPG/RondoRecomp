@@ -249,3 +249,10 @@ int bind_check(char *err, int errlen)
 #undef FAIL
     return bad;
 }
+
+bool bind_key_used(const int *keys, int key)
+{
+    for (int a = 0; a < ACT_COUNT; a++)
+        if (keys[a] == key) return true;
+    return false;
+}

@@ -57,8 +57,7 @@ static int env_order(const void *a, const void *b)
     }
 }
 
-/* The environment as SDL keeps it, which SDL_SetEnvironmentVariable changes (Setup: zig's
- * cache and lib folders) but which CreateProcessW would not pass on by itself, as an
+/* The environment as SDL keeps it, which SDL_SetEnvironmentVariable changes, but which CreateProcessW would not pass on by itself, as an
  * environment block; NULL: the process's own. (SDL_CreateProcess, elsewhere, passes it.) */
 static wchar_t *env_block(void)
 {

@@ -16,7 +16,7 @@ typedef struct ChdTrack {
     int pregap, postgap;    /* frames; a postgap is never stored, a pregap is if pregap_stored */
     int size;               /* bytes of each frame it uses: 2352, or 2048 (MODE1) */
     bool audio, pregap_stored;
-    const char *cue_type;   /* AUDIO, MODE1/2352 or MODE1/2048 */
+    const char *cue_type;   /* AUDIO, MODE1/2352, MODE1/2048 or MODE2/2352 */
     uint64_t first;         /* its first frame in the .chd */
 } ChdTrack;
 

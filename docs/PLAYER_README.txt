@@ -1,15 +1,16 @@
 RondoRecomp
 ===========
 
-Turns your own copy of Castlevania: Rondo of Blood (PC Engine Super CD-ROM2) into a
-native Windows, Linux (the Steam Deck too) or macOS program. No game files are included:
-you provide your own disc image.
+A port of Castlevania: Rondo of Blood (PC Engine Super CD-ROM2) to Windows, Linux (the
+Steam Deck too) and macOS, built on a decompilation of the game. No graphics, sound or
+levels are included: you provide your own disc image.
 
 What you need
 -------------
 Your disc image: the .cue file together with the track files it lists (.bin, .img, .iso
 and/or .wav), either zipped (the files may be inside a folder in the zip; a .7z works
-too) or unzipped in a folder of their own. A .chd (made with chdman) works as well, and
+too) or unzipped in a folder of their own. Audio tracks in MP3, Ogg Vorbis or FLAC work
+too: Setup turns them into CD audio. A .chd (made with chdman) works as well, and
 the game plays it as it is: it takes about half the space of the unpacked tracks.
 Either disc works: the original Japanese release (Akumajou Dracula X: Chi no Rondo) or
 the English fan translation. With both, you can switch languages in the game.
@@ -18,14 +19,12 @@ Japanese game) and the Wii U's title (WUP, the English translation).
 
 How to use it
 -------------
-1. Unpack this folder anywhere you can write to (not Program Files). Unpack all of it: Setup
-   needs every file in the zig folder (about 21,000 of them) to build the game.
+1. Unpack this folder, all of it, anywhere you can write to (not Program Files).
 2. Run "RondoRecomp Setup.exe". For a zipped disc image click "Disc zip..." and pick the
    zip (or the .cue or .chd file); for an unzipped one click "Disc folder..." and pick the
    folder the .cue file is in (subfolders are searched too).
-3. Setup checks the disc, extracts it to the game folder, recompiles the game's code
-   into native code and builds rondo.exe in this folder. This takes about a minute
-   (the first build prepares the bundled C compiler's runtime once).
+3. Setup checks the disc and copies it to the game folder: a few seconds, up to a minute
+   for a zip.
 4. Click Play. From then on, start rondo.exe directly.
 To add the other language, run Setup again and choose that disc: it is installed
 next to the first (game\en and game\ja) instead of replacing it.
@@ -34,8 +33,8 @@ Linux and Steam Deck
 --------------------
 The Linux download is a single file, RondoRecomp-<version>-x86_64.AppImage. It needs a
 64-bit PC with glibc 2.35 or newer: SteamOS 3 on the Steam Deck, Ubuntu 22.04, Debian 12,
-Fedora 36, Arch, or later. Run it: the first time, Setup opens; once the game is built, the
-AppImage starts the game. Setup keeps the game it builds, and your disc's files, in
+Fedora 36, Arch, or later. Run it: the first time, Setup opens; once it has your disc, the
+AppImage starts the game. Setup keeps your disc's files, and the game next to them, in
 ~/.local/share/RondoRecomp/install (the folder RONDO_HOME names, if you set it). To open
 Setup again, run the AppImage with --setup.
 
@@ -60,7 +59,7 @@ zip..." (Setup then says so): add discs in Desktop Mode.
 macOS
 -----
 The Mac download is RondoRecomp-<version>-macos-arm64.zip, which holds RondoRecomp.app. It
-needs a Mac with Apple silicon (M1 or newer) and macOS 15 Sequoia or newer.
+needs a Mac with Apple silicon (M1 or newer) and macOS 11 Big Sur or newer.
 1. Unzip it (Safari does this for you) and move RondoRecomp.app to Applications.
 2. Open it. RondoRecomp is not notarized by Apple, so the first time macOS says it cannot
    check it: click Done, open System Settings, Privacy & Security, scroll down to
@@ -68,8 +67,8 @@ needs a Mac with Apple silicon (M1 or newer) and macOS 15 Sequoia or newer.
    You only do this once.
 3. Setup opens. Click "Disc zip..." and pick your zip (or the .cue or .chd file), or "Disc
    folder..." for an unzipped image, and wait until it says Done. Click Play.
-From then on, opening RondoRecomp starts the game. Setup keeps the game it builds, and
-your disc's files, in ~/Library/Application Support/RondoRecomp/install; your settings and
+From then on, opening RondoRecomp starts the game. Setup keeps your disc's files, and the
+game next to them, in ~/Library/Application Support/RondoRecomp/install; your settings and
 saves are in ~/Library/Application Support/RondoRecomp/RondoRecomp. To add the other disc
 later, choose Setup on the game's start screen. Updates replace RondoRecomp.app where it is,
 so keep it in Applications (an app opened straight from Downloads cannot be updated).
@@ -120,24 +119,21 @@ Japanese original are the same game there. To earn them:
    earn pops up as it unlocks, and leaderboard attempts show their progress at the top right.
    The page shows your account and the game's progress.
 Hardcore mode (off by default) is RetroAchievements' stricter way to play: while it is on,
-loading save states, rewind, the cheats, Richter's run (hold LB) and the 8-way and limp
-whip are off, and unlocks
-count as hardcore. Switching it on restarts the game. Without a connection the game plays
-as usual; unlocks made offline are sent when it is back.
+loading save states, rewind, the cheats, Richter's run (hold LB), the heroes from
+Symphony of the Night and the 8-way and limp whip are off, and unlocks count as hardcore.
+Switching it on restarts the game. Without a connection the game plays as usual; unlocks
+made offline are sent when it is back.
 
 Updates
 -------
 When the game starts it asks GitHub (github.com/gminustwo/RondoRecomp) whether there is a
 newer version. If there is, the start screen says so under the title and beside Updates.
 The Updates page shows what is new; "Download and install" does the rest:
-1. Setup downloads the new version for your system. On Windows that is usually a few MB:
-   the compiler is only downloaded again when a new version needs a different one. On
-   Linux it is the new AppImage. The download is checked against the SHA-256 checksum
-   GitHub publishes for it.
+1. Setup downloads the new version for your system, a few MB. The download is checked
+   against the SHA-256 checksum GitHub publishes for it.
 2. On Windows, its files take the place of the old ones next to the game. Your disc
    images, saves, save states and options are not touched.
-3. Setup rebuilds the game from the new version (about a minute; a few on a Steam Deck),
-   and the game restarts as the new version. The Updates page shows how far it has got:
+3. The game restarts as the new version. The Updates page shows how far it has got:
    a bar for the whole update, the step it is on and the time so far. On Linux, the new AppImage then takes the
    old one's place, under the same name, so Steam keeps finding it.
 If anything goes wrong, the old version is put back and the page says what happened.
@@ -202,7 +198,68 @@ BUTTON! / KEY! if you gave Pause another control.
 Run is Richter's run from Symphony of the Night: hold LB while walking to go about 1.8
 times as fast (his run there is 2.3 pixels a frame against a 1.25 walk; Rondo's walk is the
 same 1.25). Jumps started while running keep the speed. Maria runs too. It is on by
-default; Menu, Gameplay, Run turns it off for the game as it was made.
+default; Menu, Gameplay, Run turns it off for the game as it was made. With Gameplay,
+Double tap to run (off by default) you can also tap left or right, then press it again and
+hold it.
+
+Heroes from Symphony of the Night
+---------------------------------
+Menu, Gameplay has three more heroes to switch on, with their looks and their moves from
+Castlevania: Symphony of the Night: Symphony's Richter, Symphony's Maria (grown up) and
+Alucard. PLAYER SELECT on your file's page goes on to them after Maria (or after Richter, as
+long as you haven't freed her), and Left and Right go through them there too. The plate
+under them says BELMONT, RENARD or ALUCARD. With PLAYER CHANGE, in the pause menu or at GAME
+OVER, Left and Right choose who comes next.
+
+Their pictures and voices come from your own disc image of that game: the first time you
+switch one on it asks for the .cue (or .chd) file. Richter and Alucard are read from the
+PlayStation game's American version (SLUS-00067), where they speak English, or from the
+Saturn game (T-9527G), where they speak Japanese; Maria only from the Saturn game, the one
+she can be played in. All of it is kept in files next to settings.ini (symphony_richter.bin
+and so on), so the disc image is needed only once. For the voices of the other version,
+close the game, delete the hero's file, start again and switch the hero on. A Richter you
+set up with version 2.0 has this game's voice until you switch him off and on again.
+
+Below, Jump and Attack are your Jump and Attack controls, and "ahead" is the way the hero
+looks. Up and Attack, or the Sub-weapon control, throws the sub-weapon, as always.
+
+Richter
+  Run              tap a direction twice, or hold the Run control (LB / S)
+  Slide            hold Down and press Jump
+  Slide kick       press Jump again during the slide
+  Spinning dash    Up, Down, Down and ahead, then Attack
+  Rising uppercut  Down, Up, then Jump
+  Backflip         press Jump twice quickly, standing still
+  Jump             higher than in this game; let go early for a short hop
+
+Maria
+  Ball of light    Attack; in the air with Down held too, slanting down
+  Kick             Attack with an enemy right in front of her
+  Stronger shots   hold Attack until her hand glows, then let go: a big ball, or after
+                   longer a disc; both go through enemies
+  Run              tap a direction twice, or hold the Run control
+  Flying kick      Attack while running or sliding; let go early to tumble back off
+                   what it hits
+  Slide            hold Down and press Jump
+  Step back        tap the Run control, standing still
+  Air jumps        press Jump in the air, twice
+  Dive kick        after both, Down and Jump, with a direction too to go slantwise; she
+                   jumps again off what it hits
+  High jump        Down, Up, then Jump; it hurts what her head meets
+
+Alucard
+  Sword            Attack, wherever he is; in the air with Down held, downward
+  Step back        tap the Run control, or hold Down and press Jump
+  Double jump      press Jump in the air
+  Dive kick        after it, Down and Jump, with a direction too to go slantwise; he
+                   bounces off what it hits
+  High jump        Down, Up, then Jump
+
+All of it hurts as much as the whip does. They have their own voices: when they strike,
+throw or are hit, for an item crash, and at the end. The rest stays this game's: the stairs,
+the sub-weapons and item crashes, all other sounds, and what enemies do to them. Their magic from
+Symphony of the Night (Alucard's spells and shapes, Maria's animals) isn't in. The Maria of
+this game isn't changed.
 
 Start screen
 ------------
@@ -210,7 +267,7 @@ rondo.exe opens on a start screen; the game itself starts only when you choose P
 (START, Enter, A, or a click; it goes on to the game's title screen, past the logo and
 intro, unless Skip cinematics is Never). The menu also has the language, loading a save
 state, the option pages below, Updates (see Updates above), Setup (to add the other
-language's disc or rebuild; rondo.exe closes so Setup can rebuild it), Buy Me a Coffee
+language's disc; rondo.exe closes), Buy Me a Coffee
 (the developer's support page, buymeacoffee.com/rengar, in your web browser) and Quit. Controller, keyboard and mouse all
 work; the line at the bottom of the menu says what the selected item does. Menu, Start
 screen comes back to it. Gameplay, Start screen at launch: Off goes straight into the
@@ -238,10 +295,10 @@ Video      Fullscreen (uses the screen's own resolution, e.g. 4K)
            on a sharp screen; on, it moves by fractions of a pixel and glides evenly
            (enemies and items with it, Richter and the HUD where the game puts them).
            Only the picture changes; scrolling up and down is still in whole pixels
-           Widescreen (experimental): a page of its own with everything below up to
+           Widescreen: a page of its own with everything below up to
            Title art
-           Widescreen: Off (4:3, the default) or 16:9, more of the level on each side;
-           see below
+           Widescreen: Off (4:3, the default) or On, more of the level on each side, as
+           wide as your screen is (16:9, 21:9, 32:9); see below
            Level ends: with widescreen, at the start or end of a level, Picture moves
            over (the default) or Black; see below
            Wide menus: with widescreen, the file select menus wide too (On, the default)
@@ -252,8 +309,8 @@ Video      Fullscreen (uses the screen's own resolution, e.g. 4K)
            differently with Far)
            Room sides: with widescreen, rooms kept 4:3 (boss rooms, shafts) shown with
            the room mirrored at each side, fading to black (On, the default) or black
-           Open arenas: with widescreen, boss rooms with no wall at their sides (so far
-           Stage 3's giant skull) played across the whole 16:9 picture, Richter free
+           Open arenas: with widescreen, boss rooms with no wall at their sides (such as
+           Stage 3's giant skull) played across the whole picture, Richter free
            to walk to its edges (On, the default), or locked to the 4:3 screen
            Title art: with widescreen, your own picture beside the title screen (On, the
            default; only if you have made one); see below
@@ -313,8 +370,14 @@ Gameplay   Skip cinematics: Press START, Automatically, or Never. During the log
            them without holding Up (Up is held for you while you come down, unless you
            attack or hold Down; after a whip in the jump too, once the whip is put away).
            Not in RetroAchievements hardcore mode
+           Symphony's Richter, Symphony's Maria, Alucard (off by default): more heroes at
+           PLAYER SELECT and PLAYER CHANGE, as they look and move in Symphony of the Night
+           (see Heroes from Symphony of the Night above). Not in RetroAchievements
+           hardcore mode
            Run (on by default): holding the Run control (LB / S) runs, as in Symphony of
            the Night (see Controls above); off, it does nothing
+           Double tap to run (off by default): left or right tapped, then pressed again
+           and held, runs too. Neither runs in RetroAchievements hardcore mode
            Discord status (on by default): while the Discord app runs on the same
            computer, your Discord profile shows the stage you're in (or the title screen,
            the start screen...), who you play as, and for how long. Off clears it at once
@@ -333,27 +396,27 @@ Options are kept in %APPDATA%\RondoRecomp\RondoRecomp\settings.ini (on Linux in
 ~/.local/share/RondoRecomp/RondoRecomp/settings.ini), or in the user folder in portable
 mode (see Portable mode below).
 
-Widescreen (16:9)
------------------
-Off by default: the game is its original 4:3 picture. On a 16:9 screen, Video > Widescreen
-16:9 draws more of the level on both sides: the background, enemies, items and weather
-(Stage 2's rain falls across the whole picture), with the score display moved to the left
-edge. It fills a 16:9 screen with Aspect ratio 4:3 (TV) or square pixels (42 or 64 game
-pixels more a side). Enemies and scenery objects come on further past the original screen
-than the game's 64 pixels (92 with 4:3 TV pixels, 114 with square pixels), so even wide ones
-come in from out of sight; enemies walking in from there reach you a moment later.
-Ultrawide screens show the 16:9 picture with the sides beside it.
+Widescreen
+----------
+Off by default: the game is its original 4:3 picture. Turned on, it shows more of the level
+on both sides, as much as your screen is wide (16:9, 21:9 or 32:9), nothing stretched: the
+background, enemies, items and weather (Stage 2's rain falls across the whole picture), with
+the score display moved to the left edge. Enemies and scenery come to life beyond the wider
+picture's edges, so they come in from out of sight; enemies walking in from there reach you
+a moment later.
 Rooms the camera does not scroll through sideways (vertical shafts, boss rooms) keep the
-4:3 picture, as do cinematics and menus. At a level's start or end (where the camera stops
+4:3 picture, with the room mirrored at its sides (Video > Room sides). The logo, the opening,
+the story scenes and both endings fill the wide picture: patterns such as skies and walls go
+on, and a painting that ends is mirrored and fades out. The demos after the title screen are
+wide too. At a level's start or end (where the camera stops
 at the level's wall), Video > Level ends: Picture moves over (the default) puts all the
 extra width on the side the level goes on, so there is no black past the wall: the
 picture stays put until Richter has walked far enough for the camera to scroll, and
 enemies on that side come on and start moving further out, out of sight. Black shows
 the picture centered with black past the wall. Video > Wide menus (on by default) draws
 the file select menus wide as well, their wavy background carried on to the sides (a
-page sliding over passes behind them); screens whose picture does not repeat (the title
-screen, story scenes) stay 4:3, except the title screen and the stage map: with Video >
-Title art (on by default) they are widened with clouds built into the game, holding only the
+page sliding over comes in from the screen's edge). The title screen and the stage map: with
+Video > Title art (on by default) they are widened with clouds built into the game, holding only the
 sides, as the game's own color numbers, and the screen's tile layout to recognize it by:
 none of the game's picture. They appear with the screen from its first frame and fade and
 flash with it. Art of your own replaces them: files ending in _sides.png in your profile
@@ -369,7 +432,7 @@ Your own icon (Windows)
 -----------------------
 RondoRecomp includes no game artwork. To give rondo.exe an icon, put an image named
 icon.png (up to 256 x 256 pixels) or icon.ico next to "RondoRecomp Setup.exe" and run
-Setup (or Rebuild); it is built into rondo.exe and shows on its window and taskbar button.
+Setup (or Repair); it is put into rondo.exe and shows on its window and taskbar button.
 On Linux and the Steam Deck, Steam's Properties for the game set its pictures instead.
 
 Rewind plays the game backwards while held (faster after 3 seconds) and continues from
@@ -424,7 +487,7 @@ to %APPDATA%\RondoRecomp\RondoRecomp (replacing what is there) and keeps the fol
 renamed user.old. Making the user folder yourself does the same as ticking the box (copy
 settings.ini, bram.bin, bram-ja.bin and the states folder into it to bring yours along).
 Updates leave the user folder alone. On Linux the user folder is next to the AppImage; it
-holds your options, saves and states, while the game Setup builds stays in
+holds your options, saves and states, while the game and your disc's files stay in
 ~/.local/share/RondoRecomp/install. RONDORECOMP_PROFILE, if set, still comes first.
 
 4:3 screens (arcade cabinets)
@@ -449,20 +512,33 @@ with whichever disc Setup installed (the language chosen in the menu, if both ar
 Language switches and restarts the game; if that language's disc is not installed, it asks
 for its .cue (or .chd) file once and remembers it. The Japanese story text uses the System Card's
 kanji font, which RondoRecomp supplies (Shinonome, a public-domain bitmap font), so no
-System Card image is needed. Both discs run the same recompiled code.
+System Card image is needed.
 
-Rebuild
--------
-rondo.exe notes any game code it had to run without recompiled code in misses.txt.
-"Rebuild" in Setup recompiles again including that code. rondo.log shows how much ran
-natively in the last session.
+If something goes wrong
+-----------------------
+Report it at https://github.com/gminustwo/RondoRecomp/issues (New issue, Bug report), and
+attach the log of the session where it happened. Every start of the game writes a new log,
+RondoRecomp_<date>_<time>.log, and the newest 10 are kept: starting the game again does not
+overwrite the one you need, so pick the one from the time of the problem. They are in
+  Windows:           %APPDATA%\RondoRecomp\RondoRecomp\logs
+  Linux, Steam Deck: ~/.local/share/RondoRecomp/RondoRecomp/logs
+  macOS:             ~/Library/Application Support/RondoRecomp/RondoRecomp/logs
+  portable mode:     user/logs, next to the game (the AppImage, the app)
+F9 marks the moment in the log. Your home folder and your RetroAchievements name are not
+written there.
+
+Repair
+------
+"Repair" in Setup's window checks the installed disc again, puts the game's program in
+place again, with your own icon, and removes what versions up to 1.6 left: they built the
+game on your PC and kept a compiler for it (the sdk and zig folders).
 
 Command line
 ------------
 rondo_setup.exe <disc.zip | disc.7z | disc.cue | disc.chd | folder | game.wad> [--keys <file>]
                                           the same steps without a window (--keys: the
                                           key file for a Virtual Console release)
-rondo_setup.exe --rebuild                 recompile again with misses.txt
+rondo_setup.exe --rebuild                 the same as Repair
 rondo_setup.exe --update                  install the latest version from GitHub (--check:
                                           only say whether there is one)
 rondo_setup.exe --portable on|off         portable mode on or off, as Setup's checkbox
@@ -474,7 +550,7 @@ rondo_setup.exe --portable on|off         portable mode on or off, as Setup's ch
 
 Status
 ------
-Work in progress. Music, sound effects and voices all play.
+The whole game plays, from the logo to the credits, with either disc.
 
 RondoRecomp is under the MIT License: see LICENSE.txt.
 Third-party software: see THIRD_PARTY.txt.

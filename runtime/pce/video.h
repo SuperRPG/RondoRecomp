@@ -5,7 +5,9 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define PCE_FB_MAX_W 512
+#ifndef PCE_FB_MAX_W
+#define PCE_FB_MAX_W 832      /* 32:9 with square pixels: 256 + 2 * VDC_WIDE_MAX */
+#endif
 #define PCE_FB_MAX_H 256
 #define PCE_LINES_PER_FRAME 263
 
@@ -70,7 +72,72 @@ typedef struct Vdc {
     int wide_x0, wide_x1;
 } Vdc;
 
-#define VDC_WIDE_MAX 128
+#define VDC_WIDE_MAX ((PCE_FB_MAX_W - 256) / 2)
+
+/* Host-side: where the background beside the original 256 pixels comes from, instead of the map in
+ * VRAM (512 pixels wide at most). Asked for every line of a widened picture as it is drawn, with the
+ * line's X scroll and its line of the map; true: the line's cells are *out. */
+typedef struct VdcSideLine {
+    const uint16_t *cells;  /* map entries, 8 pixels each (VDC_SIDE_NONE: nothing there) */
+    int x, n;               /* screen X where the first one starts, how many */
+    int row;                /* the line inside them, 0-7 */
+    int from, to;           /* the original picture's columns that the map has: 0 to 256, or fewer */
+    int end_left, end_right, past;   /* where this line's picture ends (screen X), and what is past that, instead of the
+                             * room's walls (wide_x0, wide_x1). No sprites are there, but with VDC_PAST_NONE: no ends */
+    int fade;               /* black this many pixels past the end (0: VDC_PAST_MIRROR as past a room's walls, VDC_PAST_EDGE never) */
+    int turn;               /* ... and the mirror image turns back after as many (0: never): what is further in isn't in it */
+} VdcSideLine;
+enum { VDC_PAST_WALLS, VDC_PAST_NONE, VDC_PAST_BLACK, VDC_PAST_BACKDROP, VDC_PAST_MIRROR, VDC_PAST_EDGE };
+typedef bool (*VdcSideSource)(const Vdc *d, int line, int bxr, int map_y, VdcSideLine *out);
+void vdc_set_side_source(VdcSideSource source);
+
+/* Host-side: sprites past the table's 64, for a widened picture: added while the game builds its table,
+ * shown with it, behind its sprites. y, x, pattern, attr: as the table has them, x past its 10 bits. */
+enum { VDC_MORE_SPRITES = 256 };
+/* On: past the room's walls (wide_x0, wide_x1) only sprites with this bit in their attributes show (one the
+ * console has no use for: a game's screen furniture, moved out to the widened picture's edges). */
+enum { VDC_ATTR_OUTSIDE = 0x10 };
+void vdc_set_walls_hide(bool on);
+/* On, with that: past the walls the room's background again, mirrored, fading to black (else black). */
+void vdc_set_walls_mirror(bool on);
+/* What is seen once only (the moon), at x0 to x1, y0 to y1 of the original picture, isn't mirrored: what is to its
+ * right, from x1 up to x1 + n, is in its place. n 0: nothing like it. */
+void vdc_set_mirror_without(int x0, int x1, int y0, int y1, int n);
+void vdc_more_sprite(int y, int x, uint16_t pattern, uint16_t attr);
+
+/* Host-side: pictures of the host's own among the game's sprites, for a hero from another game (symphony.h). An entry
+ * of the sprite table with VDC_ATTR_PAINTED whose pattern has VDC_PAINTED shows the picture of that number, in its
+ * own colors: each goes by one of the game's palette, and as far as that is from what it usually is (the screen
+ * fades, he flashes, turns to stone), so far is its own. A sprite of the game's with VDC_ATTR_RECOLORED has the
+ * game's colors replaced in the same way. The console has no use for either bit. */
+enum { VDC_ATTR_PAINTED = 0x40, VDC_ATTR_RECOLORED = 0x20, VDC_PAINTED = 0x8000 };
+typedef struct VdcPainting {
+    uint8_t w, h;
+    bool plain;             /* its colors are those of its sprite's palette, like any sprite's */
+    uint8_t set;            /* else which of the colors below are its own */
+    bool light;             /* it is added to what is behind it */
+    const uint8_t *pixels;  /* a byte each, 0: nothing there */
+} VdcPainting;
+typedef struct VdcPaintColors {
+    uint32_t own[16];       /* the pictures' colors */
+    uint8_t like[16];       /* the game's color each goes by */
+} VdcPaintColors;
+enum { VDC_PAINT_SETS = 32 };                                /* (a power of two) */
+typedef struct VdcPaint {
+    const VdcPainting *list;
+    int n;
+    VdcPaintColors set[VDC_PAINT_SETS];
+    uint32_t usual[16];     /* the game's palette as it usually is */
+    uint32_t recolored[16]; /* and what its colors are then in a sprite with VDC_ATTR_RECOLORED */
+    bool known;             /* the last two are, and `like` */
+} VdcPaint;
+/* NULL: none. What it points to must stay valid. */
+void vdc_set_paint(const VdcPaint *paint);
+/* A shadow of such a picture, behind all sprites: made while the game builds its sprite table, shown with it. y, x
+ * and attr as in the table; dim: 1, nearly as bright as himself, to VDC_DIMMEST. */
+enum { VDC_SHADES = 12, VDC_DIMMEST = 7 };
+void vdc_shade(int y, int x, uint16_t painting, uint16_t attr, int dim);
+void vdc_shades_go_with_states(void);
 
 void vdc_reset(Vdc *d);
 void vdc_write(Vdc *d, uint16_t off, uint8_t val);
@@ -90,45 +157,16 @@ void vdc_line_end(Vdc *d, const Vce *vce, int line);
  * - vdc_row_scroll: the background X scroll (BXR) each displayed row of the last frame was
  *   drawn with; raster splits give bands of rows their own scroll (rondo_headless
  *   --row-scroll).
- * - vdc_row_bg_blank: rows of the last frame whose background showed nothing (colour 0)
- *   across the original 256 pixels; vdc_row_bg_edge: rows of a widened picture whose
- *   background showed something at its left edge (first 4 pixels).
- * - vdc_set_row_clip: per displayed row, where its background is cut off beyond the
- *   original 256 pixels, as beyond a room's walls (sprites or black there): VDC_CLIP_BOTH
- *   both sides, VDC_CLIP_RIGHT the right side only, 0 neither. NULL for none; the array
- *   (PCE_FB_MAX_H bytes) must stay valid while frames are drawn.
  * - vdc_set_sprite_hide: sprites (a bit per sprite table entry) left out of the picture
  *   from now on; 0 = none. They still count toward each line's 16 and sprite 0's
  *   collision, as if drawn: only their pixels are not put in the picture. */
-enum { VDC_CLIP_BOTH = 1, VDC_CLIP_RIGHT = 2 };
 const uint16_t *vdc_row_scroll(void);
-const uint8_t *vdc_row_bg_blank(void);
-const uint8_t *vdc_row_bg_edge(void);
-void vdc_set_row_clip(const uint8_t *rows);
 void vdc_set_sprite_hide(uint64_t mask);
-/* - vdc_set_sprite_fades: boxes (screen X as the sprite table has it, 0 = the 4:3 picture's
- *   left; Y) in which a sprite behind the background (scenery: not a hero, an enemy or the
- *   HUD, all drawn in front) is drawn, by its middle, only in part, a 4 x 4 ordered dither,
- *   `level` 0 (none of it) to 16 (all): scenery objects the wider picture would show come and
- *   go fade in and out (wide.c). n 0: none. */
-typedef struct { int16_t x0, x1, y0, y1; uint8_t level; } VdcFade;
-#define VDC_FADES 8
-void vdc_set_sprite_fades(const VdcFade *list, int n);
 /* - vdc_set_hide_corner: sprites parked above the screen with at most their last 8 rows in it
  *   (a game parks unused ones there: the save menu's torch flames, peeking into the picture's
  *   top left) left out of the picture, counted as drawn as above. Widescreen's menus: a sliver
  *   in the 4:3 picture's corner stood mid-picture there. */
 void vdc_set_hide_corner(bool on);
-/* - vdc_set_extra_sprites: sprites of the host's own, drawn from the game's sprite graphics in
- *   VRAM with its palettes, behind the game's sprites and outside its sprite count and
- *   collisions (widescreen: a lantern of the game's hung beside a room). x, y: screen
- *   position as a sprite's (the original 256 pixels from x 0); pattern, attr: as in the
- *   sprite table. NULL for none; the list must stay valid while frames are drawn. */
-typedef struct VdcExtraSprite { int16_t x, y; uint16_t pattern, attr; } VdcExtraSprite;
-void vdc_set_extra_sprites(const VdcExtraSprite *list, int n);
-/* - vdc_set_sprite_move: sprites whose pattern is pattern_lo..pattern_hi drawn dx px further
- *   right (widescreen: a boss's health bar at the picture's right edge); hi < lo for none. */
-void vdc_set_sprite_move(int pattern_lo, int pattern_hi, int dx);
 /* Widescreen's shift (host-side, like the above): the widened picture is drawn this many
  * pixels further right (negative: left) of the game's screen, at most fb_wide either way,
  * so at a level's edge all the extra width goes to the side the level goes on. The
@@ -144,64 +182,21 @@ int vdc_fb_shift(void);
  * sprites are drawn beside the 256 pixels meanwhile. NULL for none; the arrays must stay
  * valid while frames are drawn. vdc_row_map_y: the background map's Y (pixels) each
  * displayed line of the last frame was drawn from. */
-#define VDC_SIDE_TILES 12
+#define VDC_SIDE_TILES 37
 #define VDC_SIDE_NONE 0xFFFF
-#define VDC_SIDE_OWN 0x0800   /* an entry with this bit (not a tile bit here) is never flipped */
-#define VDC_SIDE_MAP 0xFFFE   /* the map's own entry there, as it is (not flipped) */
 void vdc_set_side_tiles(const uint16_t *left, const uint16_t *right);
-/* While on (a menu's pages sliding over), the side tiles give way to the map's own entries
- * wherever the picture has not wrapped round the map (columns 0 to the map's width, counted
- * from the scroll without wrapping), and sprites are drawn beside the 256 pixels too: the
- * page coming in and the one going out show across the whole picture. */
-void vdc_set_side_real(bool on);
-/* Side fade (host-side, like the above): the picture beside the original 256 pixels darkens
- * towards its outer edges, to black at them (widescreen's walls repeated beside a room kept
- * 4:3, so they recede rather than stand as part of the room). */
-enum { VDC_SIDE_LEFT = 1, VDC_SIDE_RIGHT = 2 };   /* (the sides, for the two below) */
-/* side tiles: the sides (VDC_SIDE_LEFT | VDC_SIDE_RIGHT) where sprites are drawn after all */
-void vdc_set_side_sprites(int sides);
-void vdc_set_side_fade(int sides);
-/* the sides' background above row y_end (0: off) faded as a band: framebuffer X left of
- * left_x and from right_x on, `width` px wide, dark at the wall, black at the outer edge */
-void vdc_set_side_band(int y_end, int left_x, int right_x, int width);
-/* ... and the right side's brightness on top of it (0..256), flat: scaled evenly, no band */
-void vdc_set_side_band_right(int mul, bool flat);
-/* the picture's first line drawn as its second (a game's raster split a line late: the
- * line above it shows another part of the map) */
-void vdc_set_top_copy(bool on);
+/* While set (a menu's pages, 256 pixels apart, sliding over), the two pages the scroll is between show beside the
+ * original 256 pixels too, with their sprites: the one on the left less and less far out the further it has gone, the
+ * one on the right more and more, so that at both ends of the way neither is beside the other. The rest is `ground`,
+ * the menu's own (as `left`, from when a page stood still). NULL: none is sliding. */
+void vdc_set_side_slide(const uint16_t *ground);
 /* the background moved by dx pixels on top of its scroll, on lines showing map Y map_lo up to
  * map_hi and on lines scrolled to X `at` (-1: none) (a backdrop whose scroll ignores the
  * camera, held still while the picture's shift moves the rest) */
 void vdc_set_bg_dx(int dx, int map_lo, int map_hi, int at);
-/* the side band (vdc_set_side_band) on lines showing map Y map_lo up to map_hi instead of the
- * lines above y_end (map_hi <= map_lo: by y_end) */
-void vdc_set_side_band_map(int map_lo, int map_hi);
-/* Side flip (host-side, like the above): side tiles drawn mirrored left to right, which the
- * hardware cannot do; with the side tiles holding the room's columns in mirrored order, the
- * sides are the room's exact mirror image (widescreen's Room sides). */
-void vdc_set_side_flip(int sides);
-/* Background map writes (host-side, like the above): a flag per word of VRAM below
- * VDC_BAT_WATCH (the map, up to 64 x 64), set when the game writes it (by the data port or
- * DMA), changed or not, until cleared (widescreen: a column or row drawn again shows as one
- * even where it writes what was there). */
-#define VDC_BAT_WATCH 0x1000
-const uint8_t *vdc_bat_written(void);
-void vdc_bat_written_clear(void);
-/* Side VRAM (host-side, like the above): beyond the original 256 pixels on one side (-1 left,
- * 1 right), the background drawn from this copy of VRAM (map and tiles) instead, its map read
- * dx[line], dy[line] pixels on from where the scroll points (a line of the picture each);
- * NULL = off
- * (widescreen: the room left behind through a door, as it was before the next part's
- * graphics were loaded). */
-/* With side VRAM (below) on a side of side tiles: the side drawn as the room it holds was,
- * line by line from the scroll each line is drawn with: past first (left) / last (right),
- * columns of that VRAM's map, its own side tiles kept (left / right, VDC_SIDE_TILES a row,
- * as for vdc_set_side_tiles); short of them, that map's own columns. NULL: off. */
-void vdc_set_side_kept(const uint16_t *left, const uint16_t *right, int first, int last);
-void vdc_set_side_vram(const uint16_t *vram, int side, const int16_t *dx, const int16_t *dy);
-/* Side VRAM only past a wall: the picture X (as the original 256 pixels count it: < 0 on the
- * left, > 256 on the right) the room's wall stands at; 0 = the whole side. */
-void vdc_set_side_vram_wall(int wall);
+/* While set, asked at each word the CPU writes to the first 4096 (the map) of video RAM; true: it isn't written.
+ * NULL: none. */
+void vdc_set_map_hook(bool (*hook)(int cell, uint16_t entry));
 const uint16_t *vdc_row_map_y(void);
 /* Sprite pixels (host-side, like the above): 1 where the last picture shows a sprite's pixel
  * (in front of the background, or over its colour 0), PCE_FB_MAX_W a row (graphic
@@ -213,13 +208,14 @@ const uint32_t *vdc_behind_pixels(void);
 /* Pixel notes (host-side, like the above; smooth scrolling, tools/frontend/subpix.h), kept
  * while vdc_set_pixel_notes is on, for each pixel of the last picture:
  * - vdc_sprite_entries: the sprite table entry (0-63) a shown sprite pixel came from;
- *   VDC_ENTRY_EXTRA a host sprite (vdc_set_extra_sprites), VDC_ENTRY_NONE no sprite.
+ *   VDC_ENTRY_EXTRA a sprite past the table's 64 (vdc_more_sprite), VDC_ENTRY_NONE no sprite.
  *   PCE_FB_MAX_W a row.
  * - vdc_bg_pixels: the background's colour there, sprites or not (the background colour where
  *   it shows nothing, black beyond a widened room's walls), and one column past the picture's
  *   right edge. VDC_BG_PITCH a row. */
 #define VDC_ENTRY_NONE 0xFF
 #define VDC_ENTRY_EXTRA 0xFE
+#define VDC_ENTRY_SHADE 0xFD   /* a shadow (vdc_shade): it stays where it is in the level */
 #define VDC_BG_PITCH (PCE_FB_MAX_W + 1)
 void vdc_set_pixel_notes(bool on);
 const uint8_t *vdc_sprite_entries(void);
@@ -239,12 +235,3 @@ const uint8_t *vdc_sprite_tags_shown(void);
 #define VDC_FILL_W 128
 #define VDC_FILL_FLIP 0x0800   /* a fill entry with this bit is drawn flipped (not a tile bit here) */
 void vdc_set_map_fill(const uint16_t *fill);
-/* the fill over the original 256 pixels too (an arena made walkable: its camera goes where the
- * 4:3 fight never takes it, and the scenery's undrawn columns came into those pixels) */
-void vdc_set_map_fill_all(bool all);
-/* Map patch (host-side, like the above): like the map fill, background map entries drawn
- * instead of the map's own by map position, but anywhere in the picture, the original 256
- * pixels too (widescreen's side recipes: a drainpipe at a room's edge, which the wall laid
- * beside it would stand against, bricked over). The map in VRAM is left as it is. NULL for
- * none. */
-void vdc_set_map_patch(const uint16_t *patch);

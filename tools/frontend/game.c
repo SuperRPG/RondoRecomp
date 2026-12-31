@@ -88,6 +88,27 @@ void game_apply_cheats(Pce *p, const GameCheats *c, GameWatch *w)
     w->last_hearts = ram[RONDO_HEARTS];
 }
 
+bool game_run_tapped(GameWatch *w, uint8_t pad)
+{
+    enum { TAP = 12, AGAIN = 12 };             /* frames: the longest tap, and the longest pause after it */
+    uint8_t way = pad & (PAD_LEFT | PAD_RIGHT);
+    if (way == (PAD_LEFT | PAD_RIGHT)) way = 0;
+    if (way == 0) {
+        if (w->tap_held != 0) w->tap_wait = w->tap_held <= TAP ? AGAIN : 0;
+        else if (w->tap_wait != 0) w->tap_wait--;
+        w->tap_held = 0;
+        w->tap_runs = false;
+    } else if (w->tap_held == 0 || way != w->tap_way) {
+        w->tap_runs = w->tap_wait != 0 && way == w->tap_way;
+        w->tap_way = way;
+        w->tap_held = 1;
+        w->tap_wait = 0;
+    } else if (w->tap_held <= TAP) {
+        w->tap_held++;
+    }
+    return w->tap_runs;
+}
+
 /* SotN: Richter walks at 1.25 and runs at 2.3 pixels a frame. */
 static int run_speed(int walk) { return walk * 46 / 25; }
 
@@ -154,27 +175,4 @@ const char *game_save_progress(Pce *p)
     memcpy(&buf[x + 0x01], &r[0x1F43], 0x14);
     if (bram_write(p, NAME, buf, sizeof buf, 0)) return "Writing the save file failed.";
     return NULL;
-}
-
-/* Maria, thrown by a hit that holds her, lands on a floor marked as a ledge: her two routines for
- * it (bank $6D, $B5F7 and $B601) set her fall speed and play her landing's sound by a JSR, as
- * Richter's do, but the JSR's address is the first routine's own, so it calls itself without end
- * and the game freezes. The sound's routine is the one the BRA after the JSR goes to (Richter's
- * plays it twice, by a JSR and a BRA to it), so the JSR is sent there. Found in the decompilation
- * github.com/jeff-strutb/rondoofblood (MariaHurtHeldLanding). */
-void game_fixes(Pce *p)
-{
-    enum { AT = 0x15F7, LEN = 10 };   /* LDA #2, STA $2E30, JSR $B5F7, BRA sound: 10 bytes, twice */
-    uint8_t *bank = p->page[0x6D];
-    if (!bank) return;
-    for (int k = 0; k < 2; k++) {
-        uint8_t *c = bank + AT + k * LEN;
-        if (c[0] != 0xA9 || c[1] != 0x02 || c[2] != 0x8D || c[3] != 0x30 || c[4] != 0x2E || c[5] != 0x20 || c[6] != 0xF7 ||
-            c[7] != 0xB5 || c[8] != 0x80)
-            continue;
-        int to = 0xA000 + AT + k * LEN + LEN + (int8_t)c[9];
-        c[6] = (uint8_t)to;
-        c[7] = (uint8_t)(to >> 8);
-        p->cpu.page_gen[0x6D]++;
-    }
 }

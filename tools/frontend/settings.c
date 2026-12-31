@@ -96,7 +96,11 @@ void settings_load(Settings *s, const char *path)
         else if (!strcmp(key, "limp_whip")) s->limp_whip = n != 0;
         else if (!strcmp(key, "reduce_slowdown")) s->reduce_slowdown = n != 0;
         else if (!strcmp(key, "sticky_stairs")) s->sticky_stairs = n != 0;
+        else if (!strcmp(key, "symphony_richter")) s->symphony[SY_RICHTER] = n != 0;
+        else if (!strcmp(key, "symphony_maria")) s->symphony[SY_MARIA] = n != 0;
+        else if (!strcmp(key, "symphony_alucard")) s->symphony[SY_ALUCARD] = n != 0;
         else if (!strcmp(key, "run")) s->run = n != 0;
+        else if (!strcmp(key, "run_double_tap")) s->run_double_tap = n != 0;
         else if (!strcmp(key, "discord_status")) s->discord = n != 0;
         else if (!strcmp(key, "disc_en")) snprintf(s->disc_en, sizeof s->disc_en, "%s", val);
         else if (!strcmp(key, "retroachievements")) s->ra_enabled = n != 0;
@@ -116,37 +120,48 @@ void settings_load(Settings *s, const char *path)
     fclose(f);
 }
 
-bool settings_save(const Settings *s, const char *path)
+size_t settings_text(const Settings *s, char *out, size_t n)
 {
-    FILE *f = fopen(path, "w");
-    if (!f) return false;
-    fprintf(f,
+    size_t o = 0;
+#define ADD(...) (o += o < n ? (size_t)snprintf(out + o, n - o, __VA_ARGS__) : 0)
+    ADD(
             "# Rondo Recomp options (also changed from the in-game menu: F1 / Back)\n"
             "fullscreen = %d\nvsync = %d\nsmooth_scroll = %d\nwidescreen_16_9 = %d\nwidescreen_edges = %d\nwidescreen_menus = %d\nwidescreen_room_sides = %d\nwidescreen_open_arenas = %d\nwidescreen_near_spawns = %d\nwidescreen_title_art = %d\naspect = %d\nscaling = %d\nfilter = %d\n"
             "screen_effect = %d\neffect_strength = %d\nsides = %d\n"
             "torch_glow = %d\ncandle_glow = %d\nalcove_glow = %d\nmoon_glow = %d\nshield_shine = %d\nsail_sway = %d\nnight_sky = %d\n"
             "skip_cinematics = %d\nrewind = %d\nvolume = %d\ncustom_music = %d\nsubtitles = %d\nslot = %d\nstart_screen = %d\n"
-            "eight_way = %d\nlimp_whip = %d\nreduce_slowdown = %d\nsticky_stairs = %d\nrun = %d\ndiscord_status = %d\n"
+            "eight_way = %d\nlimp_whip = %d\nreduce_slowdown = %d\nsticky_stairs = %d\nsymphony_richter = %d\nsymphony_maria = %d\nsymphony_alucard = %d\nrun = %d\nrun_double_tap = %d\ndiscord_status = %d\n"
             "cheat_health = %d\ncheat_hearts = %d\ncheat_lives = %d\n"
             "maria_unlocked = %d\nplay_maria = %d\n"
             "language = %d\ndisc_ja = %s\ndisc_en = %s\n",
             s->fullscreen, s->vsync, s->smooth_scroll, s->widescreen, s->wide_edges, s->wide_menus, s->room_sides, s->open_arenas, s->near_spawns, s->title_art, s->aspect, s->scaling, s->filter, s->effect, s->effect_strength, s->sides,
             s->torch_glow, s->candle_glow, s->alcove_glow, s->moon_glow, s->shield_shine, s->sail_sway, s->night_sky,
             s->skip, s->rewind, s->volume, s->custom_music, s->subtitles, s->slot, s->start_screen,
-            s->eight_way, s->limp_whip, s->reduce_slowdown, s->sticky_stairs, s->run, s->discord,
+            s->eight_way, s->limp_whip, s->reduce_slowdown, s->sticky_stairs, s->symphony[SY_RICHTER], s->symphony[SY_MARIA], s->symphony[SY_ALUCARD], s->run, s->run_double_tap, s->discord,
             s->cheat_health, s->cheat_hearts, s->cheat_lives,
             s->maria_unlocked, s->play_maria,
             s->language, s->disc_ja, s->disc_en);
-    fprintf(f, "# RetroAchievements: the account and its login token (not the password; Log out removes it)\n"
+    ADD("# RetroAchievements: the account and its login token (not the password; Log out removes it)\n"
                "retroachievements = %d\nra_hardcore = %d\nra_user = %s\nra_token = %s\n",
             s->ra_enabled, s->ra_hardcore, s->ra_user, s->ra_token);
-    fprintf(f, "# updates: ask GitHub for a newer release at launch (the start screen's Updates page)\n"
+    ADD("# updates: ask GitHub for a newer release at launch (the start screen's Updates page)\n"
                "check_updates = %d\n",
             s->check_updates);
-    fprintf(f, "# controls: controller buttons (SDL gamepad button numbers; 100 LT, 101 RT, -1 none) and keys\n"
+    ADD("# controls: controller buttons (SDL gamepad button numbers; 100 LT, 101 RT, -1 none) and keys\n"
                "# (SDL scancodes; 0 none), changed from the Controls page\n");
     for (int a = 0; a < ACT_COUNT; a++)
-        fprintf(f, "bind_pad_%s = %d\nbind_key_%s = %d\n", bind_action(a)->key, s->bind_pad[a], bind_action(a)->key,
+        ADD("bind_pad_%s = %d\nbind_key_%s = %d\n", bind_action(a)->key, s->bind_pad[a], bind_action(a)->key,
                 s->bind_key[a]);
-    return fclose(f) == 0;
+#undef ADD
+    return o < n ? o : n ? n - 1 : 0;
+}
+
+bool settings_save(const Settings *s, const char *path)
+{
+    static char text[SETTINGS_TEXT];
+    size_t n = settings_text(s, text, sizeof text);
+    FILE *f = fopen(path, "w");
+    if (!f) return false;
+    bool ok = fwrite(text, 1, n, f) == n;
+    return fclose(f) == 0 && ok;
 }

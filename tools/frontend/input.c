@@ -1,5 +1,6 @@
 /* See input.h. */
 #include "input.h"
+#include "log.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -191,7 +192,9 @@ void input_device_event(Input *in, const SDL_Event *ev)
         if (SDL_GetGamepadFromID(ev->gdevice.which)) return;
         for (int i = 0; i < 8; i++)
             if (!in->pads[i]) { in->pads[i] = SDL_OpenGamepad(ev->gdevice.which); break; }
+        log_gamepad(ev->gdevice.which, true);
     } else if (ev->type == SDL_EVENT_GAMEPAD_REMOVED) {
+        log_gamepad(ev->gdevice.which, false);
         bool any = false;
         for (int i = 0; i < 8; i++) {
             if (in->pads[i] && SDL_GetGamepadID(in->pads[i]) == ev->gdevice.which) {

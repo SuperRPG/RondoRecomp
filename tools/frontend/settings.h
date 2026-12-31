@@ -2,8 +2,10 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 
 #include "binds.h"
+#include "symphony_heroes.h"
 
 enum { ASPECT_4_3, ASPECT_SQUARE, ASPECT_STRETCH, ASPECT_COUNT };
 enum { FILTER_SHARP, FILTER_NEAREST, FILTER_SMOOTH, FILTER_COUNT };
@@ -19,7 +21,7 @@ typedef struct Settings {
     bool fullscreen;
     bool vsync;            /* show each frame on the screen's refresh (no tearing) */
     bool smooth_scroll;    /* the scenery scrolled by fractions of a pixel (subpix.h; off by default) */
-    bool widescreen;       /* 16:9: show more of the level on wide screens (wide.h; off by default) */
+    bool widescreen;       /* show more of the level on wide screens (widescreen.h; with the original code wide.h, up to 16:9; off by default) */
     bool wide_edges;       /* widescreen at a level's end: the picture moves over instead of
                             * showing black past its wall (wide.h; on by default) */
     bool wide_menus;       /* widescreen on the title and file menus too (wide.h; on by default) */
@@ -53,7 +55,9 @@ typedef struct Settings {
     bool limp_whip;        /* Richter's whip hangs while Attack is held (moves.h) */
     bool reduce_slowdown;  /* extra CPU time so busy scenes do not slow down (pce.h; off by default) */
     bool sticky_stairs;    /* jumps land on stairs without Up held (moves.h; off by default) */
+    bool symphony[SY_HEROES];      /* the heroes of Symphony of the Night, from the player's disc of it (symphony.h) */
     bool run;              /* the Run control (hold LB) runs, as in Symphony of the Night (game.h) */
+    bool run_double_tap;   /* so does left or right tapped and then held (off by default) */
     bool discord;          /* the Discord app on this computer shows the stage on the player's profile (discord.h) */
     int slot;              /* save-state slot 1-9 */
     /* cheats */
@@ -79,4 +83,7 @@ typedef struct Settings {
 
 void settings_default(Settings *s);
 void settings_load(Settings *s, const char *path);
+/* what settings.ini says for them; its length */
+#define SETTINGS_TEXT 16384
+size_t settings_text(const Settings *s, char *out, size_t n);
 bool settings_save(const Settings *s, const char *path);

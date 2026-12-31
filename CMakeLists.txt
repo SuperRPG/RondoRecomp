@@ -11,8 +11,7 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
   add_compile_options(-Wall -Wextra -Wno-unused-parameter)
 endif()
 
-# Save sync's engine (third_party/recomp_saves) is C++17: the developer build of the game needs a
-# C++ compiler (the players' Setup uses zig c++); without one, rondo is not built here
+# Save sync's engine (third_party/recomp_saves) is C++17: the game needs a C++ compiler; without one, rondo is not built
 include(CheckLanguage)
 check_language(CXX)
 if(CMAKE_CXX_COMPILER)
@@ -40,7 +39,7 @@ add_library(pce STATIC
   runtime/pce/bram.c
   runtime/pce/sound.c
   runtime/pce/state.c
-  runtime/recomp/dispatch.c
+  runtime/util/coroutine.c
   runtime/util/png.c)
 target_include_directories(pce PUBLIC runtime)
 target_link_libraries(pce PUBLIC hucpu lzmacore)
@@ -54,29 +53,24 @@ set(MUSIC_SOURCES tools/frontend/music.c tools/frontend/music_codecs.c)
 set(MUSIC_INCLUDES third_party/stb_vorbis third_party/dr_libs)
 set_source_files_properties(tools/frontend/music_codecs.c PROPERTIES COMPILE_OPTIONS "-w")
 
-add_executable(rondo_headless tools/headless/main.c runtime/recomp/recomp_none.c tools/frontend/game.c tools/frontend/pausemenu.c tools/frontend/prompt.c
-  tools/frontend/moves.c tools/frontend/secret.c tools/frontend/torchglow.c tools/frontend/wide.c tools/frontend/titleart.c tools/frontend/subpix.c ${MUSIC_SOURCES})
+add_executable(rondo_headless tools/headless/main.c tools/headless/replay.c tools/frontend/game.c tools/frontend/pausemenu.c tools/frontend/prompt.c
+  tools/frontend/moves.c tools/frontend/secret.c tools/frontend/torchglow.c tools/frontend/wide.c tools/frontend/wide_undo.c tools/frontend/pictures.c tools/frontend/titleart.c tools/frontend/subpix.c ${MUSIC_SOURCES})
 target_include_directories(rondo_headless PRIVATE ${MUSIC_INCLUDES})
 target_link_libraries(rondo_headless PRIVATE pce)
 
-# Code generator (developer front end; Setup links the same generator)
-add_library(recompgen STATIC tools/recomp/gen.c)
-target_link_libraries(recompgen PUBLIC pce)
-add_executable(rondo_gen tools/recomp/gen_main.c runtime/recomp/recomp_none.c)
-target_link_libraries(rondo_gen PRIVATE recompgen)
-
-# Developer builds with generated code: -DRONDO_GEN_DIR=<rondo_gen --out directory>
-set(RONDO_GEN_DIR "" CACHE PATH "directory with generated regions (rondo_gen --out)")
-if(RONDO_GEN_DIR AND EXISTS "${RONDO_GEN_DIR}/table.c")
-  file(GLOB RONDO_GEN_SOURCES "${RONDO_GEN_DIR}/*.c")
-  add_library(rondogen STATIC ${RONDO_GEN_SOURCES})
-  target_include_directories(rondogen PUBLIC runtime "${RONDO_GEN_DIR}")
-  target_compile_options(rondogen PRIVATE -O1 -w)
-  add_executable(rondo_headless_rc tools/headless/main.c tools/frontend/game.c tools/frontend/pausemenu.c tools/frontend/prompt.c tools/frontend/moves.c
-    tools/frontend/secret.c tools/frontend/torchglow.c tools/frontend/wide.c tools/frontend/titleart.c tools/frontend/subpix.c ${MUSIC_SOURCES})
-  target_include_directories(rondo_headless_rc PRIVATE ${MUSIC_INCLUDES})
-  target_link_libraries(rondo_headless_rc PRIVATE pce rondogen)
-endif()
+# The decompiled game (decomp/), and the port's way to a wide picture of it
+file(GLOB_RECURSE RONDO_DECOMP_SOURCES CONFIGURE_DEPENDS decomp/src/*.c)
+add_library(decomp STATIC decomp/port/bindings.c ${RONDO_DECOMP_SOURCES} tools/frontend/changes.c tools/frontend/level.c tools/frontend/widescreen.c
+  tools/frontend/symphony.c tools/frontend/symphony_moves.c tools/frontend/symphony_richter.c tools/frontend/symphony_maria.c tools/frontend/symphony_alucard.c
+  tools/frontend/symphony_page.c tools/frontend/symphony_voice.c tools/frontend/symphony_disc.c)
+target_include_directories(decomp PUBLIC runtime decomp/include decomp/port)
+target_compile_options(decomp PRIVATE -O2 -w)
+# (port.c is told of the game's functions, for their time)
+set(RONDO_GAME_SOURCES ${RONDO_DECOMP_SOURCES})
+list(FILTER RONDO_GAME_SOURCES EXCLUDE REGEX "decomp/src/(port|runtime)\\.c$")
+set_source_files_properties(${RONDO_GAME_SOURCES} PROPERTIES COMPILE_OPTIONS "-finstrument-functions$<$<C_COMPILER_ID:GNU>:;-fno-ipa-icf>")
+target_link_libraries(decomp PUBLIC pce)
+target_link_libraries(rondo_headless PRIVATE decomp)
 
 # Windowed frontend (optional, needs SDL3)
 # also look next to the compiler (e.g. an MSYS2 prefix)
@@ -95,11 +89,11 @@ if(SDL3_INCLUDE_DIR AND SDL3_LIBRARY)
 
   get_filename_component(SDL3_LIBDIR "${SDL3_LIBRARY}" DIRECTORY)
   if(WIN32)
-    set(SDL3_SDK_LIB "${SDL3_LIBDIR}/libSDL3.dll.a")
+    set(SDL3_FILE "${SDL3_LIBDIR}/libSDL3.dll.a")
   elseif(APPLE)
-    set(SDL3_SDK_LIB "${SDL3_LIBDIR}/libSDL3.0.dylib")
+    set(SDL3_FILE "${SDL3_LIBDIR}/libSDL3.0.dylib")
   else()
-    set(SDL3_SDK_LIB "${SDL3_LIBDIR}/libSDL3.so.0")
+    set(SDL3_FILE "${SDL3_LIBDIR}/libSDL3.so.0")
   endif()
 
   if(CMAKE_CXX_COMPILER)
@@ -115,16 +109,22 @@ if(SDL3_INCLUDE_DIR AND SDL3_LIBRARY)
     endif()
 
     add_executable(rondo WIN32 tools/frontend/main.c tools/frontend/locate.c tools/frontend/game.c tools/frontend/pausemenu.c tools/frontend/prompt.c tools/frontend/moves.c
-      tools/frontend/secret.c tools/frontend/torchglow.c tools/frontend/wide.c tools/frontend/titleart.c tools/frontend/subpix.c tools/frontend/input.c tools/frontend/binds.c tools/frontend/menu.c tools/frontend/settings.c tools/frontend/video.c tools/frontend/theme.c tools/frontend/ui_fonts.c
+      tools/frontend/secret.c tools/frontend/torchglow.c tools/frontend/wide.c tools/frontend/wide_undo.c tools/frontend/pictures.c tools/frontend/titleart.c tools/frontend/subpix.c tools/frontend/input.c tools/frontend/binds.c tools/frontend/menu.c tools/frontend/settings.c tools/frontend/video.c tools/frontend/theme.c tools/frontend/ui_fonts.c
       tools/frontend/http.c tools/frontend/achievements.c tools/frontend/update.c tools/frontend/child.c
-      tools/frontend/showcase.c tools/frontend/discord.c tools/frontend/subtitles.c tools/frontend/subdraw.c ${MUSIC_SOURCES} runtime/recomp/recomp_none.c)
-    target_include_directories(rondo PRIVATE ${SDL3_INCLUDE_DIR} tools/recomp ${MUSIC_INCLUDES})
-    target_link_libraries(rondo PRIVATE pce rcheevos recomp_saves ${SDL3_LIBRARY})
+      tools/frontend/showcase.c tools/frontend/discord.c tools/frontend/subtitles.c tools/frontend/subdraw.c tools/frontend/log.c ${MUSIC_SOURCES})
+    target_include_directories(rondo PRIVATE ${SDL3_INCLUDE_DIR} tools/headless ${MUSIC_INCLUDES})
+    target_link_libraries(rondo PRIVATE decomp pce rcheevos recomp_saves ${SDL3_LIBRARY} ${CMAKE_DL_LIBS})
+    # the commit, for the log
+    add_custom_target(build_info COMMAND ${CMAKE_COMMAND} -DSOURCE=${CMAKE_SOURCE_DIR} -DOUT=${CMAKE_BINARY_DIR}/gen/build_info.h
+      -P ${CMAKE_SOURCE_DIR}/tools/build_info.cmake BYPRODUCTS ${CMAKE_BINARY_DIR}/gen/build_info.h)
+    add_dependencies(rondo build_info)
+    target_include_directories(rondo PRIVATE ${CMAKE_BINARY_DIR}/gen)
     if(WIN32)
       target_link_libraries(rondo PRIVATE winhttp)
-      # copy SDL3.dll and its non-system dependency (and the C++ library's) so rondo.exe runs
+      # the C++ library in it; SDL3.dll and its non-system dependency next to it, so rondo.exe runs
       # outside the toolchain shell
-      foreach(_dll SDL3.dll libiconv-2.dll libstdc++-6.dll libgcc_s_seh-1.dll libwinpthread-1.dll)
+      target_link_options(rondo PRIVATE -static)
+      foreach(_dll SDL3.dll libiconv-2.dll)
         find_file(_dll_path_${_dll} ${_dll} HINTS "${SDL3_LIBDIR}/../bin" NO_DEFAULT_PATH)
         if(_dll_path_${_dll})
           add_custom_command(TARGET rondo POST_BUILD
@@ -135,20 +135,21 @@ if(SDL3_INCLUDE_DIR AND SDL3_LIBRARY)
       # macOS: as on Linux, libSDL3.0.dylib next to the programs (@executable_path; in the app,
       # Contents/Frameworks too: tools/mac/build.sh)
       add_custom_command(TARGET rondo POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${SDL3_SDK_LIB}" "$<TARGET_FILE_DIR:rondo>")
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${SDL3_FILE}" "$<TARGET_FILE_DIR:rondo>")
       set_target_properties(rondo PROPERTIES BUILD_WITH_INSTALL_RPATH ON INSTALL_RPATH "@executable_path")
     else()
       # Linux: the programs find libSDL3.so.0 next to themselves ($ORIGIN), as in the release
       # folder, so it is copied there (the file itself, not the symlink)
       add_custom_command(TARGET rondo POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${SDL3_SDK_LIB}" "$<TARGET_FILE_DIR:rondo>")
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${SDL3_FILE}" "$<TARGET_FILE_DIR:rondo>")
       set_target_properties(rondo PROPERTIES BUILD_WITH_INSTALL_RPATH ON INSTALL_RPATH "$ORIGIN")
+      target_link_options(rondo PRIVATE -static-libgcc -static-libstdc++)
     endif()
   else()
-    message(STATUS "No C++ compiler: the developer build of the game (rondo) is not built; Setup and its SDK are")
+    message(STATUS "No C++ compiler: the game (rondo) is not built")
   endif()
 
-  # Setup: imports the player's disc image and builds rondo.exe with zig cc
+  # Setup: imports the player's disc image
   find_library(ZLIB_STATIC NAMES libz.a z HINTS "${_cc_prefix}/lib")
   if(ZLIB_STATIC)
     # Virtual Console releases (tools/setup/vc.c) and .7z archives: the LZMA SDK's 7z decoder
@@ -161,20 +162,19 @@ if(SDL3_INCLUDE_DIR AND SDL3_LIBRARY)
     target_link_libraries(lzmadec PUBLIC lzmacore)
     if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
       target_compile_options(lzmadec PRIVATE -w)
-      set_source_files_properties(tools/setup/vorbis.c PROPERTIES COMPILE_OPTIONS "-w")
     endif()
     # updates (tools/setup/install.c): GitHub's releases, downloaded as the game's own requests are
     set(SETUP_SOURCES tools/setup/main.c tools/setup/zip.c tools/setup/install.c tools/setup/chd.c tools/setup/portable.c
-      tools/setup/vc.c tools/setup/vc_crypto.c tools/setup/sevenzip.c tools/setup/vorbis.c
-      tools/frontend/http.c tools/frontend/update.c tools/frontend/child.c runtime/recomp/recomp_none.c)
+      tools/setup/vc.c tools/setup/vc_crypto.c tools/setup/sevenzip.c tools/setup/tracks.c tools/frontend/music_codecs.c
+      tools/frontend/http.c tools/frontend/update.c tools/frontend/child.c)
     add_executable(rondo_setup ${SETUP_SOURCES})
-    target_include_directories(rondo_setup PRIVATE runtime ${SDL3_INCLUDE_DIR} third_party/stb_vorbis)
-    target_link_libraries(rondo_setup PRIVATE recompgen lzmadec ${SDL3_LIBRARY} ${ZLIB_STATIC})
+    target_include_directories(rondo_setup PRIVATE runtime ${SDL3_INCLUDE_DIR} ${MUSIC_INCLUDES})
+    target_link_libraries(rondo_setup PRIVATE pce lzmadec ${SDL3_LIBRARY} ${ZLIB_STATIC})
     # the same Setup with a window (what players double-click)
     add_executable(rondo_setup_gui WIN32 tools/setup/gui.c ${SETUP_SOURCES})
     target_compile_definitions(rondo_setup_gui PRIVATE SETUP_GUI=1)
-    target_include_directories(rondo_setup_gui PRIVATE runtime ${SDL3_INCLUDE_DIR} third_party/stb_vorbis)
-    target_link_libraries(rondo_setup_gui PRIVATE recompgen lzmadec ${SDL3_LIBRARY} ${ZLIB_STATIC})
+    target_include_directories(rondo_setup_gui PRIVATE runtime ${SDL3_INCLUDE_DIR} ${MUSIC_INCLUDES})
+    target_link_libraries(rondo_setup_gui PRIVATE pce lzmadec ${SDL3_LIBRARY} ${ZLIB_STATIC})
     if(NOT WIN32)
       target_link_libraries(rondo_setup PRIVATE m)
       target_link_libraries(rondo_setup_gui PRIVATE m)
@@ -193,13 +193,6 @@ if(SDL3_INCLUDE_DIR AND SDL3_LIBRARY)
   else()
     message(STATUS "zlib not found: rondo_setup is not built")
   endif()
-
-  # SDK that Setup compiles from: build/sdk
-  add_custom_target(sdk ALL
-    COMMAND ${CMAKE_COMMAND} -DSRC=${CMAKE_SOURCE_DIR} -DOUT=${CMAKE_BINARY_DIR}/sdk
-            -DSDL_INC=${SDL3_INCLUDE_DIR} -DSDL_LIB=${SDL3_SDK_LIB}
-            -DSDL_BIN=${SDL3_LIBDIR}/../bin -P ${CMAKE_SOURCE_DIR}/tools/make_sdk.cmake
-    COMMENT "Assembling the Setup SDK")
 else()
   message(STATUS "SDL3 not found: the windowed frontend (rondo) and Setup are not built")
 endif()
@@ -214,7 +207,7 @@ enable_testing()
 # 73/C3/F3: self-overwriting wraparound block transfers, see docs/runtime.md
 add_test(NAME huc6280_sst COMMAND sst_huc6280 ${SST_DIR} -v 0 --known 73,c3,f3)
 
-add_executable(sound_test tests/sound_test.c runtime/recomp/recomp_none.c)
+add_executable(sound_test tests/sound_test.c)
 target_link_libraries(sound_test PRIVATE pce)
 add_test(NAME sound COMMAND sound_test)
 
@@ -223,7 +216,7 @@ target_include_directories(cheat_test PRIVATE tools/frontend)
 target_link_libraries(cheat_test PRIVATE pce)
 add_test(NAME cheats COMMAND cheat_test)
 
-add_executable(subtitle_test tests/subtitle_test.c tools/frontend/subtitles.c runtime/recomp/recomp_none.c)
+add_executable(subtitle_test tests/subtitle_test.c tools/frontend/subtitles.c)
 target_include_directories(subtitle_test PRIVATE tools/frontend)
 target_link_libraries(subtitle_test PRIVATE pce)
 add_test(NAME subtitles COMMAND subtitle_test)
@@ -233,6 +226,6 @@ add_executable(chd_test tests/chd_test.c)
 target_link_libraries(chd_test PRIVATE pce)
 
 # needs the disc: build/state_test <game.cue>
-add_executable(state_test tests/state_test.c runtime/recomp/recomp_none.c)
+add_executable(state_test tests/state_test.c)
 target_include_directories(state_test PRIVATE tools)
-target_link_libraries(state_test PRIVATE pce)
+target_link_libraries(state_test PRIVATE decomp)

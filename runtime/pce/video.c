@@ -12,11 +12,9 @@ enum {
     R_DESR = 0x11, R_LENR = 0x12, R_DVSSR = 0x13,
 };
 
-/* Background map cells written since the last vdc_bat_written_clear (host-side; see
- * video.h), whether or not the value changed */
-static uint8_t bat_written[VDC_BAT_WATCH];
-const uint8_t *vdc_bat_written(void) { return bat_written; }
-void vdc_bat_written_clear(void) { memset(bat_written, 0, sizeof bat_written); }
+enum { MAP_WORDS = 0x1000 };        /* the most video RAM the background map takes */
+static bool (*map_hook)(int cell, uint16_t entry);
+void vdc_set_map_hook(bool (*hook)(int cell, uint16_t entry)) { map_hook = hook; }
 
 /* ---- VCE ----------------------------------------------------------------- */
 
@@ -195,7 +193,6 @@ static void vram_dma(Vdc *d)
     uint32_t len = (uint32_t)d->reg[R_LENR] + 1;
     for (uint32_t i = 0; i < len; i++) {
         if (dst < 0x8000) d->vram[dst] = d->vram[src & 0x7FFF];
-        if (dst < VDC_BAT_WATCH) bat_written[dst] = 1;
         src = (uint16_t)(src + sinc);
         dst = (uint16_t)(dst + dinc);
     }
@@ -238,8 +235,8 @@ void vdc_write(Vdc *d, uint16_t off, uint8_t val)
             d->read_latch = d->vram[d->reg[R_MARR] & 0x7FFF];
             break;
         case R_VWR:
-            if (d->reg[R_MAWR] < 0x8000) d->vram[d->reg[R_MAWR]] = d->reg[R_VWR];
-            if (d->reg[R_MAWR] < VDC_BAT_WATCH) bat_written[d->reg[R_MAWR]] = 1;
+            if (d->reg[R_MAWR] < 0x8000 && !(map_hook && d->reg[R_MAWR] < MAP_WORDS && map_hook(d->reg[R_MAWR], d->reg[R_VWR])))
+                d->vram[d->reg[R_MAWR]] = d->reg[R_VWR];
             d->reg[R_MAWR] = (uint16_t)(d->reg[R_MAWR] + vram_inc(d));
             break;
         case R_BYR:
@@ -310,18 +307,9 @@ const uint32_t *vdc_bg_pixels(void) { return bg_under; }
 uint8_t *vdc_sprite_tags_building(void) { return tags_build; }
 const uint8_t *vdc_sprite_tags_shown(void) { return tags_shown; }
 const uint32_t *vdc_behind_pixels(void) { return behind_px; }
-static bool side_real;
-void vdc_set_side_real(bool on) { side_real = on; }
-static int side_sprites;   /* VDC_SIDE_LEFT | VDC_SIDE_RIGHT: sprites drawn there after all */
-void vdc_set_side_sprites(int sides) { side_sprites = sides; }
-static int side_fade;   /* VDC_SIDE_LEFT | VDC_SIDE_RIGHT */
-void vdc_set_side_fade(int sides) { side_fade = sides; }
-static int band_y = 0, band_l = -1, band_r = 1 << 20, band_w = 1;
-static int band_r_mul = 256;      /* the right side's brightness on top (0..256) */
-static bool band_r_flat;          /* the right side scaled flat, not as a band */
-void vdc_set_side_band_right(int mul, bool flat) { band_r_mul = mul; band_r_flat = flat; }
-static bool top_copy;
-void vdc_set_top_copy(bool on) { top_copy = on; }
+static const uint16_t *slide_ground;
+static int slide_from, slide_to;    /* how far out this line shows the two pages (screen X) */
+void vdc_set_side_slide(const uint16_t *ground) { slide_ground = ground; }
 static int bg_dx, bg_dx_lo, bg_dx_hi, bg_dx_at = -1;
 void vdc_set_bg_dx(int dx, int map_lo, int map_hi, int at)
 {
@@ -330,46 +318,43 @@ void vdc_set_bg_dx(int dx, int map_lo, int map_hi, int at)
     bg_dx_hi = map_hi;
     bg_dx_at = at;
 }
-static int band_mlo, band_mhi;   /* (vdc_set_side_band_map) */
-void vdc_set_side_band_map(int map_lo, int map_hi) { band_mlo = map_lo; band_mhi = map_hi; }
-void vdc_set_side_band(int y_end, int left_x, int right_x, int width)
-{
-    band_y = y_end;
-    band_l = left_x;
-    band_r = right_x;
-    band_w = width > 0 ? width : 1;
-}
-static int side_flip;
-void vdc_set_side_flip(int sides) { side_flip = sides; }
 static const uint16_t *map_fill;
-static bool map_fill_all;
 void vdc_set_map_fill(const uint16_t *fill) { map_fill = fill; }
-void vdc_set_map_fill_all(bool all) { map_fill_all = all; }
-static const uint16_t *map_patch;
-void vdc_set_map_patch(const uint16_t *patch) { map_patch = patch; }
-static const uint16_t *side_vram;
-static int side_vram_side;   /* -1 left, 1 right, 2 both */
-static const int16_t *side_vram_dx, *side_vram_dy;
-/* (a jump in a line's scroll from the frame before, seen as the line is drawn: the host
- * follows it in dx/dy from the next frame on, this one is drawn with it here) */
-static int side_vram_jx, side_vram_jy;
-static const uint16_t *kept_left, *kept_right;
-static int kept_first, kept_last;
-void vdc_set_side_kept(const uint16_t *left, const uint16_t *right, int first, int last)
+
+static struct More { int16_t y, x; uint16_t pattern, attr; } more_built[VDC_MORE_SPRITES], more_shown[VDC_MORE_SPRITES];
+static int n_more_built, n_more_shown;
+void vdc_more_sprite(int y, int x, uint16_t pattern, uint16_t attr)
 {
-    kept_left = left;
-    kept_right = right;
-    kept_first = first;
-    kept_last = last;
+    if (n_more_built < VDC_MORE_SPRITES) more_built[n_more_built++] = (struct More){(int16_t)y, (int16_t)x, pattern, attr};
 }
-static int side_vram_wall;   /* 0: the whole side; else picture X (as x0 + x) the wall stands at */
-void vdc_set_side_vram_wall(int wall) { side_vram_wall = wall; }
-void vdc_set_side_vram(const uint16_t *vram, int side, const int16_t *dx, const int16_t *dy)
+
+static const VdcPaint *paint;
+void vdc_set_paint(const VdcPaint *p) { paint = p; }
+static struct Shade { int16_t y, x; uint16_t painting, attr; int16_t dim; } shades_built[VDC_SHADES], shades_shown[VDC_SHADES];
+static int n_shades_built, n_shades_shown;
+void vdc_shade(int y, int x, uint16_t painting, uint16_t attr, int dim)
 {
-    side_vram = vram;
-    side_vram_side = side;
-    side_vram_dx = dx;
-    side_vram_dy = dy;
+    if (n_shades_built < VDC_SHADES)
+        shades_built[n_shades_built++] = (struct Shade){(int16_t)y, (int16_t)x, painting, attr, (int16_t)(dim < 1 ? 1 : dim > VDC_DIMMEST ? VDC_DIMMEST : dim)};
+}
+
+void pce_add_state_extra(void *bytes, size_t size);     /* (state.h, whose pce.h has names of here for others) */
+void vdc_sprites_go_with_states(void)
+{
+    pce_add_state_extra(more_built, sizeof more_built);
+    pce_add_state_extra(more_shown, sizeof more_shown);
+    pce_add_state_extra(&n_more_built, sizeof n_more_built);
+    pce_add_state_extra(&n_more_shown, sizeof n_more_shown);
+    pce_add_state_extra(tags_build, sizeof tags_build);
+    pce_add_state_extra(tags_sent, sizeof tags_sent);
+    pce_add_state_extra(tags_shown, sizeof tags_shown);
+}
+void vdc_shades_go_with_states(void)
+{
+    pce_add_state_extra(shades_built, sizeof shades_built);
+    pce_add_state_extra(shades_shown, sizeof shades_shown);
+    pce_add_state_extra(&n_shades_built, sizeof n_shades_built);
+    pce_add_state_extra(&n_shades_shown, sizeof n_shades_shown);
 }
 
 /* ---- timing ---------------------------------------------------------------- */
@@ -411,6 +396,12 @@ void vdc_vblank(Vdc *d)
     if (d->satb_pending || (dcr & 0x10)) {
         uint16_t src = d->reg[R_DVSSR];
         for (int i = 0; i < 256; i++) d->satb[i] = d->vram[(src + i) & 0x7FFF];
+        memcpy(more_shown, more_built, (size_t)n_more_built * sizeof *more_built);
+        n_more_shown = n_more_built;
+        n_more_built = 0;
+        memcpy(shades_shown, shades_built, sizeof shades_shown);
+        n_shades_shown = n_shades_built;
+        n_shades_built = 0;
         memcpy(tags_sent, tags_build, sizeof tags_sent);   /* (the host's tags go with it) */
         d->satb_pending = false;
         raise(d, VDC_ST_DS, (dcr & 0x01) != 0);
@@ -421,35 +412,29 @@ void vdc_vblank(Vdc *d)
 /* ---- rendering ------------------------------------------------------------- */
 
 static uint16_t row_scroll[PCE_FB_MAX_H];
-static uint8_t row_bg_blank[PCE_FB_MAX_H], row_bg_edge[PCE_FB_MAX_H];
-static const uint8_t *row_clip;
 const uint16_t *vdc_row_scroll(void) { return row_scroll; }
-const uint8_t *vdc_row_bg_blank(void) { return row_bg_blank; }
-const uint8_t *vdc_row_bg_edge(void) { return row_bg_edge; }
-void vdc_set_row_clip(const uint8_t *rows) { row_clip = rows; }
 static uint64_t sprite_hide;
 void vdc_set_sprite_hide(uint64_t mask) { sprite_hide = mask; }
-static VdcFade sprite_fade[VDC_FADES];
-static int n_sprite_fade;
-void vdc_set_sprite_fades(const VdcFade *list, int n)
-{
-    n_sprite_fade = n < 0 ? 0 : n > VDC_FADES ? VDC_FADES : n;
-    if (n_sprite_fade) memcpy(sprite_fade, list, (size_t)n_sprite_fade * sizeof *list);
-}
-static const uint8_t FADE_DITHER[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
-static const VdcExtraSprite *extra_spr;
-#define EXTRA_PX 0x4000   /* (a pixel of an extra sprite: kept beside the 256 pixels with side tiles) */
-static int n_extra;
-void vdc_set_extra_sprites(const VdcExtraSprite *list, int n) { extra_spr = list; n_extra = list ? n : 0; }
+#define OUTSIDE_PX 0x2000 /* (of a sprite marked VDC_ATTR_OUTSIDE) */
 static bool hide_corner;
 void vdc_set_hide_corner(bool on) { hide_corner = on; }
-static int move_lo, move_hi = -1, move_dx;
-void vdc_set_sprite_move(int pattern_lo, int pattern_hi, int dx)
+static bool walls_hide;
+void vdc_set_walls_hide(bool on) { walls_hide = on; }
+static bool walls_mirror;
+void vdc_set_walls_mirror(bool on) { walls_mirror = on; }
+static struct { int x0, x1, y0, y1, n; } once;
+void vdc_set_mirror_without(int x0, int x1, int y0, int y1, int n)
 {
-    move_lo = pattern_lo;
-    move_hi = pattern_hi;
-    move_dx = dx;
+    once.x0 = x0;
+    once.x1 = x1;
+    once.y0 = y0;
+    once.y1 = y1;
+    once.n = n;
 }
+enum { MIRROR_FROM = 210, MIRROR_FADE = 224 };   /* its brightness at the wall (of 256), and pixels to black at most */
+static VdcSideSource side_source;
+void vdc_set_side_source(VdcSideSource source) { side_source = source; }
+static VdcSideLine line_sides;       /* this line's */
 
 /* x0: screen x of out[0] (negative in widescreen) */
 static void render_bg(Vdc *d, int y, int x0, int w, uint16_t *out, int line)
@@ -467,96 +452,180 @@ static void render_bg(Vdc *d, int y, int x0, int w, uint16_t *out, int line)
     /* side tiles: columns of the map before the first shown in the original 256 pixels
      * (first) and after the last (last) */
     bool sides = side_left && side_right && x0 < 0;
+    int gone = bxr & 255;   /* (of the page on the left; nothing of the page before it, or of the one after the next) */
+    slide_from = -d->fb_wide * (256 - gone) / 256;
+    if (slide_from < -gone) slide_from = -gone;
+    slide_to = 256 + d->fb_wide * gone / 256;
+    if (gone && slide_to > 512 - gone) slide_to = 512 - gone;
     int first = bxr >> 3, last = (bxr + 255) >> 3;
     const uint16_t *sl = sides ? &side_left[(py >> 3) * VDC_SIDE_TILES] : NULL;
     const uint16_t *sr = sides ? &side_right[(py >> 3) * VDC_SIDE_TILES] : NULL;
-    const uint16_t *own_map = map;
+    VdcSideLine beside = {0};
+    bool from_source = side_source && d->fb_wide && side_source(d, line, bxr, py, &beside);
+    line_sides = beside;
     for (int x = 0; x < w; x++) {
-        int px = (sx + x) & (mw * 8 - 1);
-        /* (side VRAM: beyond the original 256 pixels on its side, map and tiles from it) */
-        const uint16_t *v = d->vram;
-        map = own_map;
-        int prow = row, srow = py >> 3;
-        bool on_vram = false;
-        if (side_vram && (side_vram_side == 2 ? x0 + x < 0 || x0 + x >= 256
-                          : side_vram_side < 0 ? x0 + x < (side_vram_wall && side_vram_wall < 0 ? side_vram_wall : 0)
-                                               : x0 + x >= (side_vram_wall > 256 ? side_vram_wall : 256))) {
-            int spy = (y + side_vram_dy[line] + side_vram_jy) & (mh * 8 - 1);
-            on_vram = true;
-            srow = spy >> 3;
-            v = side_vram;
-            map = &side_vram[(spy >> 3) * mw];
-            px = (sx + x + side_vram_dx[line] + side_vram_jx) & (mw * 8 - 1);
-            prow = spy & 7;
+        if (from_source && (x0 + x < beside.from || x0 + x >= beside.to)) {
+            int at = x0 + x - beside.x;
+            uint16_t c = at >= 0 && at >> 3 < beside.n ? beside.cells[at >> 3] : VDC_SIDE_NONE;
+            uint32_t base = ((uint32_t)(c & 0x7FF) * 16 + (uint32_t)beside.row) & 0x7FFF;
+            uint16_t p01 = d->vram[base], p23 = d->vram[(base + 8) & 0x7FFF];
+            int bit = 7 - (at & 7);
+            int v = ((p01 >> bit) & 1) | ((p01 >> (8 + bit)) & 1) << 1 | ((p23 >> bit) & 1) << 2 | ((p23 >> (8 + bit)) & 1) << 3;
+            out[x] = v && c != VDC_SIDE_NONE ? (uint16_t)((c >> 12) << 4 | v) : 0;
+            continue;
         }
+        int px = (sx + x) & (mw * 8 - 1);
         uint16_t e = map[px >> 3];
-        bool fill_flip = false;
-        if (map_fill && w > 256 && (map_fill_all || x0 + x < 0 || x0 + x >= 256)) {
+        bool flip = false;
+        if (map_fill && w > 256 && (x0 + x < 0 || x0 + x >= 256)) {
             /* beside the original 256 pixels: the map's own entry, or its fill */
             uint16_t f = map_fill[(py >> 3) * VDC_FILL_W + ((px >> 3) & (VDC_FILL_W - 1))];
-            if (f != VDC_SIDE_NONE) e = f & ~VDC_FILL_FLIP, fill_flip = (f & VDC_FILL_FLIP) != 0;
+            if (f != VDC_SIDE_NONE) e = f & ~VDC_FILL_FLIP, flip = (f & VDC_FILL_FLIP) != 0;
         }
-        if (map_patch) {   /* (anywhere in the picture) */
-            uint16_t f = map_patch[(py >> 3) * VDC_FILL_W + ((px >> 3) & (VDC_FILL_W - 1))];
-            if (f != VDC_SIDE_NONE) e = f, fill_flip = false;
-        }
-        bool flip = fill_flip;
         if (sides) {
             int col = (sx + x) >> 3;   /* (arithmetic shift: floor) */
             int k = col < first ? first - 1 - col : col > last ? col - last - 1 : -1;
             if (k >= VDC_SIDE_TILES) k = VDC_SIDE_TILES - 1;
-            if (side_real && col >= 0 && col < mw) k = -1;   /* the map's own, short of wrapping round */
-            if (k >= 0) {
-                bool lft = col < first;
-                flip = (side_flip & (lft ? VDC_SIDE_LEFT : VDC_SIDE_RIGHT)) != 0;
-                if (on_vram && kept_left && kept_right) {
-                    /* (the room as it was: its kept side tiles past where its picture began,
-                     * its own map's columns short of them) */
-                    int oc = px >> 3;
-                    int j = lft ? kept_first - 1 - oc : oc - kept_last - 1;
-                    j = ((j % mw) + mw) % mw;
-                    if (j >= mw / 2) j -= mw;
-                    if (j >= 0) {
-                        if (j >= VDC_SIDE_TILES) j = VDC_SIDE_TILES - 1;
-                        e = (lft ? kept_left : kept_right)[srow * VDC_SIDE_TILES + j];
-                    } else {
-                        flip = false;   /* (e: that map's own entry) */
-                    }
-                } else {
-                    e = lft ? sl[k] : sr[k];
-                    if (e == VDC_SIDE_MAP) {
-                        e = map[px >> 3];
-                        flip = false;
+            if (slide_ground && k >= 0) {
+                enum { PAGE = 32 };
+                if (x0 + x < slide_from || x0 + x >= slide_to) {
+                    e = slide_ground[(py >> 3) * VDC_SIDE_TILES + PAGE - 1 - (col & (PAGE - 1))];
+                    if (e == VDC_SIDE_NONE) {
+                        out[x] = 0;
+                        continue;
                     }
                 }
+                k = -1;
+            }
+            if (k >= 0) {
+                e = col < first ? sl[k] : sr[k];
+                flip = false;
                 if (e == VDC_SIDE_NONE) {
                     out[x] = 0;
                     continue;
                 }
-                if (e & VDC_SIDE_OWN) flip = false;   /* (the map's own entry, as it is) */
             }
         }
-        uint32_t base = ((uint32_t)(e & 0x7FF) * 16 + prow) & 0x7FFF;
-        uint16_t p01 = v[base], p23 = v[(base + 8) & 0x7FFF];
-        int bit = flip ? (px & 7) : 7 - (px & 7);   /* (side flip: the tile drawn mirrored) */
+        uint32_t base = ((uint32_t)(e & 0x7FF) * 16 + row) & 0x7FFF;
+        uint16_t p01 = d->vram[base], p23 = d->vram[(base + 8) & 0x7FFF];
+        int bit = flip ? (px & 7) : 7 - (px & 7);   /* (VDC_FILL_FLIP) */
         int c = ((p01 >> bit) & 1) | ((p01 >> (8 + bit)) & 1) << 1 |
                 ((p23 >> bit) & 1) << 2 | ((p23 >> (8 + bit)) & 1) << 3;
         out[x] = c ? (uint16_t)((e >> 12) << 4 | c) : 0;
     }
 }
 
+/* ---- the host's own pictures (vdc_set_paint) ---- */
+
+/* A pixel of one: its color, 0x100 (or without that the game's own color, in a sprite to be recolored), the palette
+ * it goes by, and how dim: */
+#define PAINTED_PX 0x1000
+#define DIM(n) ((n) << 9)
+#define COLOR_SET(n) ((uint32_t)(n) << 16)                   /* and whose colors (VdcPainting.set) */
+
+/* Light (VdcPainting.light) isn't one of the line's sprites: what is behind it shows, sprites too. */
+static uint32_t line_light[PCE_FB_MAX_W];
+static uint8_t light_entry[PCE_FB_MAX_W];
+static bool line_has_light;
+
+/* one line of a picture */
+static void render_painting(int y, int sy, int sx, uint16_t n, uint16_t attr, uint32_t look, uint8_t entry, int x0, int w, uint32_t *out)
+{
+    n &= VDC_PAINTED - 1;
+    if (!paint || n >= paint->n) return;
+    const VdcPainting *p = &paint->list[n];
+    int r = y - sy;
+    if (r < 0 || r >= p->h) return;
+    const uint8_t *px = p->pixels + r * p->w;
+    look |= (uint32_t)((p->plain ? 0 : PAINTED_PX | COLOR_SET(p->set)) | 0x100 | (attr & 0xF) << 4 | ((attr & 0x80) ? 0x8000 : 0));
+    for (int c = 0; c < p->w; c++) {
+        int x = sx - x0 + c, col = px[attr & 0x0800 ? p->w - 1 - c : c];
+        if (!col || x < 0 || x >= w || out[x]) continue;
+        if (p->light) {
+            if (line_light[x]) continue;
+            line_light[x] = look | col;
+            light_entry[x] = entry;
+            line_has_light = true;
+            continue;
+        }
+        out[x] = look | col;
+        line_entry[x] = entry;
+    }
+}
+
+/* `own`, as far from itself as `now` is from `usual`: darker by as much, or nearer to white */
+static uint32_t as_far(uint32_t own, uint32_t now, uint32_t usual)
+{
+    if (now == usual) return own;
+    uint32_t out = 0xFF000000u;
+    int light = 0, usual_light = 0;
+    for (int s = 0; s < 24; s += 8) {
+        light += (int)(now >> s & 0xFF);
+        usual_light += (int)(usual >> s & 0xFF);
+    }
+    for (int s = 0; s < 24; s += 8) {
+        int o = (int)(own >> s & 0xFF), n = (int)(now >> s & 0xFF), u = (int)(usual >> s & 0xFF), c;
+        if (n > u) c = u == 255 ? o : o + (n - u) * (255 - o) / (255 - u);
+        else if (u) c = o * n / u;
+        else c = usual_light && light < usual_light ? o * light / usual_light : o;
+        out |= (uint32_t)c << s;
+    }
+    return out;
+}
+
+/* What a sprite's pixel looks like, `under` being what is behind it. The dimmer a shadow the bluer, and the dimmest
+ * are half transparent. */
+static uint32_t sprite_color(uint32_t s, const uint32_t *pal, uint32_t under)
+{
+    if (!(s & PAINTED_PX)) return pal[s & 0x1FF];
+    if (!paint) return under;
+    const VdcPaintColors *set = &paint->set[s >> 16 & (VDC_PAINT_SETS - 1)];
+    int c = s & 15, like = s & 0x100 ? set->like[c] : c, dim = s >> 9 & 7;
+    uint32_t own = s & 0x100 ? set->own[c] : paint->recolored[c];
+    if (paint->known) own = as_far(own, pal[0x100 | (s & 0xF0) | like], paint->usual[like]);
+    if (!dim) return own;
+    static const uint8_t WARM[VDC_DIMMEST + 1] = {0, 108, 92, 78, 66, 56, 46, 36}, BLUE[VDC_DIMMEST + 1] = {0, 132, 144, 156, 166, 172, 176, 178};
+    int r = (int)(own >> 16 & 0xFF) * WARM[dim] >> 7, g = (int)(own >> 8 & 0xFF) * WARM[dim] >> 7, b = (int)(own & 0xFF) * BLUE[dim] >> 7;
+    if (b > 255) b = 255;
+    if (dim >= 3) {
+        r = (r + (int)(under >> 16 & 0xFF)) / 2;
+        g = (g + (int)(under >> 8 & 0xFF)) / 2;
+        b = (b + (int)(under & 0xFF)) / 2;
+    }
+    return 0xFF000000u | (uint32_t)r << 16 | (uint32_t)g << 8 | (uint32_t)b;
+}
+
+static uint32_t brighter_by(uint32_t c, uint32_t light)
+{
+    uint32_t out = 0xFF000000u;
+    for (int s = 0; s < 24; s += 8) {
+        uint32_t v = (c >> s & 0xFF) + (light >> s & 0xFF);
+        out |= (v > 0xFF ? 0xFF : v) << s;
+    }
+    return out;
+}
+
 /* out: 0 = none, else 0x100 | palette<<4 | color, bit 15 = in front of BG.
  * x0: screen x of out[0] (negative in widescreen). */
-static void render_sprites(Vdc *d, int y, int x0, int w, uint16_t *out)
+static void render_sprites(Vdc *d, int y, int x0, int w, uint32_t *out)
 {
     int count = 0;
     bool spr0_drawn[PCE_FB_MAX_W];
     memset(spr0_drawn, 0, sizeof spr0_drawn);
     if (notes_on) memset(line_entry, VDC_ENTRY_NONE, (size_t)w);
+    if (line_has_light) memset(line_light, 0, sizeof line_light);
+    line_has_light = false;
     for (int i = 0; i < 64; i++) {
         const uint16_t *s = &d->satb[i * 4];
         int sy = (s[0] & 0x3FF) - 64;
         uint16_t attr = s[3];
+        if ((attr & VDC_ATTR_PAINTED) && (s[2] & VDC_PAINTED)) {       /* (also in a state from when there was one) */
+            int left = (s[1] & 0x3FF) - 32;                  /* (10 bits: the place it can stand for) */
+            if (d->fb_wide) left = x0 - 64 + ((left - (x0 - 64)) & 1023);
+            else if (left >= 1024 - 32 - 64) left -= 1024;
+            if (!((sprite_hide >> i) & 1)) render_painting(y, sy, left, s[2], attr, attr & VDC_ATTR_OUTSIDE ? OUTSIDE_PX : 0, (uint8_t)i, x0, w, out);
+            continue;
+        }
         int cgy = (attr >> 12) & 3;
         int h = cgy == 0 ? 16 : cgy == 1 ? 32 : 64;
         if (y < sy || y >= sy + h) continue;
@@ -564,30 +633,21 @@ static void render_sprites(Vdc *d, int y, int x0, int w, uint16_t *out)
             raise(d, VDC_ST_OR, (d->reg[R_CR] & 0x02) != 0);
             /* the hardware shows 16 sprites per line; widescreen shows more of the level
              * and drops the limit rather than lose sprites at the new edges */
-            if (!x0) break;
+            if (!d->fb_wide) break;
         }
         int sw = (attr & 0x0100) ? 32 : 16;
         int sx = (s[1] & 0x3FF) - 32;
-        /* 10-bit X: in widescreen, values past the right of any real display are
-         * sprites to the left of the picture */
-        if (x0 && sx >= 1024 - 32 + x0 - 32) sx -= 1024;
-        int fade = 16;   /* (vdc_set_sprite_fades: by the sprite's middle) */
-        for (int k = 0; k < n_sprite_fade; k++) {
-            const VdcFade *f = &sprite_fade[k];
-            int mx = sx + sw / 2, my = sy + h / 2;
-            if (!(s[3] & 0x80) && mx >= f->x0 && mx < f->x1 && my >= f->y0 && my < f->y1 && f->level < fade)
-                fade = f->level;
-        }
+        /* 10-bit X: in widescreen, the place it can stand for nearest the picture */
+        if (d->fb_wide) sx = x0 - 64 + ((sx - (x0 - 64)) & 1023);
         sx -= x0;
         int pattern = (s[2] >> 1) & 0x3FF;
-        if (pattern >= move_lo && pattern <= move_hi) sx += move_dx;
         if (sw == 32) pattern &= ~1;
         if (h == 32) pattern &= ~2;
         if (h == 64) pattern &= ~6;
         int r = y - sy;
         if (attr & 0x8000) r = h - 1 - r;
         bool xflip = (attr & 0x0800) != 0;
-        uint16_t pal = (uint16_t)(0x100 | (attr & 0xF) << 4);
+        uint16_t pal = (uint16_t)((paint && (attr & VDC_ATTR_RECOLORED) ? PAINTED_PX : 0x100) | (attr & 0xF) << 4);
         uint16_t front = (attr & 0x80) ? 0x8000 : 0;
         bool hidden = (sprite_hide >> i) & 1;
         /* (parked above the screen, its last rows peeking in: hide_corner; as the menu's
@@ -609,45 +669,49 @@ static void render_sprites(Vdc *d, int y, int x0, int w, uint16_t *out)
                       ((d->vram[(a + 32) & 0x7FFF] >> bit) & 1) << 2 |
                       ((d->vram[(a + 48) & 0x7FFF] >> bit) & 1) << 3;
             if (!col) continue;
-            if (fade < 16 && FADE_DITHER[y & 3][(x + x0) & 3] >= fade) continue;
             if (i == 0) spr0_drawn[x] = true;
             else if (spr0_drawn[x]) raise(d, VDC_ST_CR, (d->reg[R_CR] & 0x01) != 0);
             if (!out[x] && !hidden) {
-                out[x] = (uint16_t)(front | pal | col);
+                out[x] = (uint16_t)(front | (attr & VDC_ATTR_OUTSIDE ? OUTSIDE_PX : 0) | pal | col);
                 line_entry[x] = (uint8_t)i;
             }
         }
     }
-    /* the host's extra sprites (vdc_set_extra_sprites): behind the game's own, outside its
-     * sprite count and collisions */
-    for (int i = 0; i < n_extra; i++) {
-        const VdcExtraSprite *e = &extra_spr[i];
-        int cgy = (e->attr >> 12) & 3, h = cgy == 0 ? 16 : cgy == 1 ? 32 : 64;
-        if (y < e->y || y >= e->y + h) continue;
-        int sw = (e->attr & 0x0100) ? 32 : 16, pattern = e->pattern & 0x3FF;
-        if (sw == 32) pattern &= ~1;
-        if (h == 32) pattern &= ~2;
-        if (h == 64) pattern &= ~6;
-        int r = y - e->y;
-        if (e->attr & 0x8000) r = h - 1 - r;
-        bool xflip = (e->attr & 0x0800) != 0;
-        uint16_t pal = (uint16_t)(0x100 | (e->attr & 0xF) << 4), front = (e->attr & 0x80) ? 0x8000 : 0;
-        for (int c = 0; c < sw; c++) {
-            int x = e->x - x0 + c;
-            if (x < 0 || x >= w || out[x]) continue;
-            int cc = xflip ? sw - 1 - c : c;
-            int cell = pattern + (r >> 4) * 2 + (cc >> 4);
-            uint32_t a = ((uint32_t)cell * 64 + (r & 15)) & 0x7FFF;
-            int bit = 15 - (cc & 15);
-            int col = ((d->vram[a] >> bit) & 1) | ((d->vram[(a + 16) & 0x7FFF] >> bit) & 1) << 1 |
-                      ((d->vram[(a + 32) & 0x7FFF] >> bit) & 1) << 2 |
-                      ((d->vram[(a + 48) & 0x7FFF] >> bit) & 1) << 3;
-            if (col) {
-                out[x] = (uint16_t)(front | EXTRA_PX | pal | col);
-                line_entry[x] = VDC_ENTRY_EXTRA;
+    if (d->fb_wide)
+        for (int i = 0; i < n_more_shown; i++) {
+            const struct More *s = &more_shown[i];
+            if ((s->attr & VDC_ATTR_PAINTED) && (s->pattern & VDC_PAINTED)) {
+                render_painting(y, s->y - 64, s->x - 32, s->pattern, s->attr, s->attr & VDC_ATTR_OUTSIDE ? OUTSIDE_PX : 0, VDC_ENTRY_EXTRA, x0, w, out);
+                continue;
+            }
+            int cgy = (s->attr >> 12) & 3, h = cgy == 0 ? 16 : cgy == 1 ? 32 : 64, r = y - (s->y - 64);
+            if (r < 0 || r >= h) continue;
+            int sw = (s->attr & 0x0100) ? 32 : 16, pattern = (s->pattern >> 1) & 0x3FF;
+            if (sw == 32) pattern &= ~1;
+            if (h == 32) pattern &= ~2;
+            if (h == 64) pattern &= ~6;
+            if (s->attr & 0x8000) r = h - 1 - r;
+            bool xflip = (s->attr & 0x0800) != 0;
+            uint16_t look = (uint16_t)((paint && (s->attr & VDC_ATTR_RECOLORED) ? PAINTED_PX : 0x100) | (s->attr & 0xF) << 4 | ((s->attr & 0x80) ? 0x8000 : 0) |
+                                       (s->attr & VDC_ATTR_OUTSIDE ? OUTSIDE_PX : 0));
+            for (int c = 0; c < sw; c++) {
+                int x = s->x - 32 - x0 + c;
+                if (x < 0 || x >= w || out[x]) continue;
+                int cc = xflip ? sw - 1 - c : c, cell = pattern + (r >> 4) * 2 + (cc >> 4), bit = 15 - (cc & 15);
+                if (cell >= 0x200) continue;
+                const uint16_t *v = &d->vram[cell * 64 + (r & 15)];
+                int col = ((v[0] >> bit) & 1) | ((v[16] >> bit) & 1) << 1 | ((v[32] >> bit) & 1) << 2 | ((v[48] >> bit) & 1) << 3;
+                if (col) {
+                    out[x] = (uint16_t)(look | col);
+                    line_entry[x] = VDC_ENTRY_EXTRA;
+                }
             }
         }
-    }
+    if (paint)
+        for (int i = 0; i < n_shades_shown; i++) {
+            const struct Shade *s = &shades_shown[i];
+            render_painting(y, s->y - 64, s->x - 32, s->painting, s->attr, (uint16_t)DIM(s->dim), VDC_ENTRY_SHADE, x0, w, out);
+        }
 }
 
 void vdc_line_end(Vdc *d, const Vce *vce, int line)
@@ -668,36 +732,26 @@ void vdc_line_end(Vdc *d, const Vce *vce, int line)
 
     if (row >= d->fb_h) return;
     int w = d->fb_w;
-    uint16_t bg[PCE_FB_MAX_W + 1], sp[PCE_FB_MAX_W];
+    uint16_t bg[PCE_FB_MAX_W + 1];
+    uint32_t sp[PCE_FB_MAX_W];
     memset(bg, 0, sizeof bg);
     memset(sp, 0, sizeof sp);
     uint16_t cr = d->reg[R_CR];
     int x0 = -d->fb_wide + fb_shift;
     int orig = d->fb_wide - fb_shift;   /* where the original 256 pixels start */
-    side_vram_jx = side_vram_jy = 0;
-    if (side_vram) {   /* (as the host measures it: a jump past 32 px) */
-        int jx = ((d->reg[R_BXR] & 0x3FF) - row_scroll[row] + 512) & 511, jy = (y - row_map_y[row] + 512) & 511;
-        if (jx > 256) jx -= 512;
-        if (jy > 256) jy -= 512;
-        if (jx > 32 || jx < -32 || jy > 32 || jy < -32) side_vram_jx = -jx, side_vram_jy = -jy;
-    }
     row_scroll[row] = d->reg[R_BXR] & 0x3FF;
     row_map_y[row] = (uint16_t)y;
+    line_sides = (VdcSideLine){0};
     if (cr & 0x80) render_bg(d, y, x0, notes_on ? w + 1 : w, bg, row);   /* (notes: a column past the edge) */
     if (cr & 0x40) render_sprites(d, row, x0, w, sp);
-    if (side_left && side_right && d->fb_wide && !side_real) {
+    if (slide_ground && d->fb_wide) {
+        for (int x = 0; x < w; x++)
+            if (x < orig + slide_from || x >= orig + slide_to) sp[x] = 0;
+    } else if (side_left && side_right && d->fb_wide) {
         /* side tiles: no sprites beside the original 256 pixels (a game parks the ones it
          * does not use just off its screen) */
         for (int x = 0; x < w; x++)
-            if (((x < orig && !(side_sprites & VDC_SIDE_LEFT)) || (x >= orig + 256 && !(side_sprites & VDC_SIDE_RIGHT))) &&
-                !(sp[x] & EXTRA_PX))
-                sp[x] = 0;
-    }
-    {
-        bool any = false;
-        for (int x = orig; x < orig + 256 && x < w && !any; x++) any = bg[x] != 0;
-        row_bg_blank[row] = !any;
-        row_bg_edge[row] = d->fb_wide && w >= 4 && (bg[0] | bg[1] | bg[2] | bg[3]) != 0;
+            if (x < orig || x >= orig + 256) sp[x] = 0;
     }
 
     uint32_t *dst = &d->fb[row * PCE_FB_MAX_W];
@@ -711,14 +765,23 @@ void vdc_line_end(Vdc *d, const Vce *vce, int line)
      * picture back on, which would otherwise flash red (#20). Mednafen does the same. */
     uint32_t back = (cr & 0xC0) ? pal[0] : pal[0x100];
     for (int x = 0; x < w; x++) {
-        uint16_t s = sp[x];
+        uint32_t s = sp[x];
         spx[x] = s && ((s & 0x8000) || !bg[x]);
         /* (behind: a sprite's pixel the background hides, else the background colour) */
-        bhx[x] = s && !spx[x] ? pal[s & 0x1FF] : back;
-        if (spx[x]) dst[x] = pal[s & 0x1FF];
+        bhx[x] = s && !spx[x] ? sprite_color(s, pal, back) : back;
+        if (spx[x]) dst[x] = sprite_color(s, pal, bg[x] ? pal[bg[x]] : back);
         else if (bg[x]) dst[x] = pal[bg[x]];
         else dst[x] = back;
     }
+    if (line_has_light && cr & 0x40)
+        for (int x = 0; x < w; x++) {
+            uint32_t l = line_light[x];
+            if (!l || (bg[x] && !(l & 0x8000))) continue;
+            dst[x] = brighter_by(dst[x], sprite_color(l, pal, 0));
+            if (spx[x]) continue;
+            spx[x] = 1;                                      /* (from here on it is a sprite like any other) */
+            line_entry[x] = light_entry[x];
+        }
     uint8_t *ent = &sprite_entry[row * PCE_FB_MAX_W];
     uint32_t *under = &bg_under[row * VDC_BG_PITCH];
     if (notes_on) {   /* (pixel notes: each shown sprite pixel's entry, the background everywhere) */
@@ -730,53 +793,46 @@ void vdc_line_end(Vdc *d, const Vce *vce, int line)
         under[w] = bg[w] ? pal[bg[w]] : back;
     }
     if (d->fb_wide) {
-        /* beyond the room's walls (or the original 256 pixels on a clipped row): black
+        /* beyond the room's walls: black
          * behind the sprites */
         int c0 = d->wide_x0 < 0 ? 0 : d->wide_x0, c1 = d->wide_x1 > w ? w : d->wide_x1;
-        if (row_clip && row_clip[row]) {
-            if (row_clip[row] == VDC_CLIP_BOTH && c0 < orig) c0 = orig;
-            if (c1 > orig + 256) c1 = orig + 256;
-        }
+        int past_it = line_sides.past;
+        if (past_it == VDC_PAST_NONE) c0 = 0, c1 = w;
+        else if (past_it != VDC_PAST_WALLS) c0 = orig + line_sides.end_left, c1 = orig + line_sides.end_right;
+        bool mirror = past_it == VDC_PAST_WALLS ? walls_mirror : past_it == VDC_PAST_MIRROR;
         for (int x = 0; x < w; x++) {
             if (x >= c0 && x < c1) continue;
-            uint16_t s = sp[x];
+            uint32_t s = (past_it || walls_hide) && !(sp[x] & OUTSIDE_PX) ? 0 : sp[x];
+            uint32_t past = 0xFF000000u;
+            if (past_it == VDC_PAST_EDGE) {
+                uint16_t edge = bg[x < c0 ? c0 : c1 - 1];
+                past = edge ? pal[edge] : back;
+                if (line_sides.fade) {
+                    int d = x < c0 ? c0 - 1 - x : x - c1;
+                    uint32_t k = d < line_sides.fade ? (uint32_t)(256 * (line_sides.fade - d) / line_sides.fade) : 0;
+                    past = 0xFF000000u | ((past & 0xFF00FF) * k >> 8 & 0xFF00FF) | ((past & 0xFF00) * k >> 8 & 0xFF00);
+                }
+            }
+            if (past_it == VDC_PAST_BACKDROP) past = back;
+            if (mirror) {
+                int d = x < c0 ? c0 - 1 - x : x - c1, in = d, turn = line_sides.turn, far = x < c0 ? c0 : w - c1;
+                if (turn && (in %= 2 * turn) >= turn) in = 2 * turn - 1 - in;
+                int m = x < c0 ? c0 + in : c1 - 1 - in;
+                if (far > MIRROR_FADE) far = MIRROR_FADE;
+                if (line_sides.fade && far > line_sides.fade) far = line_sides.fade;
+                if (d < far && m >= c0 && m < c1) {
+                    if (once.n && row >= once.y0 && row < once.y1 && m - orig >= once.x0 && m - orig < once.x1) m = orig + once.x1 + (m - orig - once.x0) % once.n;
+                    uint32_t c = bg[m] ? pal[bg[m]] : back, k = (uint32_t)(MIRROR_FROM * (far - d) / far);
+                    past |= ((c & 0xFF00FF) * k >> 8 & 0xFF00FF) | ((c & 0xFF00) * k >> 8 & 0xFF00);
+                }
+            }
             spx[x] = s != 0;
-            dst[x] = s ? pal[s & 0x1FF] : 0xFF000000u;
+            dst[x] = s ? sprite_color(s, pal, past) : past;
             if (notes_on) {
                 ent[x] = spx[x] ? line_entry[x] : VDC_ENTRY_NONE;
-                under[x] = 0xFF000000u;
+                under[x] = past;
             }
         }
         if (notes_on && (w < c0 || w >= c1)) under[w] = 0xFF000000u;
-        /* side band: the background (not sprites) above row band_y, left of band_l and from
-         * band_r on, dark at the wall, brightest a third of the way out, black by 85% */
-        int band_py = row_map_y[row] & (((d->reg[R_MWR] & 0x40) ? 64 : 32) * 8 - 1);
-        if (band_mhi > band_mlo ? band_py >= band_mlo && band_py < band_mhi : row < band_y) {
-            for (int x = 0; x < w; x++) {
-                int dpx = x < band_l ? band_l - 1 - x : x >= band_r ? x - band_r : -1;
-                if (dpx < 0 || spx[x]) continue;
-                int d = dpx * 256 / band_w, k;   /* d: 0..256 across the side */
-                const int peak = 90, end = 218;
-                k = d < peak ? d * 256 / peak : d < end ? (end - d) * 256 / (end - peak) : 0;
-                if (x >= band_r) k = (band_r_flat ? 256 : k) * band_r_mul >> 8;
-                uint32_t c = dst[x];
-                dst[x] = 0xFF000000u | (((c & 0xFF00FF) * (uint32_t)k >> 8) & 0xFF00FF) |
-                         (((c & 0xFF00) * (uint32_t)k >> 8) & 0xFF00);
-            }
-        }
-        /* side fade: darker towards the picture's outer edges, black at them */
-        if (side_fade) {
-            int left = orig, right = w - (orig + 256);
-            for (int x = 0; x < w; x++) {
-                int k;   /* brightness, 0..256 */
-                if (x < orig && (side_fade & VDC_SIDE_LEFT)) k = left > 0 ? (x + 1) * 256 / (left + 1) : 256;
-                else if (x >= orig + 256 && (side_fade & VDC_SIDE_RIGHT)) k = right > 0 ? (w - x) * 256 / (right + 1) : 256;
-                else continue;
-                uint32_t c = dst[x];
-                dst[x] = 0xFF000000u | (((c & 0xFF00FF) * (uint32_t)k >> 8) & 0xFF00FF) |
-                         (((c & 0xFF00) * (uint32_t)k >> 8) & 0xFF00);
-            }
-        }
     }
-    if (top_copy && row == 1) memcpy(d->fb, dst, (size_t)w * sizeof d->fb[0]);   /* (vdc_set_top_copy) */
 }

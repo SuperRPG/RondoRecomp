@@ -34,6 +34,8 @@ typedef struct ActionInfo {
 const ActionInfo *bind_action(int act);
 void bind_defaults(int pad[ACT_COUNT], int key[ACT_COUNT]);
 const char *bind_pad_name(int pad);   /* "A", "LB", "LT", "Back + RB", ... ; "-" for none */
+/* some action has this key */
+bool bind_key_used(const int *keys, int key);
 const char *bind_key_name(int key);   /* "Enter", "F5", "X", ... ; "-" for none */
 /* Controls kept for something else: the d-pad (moving), the Guide button; the arrows
  * (moving), Esc (menu), F6 / F7 (state slot), F11 (fullscreen). */

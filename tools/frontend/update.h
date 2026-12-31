@@ -1,13 +1,13 @@
 /* Updates: the latest release on GitHub (UPDATE_REPO). The game checks for one at launch
  * (Settings.check_updates) and the start screen says when there is one; installing it runs
- * Setup (rondo_setup --update), which downloads it, puts its files in place of the old ones,
- * rebuilds the game from the new SDK and hands back to the game, which restarts.
+ * Setup (rondo_setup --update), which downloads it, puts its files in place of the old ones
+ * and hands back to the game, which restarts.
  *
- * A release has, for each system, the full package (RondoRecomp-<v>-windows-x64.zip,
- * RondoRecomp-<v>-linux-x86_64.tar.gz) and, to update, the same without the compiler
- * (...-update-zig<zig version>.zip / .tar.gz), a few MB instead of about 100. An installation
- * takes the smaller one when its compiler is the one named (RONDO_ZIG_VERSION), else the full
- * package. On Linux the release is an AppImage (RondoRecomp-<v>-x86_64.AppImage): a game
+ * A release has a package for each system: RondoRecomp-<v>-windows-x64.zip (and, for a folder
+ * on Linux, RondoRecomp-<v>-linux-x86_64.tar.gz). Versions up to 1.6 take it too: they look for
+ * one without their compiler first (...-update-zig<zig version>.zip), which there is none of
+ * any more, want sdk/sources.txt in it (the packages have one that says so) and then run the
+ * new rondo_setup --rebuild. On Linux the release is an AppImage (RondoRecomp-<v>-x86_64.AppImage): a game
  * started from one updates by downloading the new AppImage, which takes the old one's place
  * (programs.h, tools/linux/AppRun). On macOS the release is the app, zipped
  * (RondoRecomp-<v>-macos-arm64.zip, which holds RondoRecomp.app), which takes the old app's
@@ -42,7 +42,6 @@ typedef struct UpdateInfo {
     char url[512];
     long long size;
     char sha256[65];         /* "" when GitHub gives none */
-    bool slim;               /* without the compiler (this installation's is kept) */
     char notes[4][160];      /* what is new: the release notes' first points, as plain text */
 } UpdateInfo;
 

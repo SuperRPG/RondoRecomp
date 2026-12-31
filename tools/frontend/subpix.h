@@ -20,18 +20,16 @@
 
 #define SUBPIX_K_MAX 8
 
-/* Call before every emulated frame, after wide_frame: on, it watches the game build its sprites
- * (the object each one belongs to, the scroll layers' places) and has the renderer keep its
- * pixel notes (vdc_set_pixel_notes). */
-void subpix_frame(Pce *p, bool on);
+/* Call before every emulated frame: on, it notes as the game builds its sprites which object
+ * each one belongs to and where the scroll layers are, and has the renderer keep its pixel
+ * notes (vdc_set_pixel_notes). */
+void subpix_frame(bool on);
+/* For the game to say (decomp/include/view.h): the sprite table's building starts (-1), or the sprites of the
+ * object in `slot` come next. */
+void subpix_sprites_come(const Pce *p, int slot);
 /* Call after every emulated frame: follows widescreen's Level ends, whose move of the picture
  * has a fraction of its own while it follows the camera. */
 void subpix_after_frame(const Pce *p);
-
-/* An object the game fixes to the screen that widescreen moves with the camera itself, in
- * whole pixels, as the room (the throne room's moon behind its window: wide.c): its sprites
- * moved as the camera's layer, not as the game's screen. Kept until turned off; slot < 0x58. */
-void subpix_with_camera(int slot, bool on);
 
 /* The last picture (src: w x h pixels, pitch pixels a row; its column 0 is framebuffer column
  * x_off) built k (1 to SUBPIX_K_MAX) times as wide into dst (w * k x h, dst_pitch pixels a row).
